@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# The resale preview on eos: the shop's pretix (flake.nix, .#preview) with the
-# fork's resale plugin loaded from this checkout, running a sold-out
+# The resale preview on eos: the fork's pretix built from this checkout
+# (flake.nix, .#preview) with the shop's plugin, running a sold-out
 # DAGSCHAFT '27 (resale_demo) at http://10.1.2.10:8095/.
 #
 #   nachtschaft/preview.sh start     build, migrate, make the demo, serve
-#   nachtschaft/preview.sh restart   serve the checkout's current code, same data
+#   nachtschaft/preview.sh restart   build the checkout's current code, serve it, same data
 #   nachtschaft/preview.sh stop      stop the server by its PID
 #   nachtschaft/preview.sh manage …  pretix-manage in the preview's settings
 #
@@ -13,7 +13,6 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-src=$(cd "$here/../src" && pwd)
 port=${PREVIEW_PORT:-8095}
 if ! [[ $port =~ ^[1-9][0-9]*$ ]] || ((port < 8080 || port > 8100 || port == 8090)); then
   echo "PREVIEW_PORT must be 8080 to 8100, not 8090 (OPS-19)" >&2
@@ -27,8 +26,7 @@ cap=(systemd-run --user --scope -q -p MemorySwapMax=0 -p MemoryMax=2G)
 
 env_=(PATH="$PATH" HOME="$HOME")
 while IFS= read -r name; do env_+=("$name=${!name}"); done < <(compgen -e | grep '^XDG_')
-env_+=(PRETIX_CONFIG_FILE="$state/pretix.cfg" PYTHONPATH="$state/python" DJANGO_SETTINGS_MODULE=preview_settings
-  RESALE_SRC="$src")
+env_+=(PRETIX_CONFIG_FILE="$state/pretix.cfg" PYTHONPATH="$state/python" DJANGO_SETTINGS_MODULE=preview_settings)
 
 manage() { (cd "$state" && env -i "${env_[@]}" "${cap[@]}" "$state/pretix/bin/pretix-manage" "$@"); }
 
@@ -36,6 +34,11 @@ alive() {
   local pid
   pid=$(cat "$pid_file" 2>/dev/null) || return 1
   kill -0 "$pid" 2>/dev/null && grep -qaF runserver "/proc/$pid/cmdline" && grep -qaF "$listen" "/proc/$pid/cmdline"
+}
+
+# Nix sees the files git tracks: `git add -N` a new one first.
+build() {
+  (cd "$here" && sg e42 -c "e42 heavy --mem 3G --timeout 40m -- nix build --out-link $state/pretix .#preview && nix build --out-link $state/plugin .#plugin")
 }
 
 configure() {
@@ -101,7 +104,7 @@ case ${1:-} in
 start)
   alive && { echo "already running" >&2; exit 1; }
   mkdir -p "$state"
-  (cd "$here" && sg e42 -c "e42 heavy --mem 3G --timeout 40m -- nix build --out-link $state/pretix .#preview && nix build --out-link $state/plugin .#plugin")
+  build
   configure
   rm -f "$data/db.sqlite3"
   manage migrate --noinput >>"$state/server.log" 2>&1
@@ -109,6 +112,7 @@ start)
   serve
   ;;
 restart)
+  build
   stop
   configure
   manage migrate --noinput >>"$state/server.log" 2>&1
