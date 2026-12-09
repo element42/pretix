@@ -1,0 +1,63 @@
+{
+  "nodes": {
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1796087880,
+        "narHash": "sha256-P2MPChVGraSc3Lt8RCUpTwu07reSinLxqmVV/rzq2io=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "c555305170f8bdcc9d420912c04cdf3d6d61d08c",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "c555305170f8bdcc9d420912c04cdf3d6d61d08c",
+        "type": "github"
+      }
+    },
+    "plugin": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796809883,
+        "narHash": "sha256-zTDGqTd49wn8YenU40ZzbmMrWhkk0K24p8vD86E4nRo=",
+        "ref": "main",
+        "rev": "dd73f47cb821f8f83cb574459eec14bfddbd2da9",
+        "revCount": 26,
+        "type": "git",
+        "url": "ssh://git@code.e42.nl:2222/nachtschaft/pretix-plugin.git"
+      },
+      "original": {
+        "ref": "main",
+        "type": "git",
+        "url": "ssh://git@code.e42.nl:2222/nachtschaft/pretix-plugin.git"
+      }
+    },
+    "root": {
+      "inputs": {
+        "nixpkgs": "nixpkgs",
+        "plugin": "plugin",
+        "website": "website"
+      }
+    },
+    "website": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796811785,
+        "narHash": "sha256-Ngd64GSxCCWH8k3BtQB+Umj+YzfPUx8OAmy1oYsI3g8=",
+        "ref": "master",
+        "rev": "246c70199f02f4b08f63d67c266939ce790bf24c",
+        "revCount": 15,
+        "type": "git",
+        "url": "ssh://git@code.e42.nl:2222/nachtschaft/website.git"
+      },
+      "original": {
+        "ref": "master",
+        "type": "git",
+        "url": "ssh://git@code.e42.nl:2222/nachtschaft/website.git"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}
