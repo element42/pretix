@@ -1573,11 +1573,14 @@ class PaymentStep(CartMixin, OrderPlacementMixin, AsyncAction, TemplateFlowStep)
     def _confirm_and_place_order(self, request):
         """
         The payment is in the session: place the order if the buyer checked the
-        confirm texts, no later step waits and the total they saw is current.
+        confirm texts, the payment is complete as the confirmation step requires,
+        no later step waits and the total they saw is current.
         """
         if self.missing_confirmations():
             messages.error(request, _('You need to check all checkboxes on the bottom of the page.'))
             return self.render()
+        if not self.is_completed(request, warn=True):
+            return redirect_to_url(self.get_step_url(request))
         step = self.incomplete_step()
         if step:
             return redirect_to_url(step.get_step_url(request))

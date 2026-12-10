@@ -39,6 +39,7 @@ from pretix.base.settings import LazyI18nStringList
 from .test_checkout import BaseCheckoutTestCase
 
 CHECKBOXES = 'You need to check all checkboxes on the bottom of the page.'
+INCOMPLETE = 'The payment information you entered was incomplete.'
 TOTAL_CHANGED = 'the order total has changed'
 
 
@@ -156,3 +157,32 @@ class PayAndPlaceTest(BaseCheckoutTestCase, TestCase):
         assert self.orders() == []
         assert response.status_code == 302
         assert response['Location'].endswith('/%s/%s/checkout/testdummy_extra/' % (self.orga.slug, self.event.slug))
+
+    def gift_card(self, value):
+        gc = self.orga.issued_gift_cards.create(currency="EUR")
+        gc.transactions.create(value=value, acceptor=self.orga)
+        return gc
+
+    def test_pay_post_with_a_partial_gift_card_asks_for_the_remainder(self):
+        gc = self.gift_card(20)
+        response = self.pay(payment='giftcard', **{'payment_giftcard-code': gc.secret})
+        assert self.orders() == []
+        assert response.status_code == 302 and response['Location'].endswith(self.url)
+
+    def test_pay_post_with_a_gift_card_covering_all_places_the_order(self):
+        gc = self.gift_card(30)
+        response = self.pay(payment='giftcard', **{'payment_giftcard-code': gc.secret})
+        orders = self.orders()
+        assert len(orders) == 1 and response.status_code == 302
+        with scopes_disabled():
+            assert orders[0].payments.get().provider == 'giftcard'
+            assert orders[0].status == Order.STATUS_PAID
+
+    def test_pay_post_with_an_invalid_payment_session_is_refused(self):
+        self.event.settings.set('payment_testdummy__enabled', True)
+        self.event.settings.set('testdummy_invalid_session', True)
+        response = self.pay(payment='testdummy')
+        assert self.orders() == []
+        assert response.status_code == 302 and response['Location'].endswith(self.url)
+        follow = self.client.get(response['Location'])
+        assert any(INCOMPLETE in str(m) for m in follow.context['messages'])
