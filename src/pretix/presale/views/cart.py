@@ -62,7 +62,7 @@ from pretix.base.models import (
 )
 from pretix.base.services.cart import (
     CartError, add_items_to_cart, apply_voucher, clear_cart, error_messages,
-    extend_cart_reservation, remove_cart_position,
+    extend_cart_reservation, remove_cart_position, set_cart_quantities,
 )
 from pretix.base.timemachine import time_machine_now
 from pretix.base.views.tasks import AsyncAction
@@ -284,6 +284,32 @@ def _items_from_post_data(request, warn_if_empty=True):
         messages.warning(request, _('You did not select any products.'))
         return []
 
+    return items
+
+
+def _quantities_from_post_data(request):
+    """
+    The quantities a post sets, as ``_items_from_post_data`` reads them, but with zero counts kept:
+    a zero empties that product's lines. Seats stay with adding. On an error, the error is a message
+    and the result is None.
+    """
+    voucher = request.POST.get('_voucher_code')
+    items = []
+    for key, values in request.POST.lists():
+        for value in values:
+            try:
+                is_zero = int(value) == 0
+            except ValueError:
+                is_zero = False
+            try:
+                item = _item_from_post_value(request, key, '1' if is_zero else value, voucher)
+            except CartError as e:
+                messages.error(request, str(e))
+                return None
+            if item and not item.get('seat'):
+                if is_zero:
+                    item['count'] = 0
+                items.append(item)
     return items
 
 
@@ -633,6 +659,9 @@ class CartAdd(EventViewMixin, CartActionMixin, AsyncAction, View):
             'has_cart': CartPosition.objects.filter(cart_id=cart_id, event=self.request.event).exists()
         }
 
+    def _items_from_post(self):
+        return _items_from_post_data(self.request)
+
     def get_check_url(self, task_id, ajax):
         u = super().get_check_url(task_id, ajax)
         if "next" in self.request.GET:
@@ -666,7 +695,7 @@ class CartAdd(EventViewMixin, CartActionMixin, AsyncAction, View):
             cs = cart_session(request)
             widget_data = cs.get('widget_data', {})
 
-        items = _items_from_post_data(self.request)
+        items = self._items_from_post()
         if items:
             return self.do(self.request.event.id, items, cart_id, translation.get_language(),
                            self.invoice_address.pk, widget_data, self.request.sales_channel.identifier,
@@ -680,6 +709,28 @@ class CartAdd(EventViewMixin, CartActionMixin, AsyncAction, View):
                 })
             else:
                 return redirect_to_url(self.get_error_url())
+
+
+class CartSet(CartAdd):
+    """
+    Sets each posted product's quantity in the cart, as the basket's steppers do. It is otherwise
+    ``CartAdd``: its redirects, its ``next`` and ``next_error`` and its widget data.
+    """
+    task = set_cart_quantities
+
+    def get_success_message(self, value):
+        return _('Your cart has been updated.')
+
+    def _items_from_post(self):
+        quantities = _quantities_from_post_data(self.request)
+        if quantities is None:
+            return None
+        if not any(q['count'] for q in quantities) and not CartPosition.objects.filter(
+            cart_id=get_or_create_cart_id(self.request), event=self.request.event
+        ).exists():
+            messages.warning(self.request, _('You did not select any products.'))
+            return []
+        return quantities
 
 
 @method_decorator(allow_frame_if_namespaced, 'dispatch')
