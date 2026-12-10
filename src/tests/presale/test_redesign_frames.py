@@ -56,6 +56,7 @@ LEGACY_FRAMES = {
 
 REDESIGNED = {
     "pretixpresale/event/index.html",
+    "pretixpresale/event/cart.html",
     "pretixpresale/event/resend_link.html",
 }
 

@@ -1,0 +1,30 @@
+{% extends "pretixpresale/event/base.html" %}
+{% load i18n %}
+{% load eventurl %}
+{% comment %}
+    The basket's page: what the header's basket link leads to without scripts.
+    The lines can be changed here, and the main button goes on to the checkout.
+{% endcomment %}
+{% block title %}{% trans "Your cart" %}{% endblock %}
+{% block custom_header %}
+    {{ block.super }}
+    <meta name="robots" content="noindex, nofollow">
+{% endblock %}
+{% block content %}
+    <section class="flex flex-col gap-4">
+        <h2 class="tickets-title">
+            {% trans "Your cart" %}
+            {% if basket %}<span class="ml-2 text-sm font-normal text-muted">{% include "pretixpresale/shop/basket_time.html" %}</span>{% endif %}
+        </h2>
+        {% if basket %}
+            {% include "pretixpresale/shop/basket.html" with editable=1 %}
+            <a class="btn-main" href="{% eventurl event "presale:event.checkout.start" cart_namespace=cart_namespace|default_if_none:"" %}">{% trans "Proceed with checkout" %}</a>
+        {% else %}
+            <div class="empty-state">
+                <i class="fa-solid fa-bag-shopping" aria-hidden="true"></i>
+                <p>{% trans "Your cart is empty." %}</p>
+            </div>
+            <a class="btn-main" href="{% eventurl event "presale:event.index" cart_namespace=cart_namespace|default_if_none:"" %}">{% trans "Back to the shop" %}</a>
+        {% endif %}
+    </section>
+{% endblock %}

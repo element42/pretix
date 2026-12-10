@@ -157,10 +157,9 @@ class CartTest(CartTestMixin, TestCase):
         self.assertRedirects(response, '/%s/%s/?require_cookie=true' % (self.orga.slug, self.event.slug),
                              target_status_code=200)
         doc = BeautifulSoup(response.rendered_content, "lxml")
-        self.assertIn('Early-bird', doc.select('.cart .cart-row')[0].select('strong')[0].text)
-        self.assertIn('1', doc.select('.cart .cart-row')[0].select('.count')[0].text)
-        self.assertIn('23', doc.select('.cart .cart-row')[0].select('.price')[0].text)
-        self.assertIn('23', doc.select('.cart .cart-row')[0].select('.price')[1].text)
+        self.assertIn('Early-bird', doc.select('.basket .basket-line')[0].select('.what')[0].text)
+        self.assertIn('1', doc.select('.basket .basket-line')[0].select('output')[0].text)
+        self.assertIn('23', doc.select('.basket .basket-line')[0].select('.price')[0].text)
         with scopes_disabled():
             objs = list(CartPosition.objects.filter(cart_id=self.session_key, event=self.event))
         self.assertEqual(len(objs), 1)
@@ -296,7 +295,7 @@ class CartTest(CartTestMixin, TestCase):
         self.assertRedirects(response, '/%s/%s/?require_cookie=true' % (self.orga.slug, self.event.slug),
                              target_status_code=200)
         doc = BeautifulSoup(response.rendered_content, "lxml")
-        self.assertIn('Early-bird', doc.select('.cart .cart-row')[0].select('strong')[0].text)
+        self.assertIn('Early-bird', doc.select('.basket .basket-line')[0].select('.what')[0].text)
         with scopes_disabled():
             objs = list(CartPosition.objects.filter(cart_id=self.session_key, event=self.event))
             self.assertEqual(len(objs), 1)
@@ -310,7 +309,7 @@ class CartTest(CartTestMixin, TestCase):
         self.assertRedirects(response, '/%s/%s/?require_cookie=true' % (self.orga.slug, self.event.slug),
                              target_status_code=200)
         doc = BeautifulSoup(response.rendered_content, "lxml")
-        self.assertIn('Early-bird', doc.select('.cart .cart-row')[0].select('strong')[0].text)
+        self.assertIn('Early-bird', doc.select('.basket .basket-line')[0].select('.what')[0].text)
         with scopes_disabled():
             objs = list(CartPosition.objects.filter(cart_id=self.session_key, event=self.event))
             self.assertEqual(len(objs), 1)
@@ -629,10 +628,9 @@ class CartTest(CartTestMixin, TestCase):
         self.assertRedirects(response, '/%s/%s/?require_cookie=true' % (self.orga.slug, self.event.slug),
                              target_status_code=200)
         doc = BeautifulSoup(response.rendered_content, "lxml")
-        self.assertIn('Early-bird', doc.select('.cart .cart-row')[0].select('strong')[0].text)
-        self.assertIn('1', doc.select('.cart .cart-row')[0].select('.count')[0].text)
-        self.assertIn('24', doc.select('.cart .cart-row')[0].select('.price')[0].text)
-        self.assertIn('24', doc.select('.cart .cart-row')[0].select('.price')[1].text)
+        self.assertIn('Early-bird', doc.select('.basket .basket-line')[0].select('.what')[0].text)
+        self.assertIn('1', doc.select('.basket .basket-line')[0].select('output')[0].text)
+        self.assertIn('24', doc.select('.basket .basket-line')[0].select('.price')[0].text)
         with scopes_disabled():
             objs = list(CartPosition.objects.filter(cart_id=self.session_key, event=self.event))
         self.assertEqual(len(objs), 1)
@@ -665,10 +663,9 @@ class CartTest(CartTestMixin, TestCase):
         self.assertRedirects(response, '/%s/%s/?require_cookie=true' % (self.orga.slug, self.event.slug),
                              target_status_code=200)
         doc = BeautifulSoup(response.rendered_content, "lxml")
-        self.assertIn('Early-bird', doc.select('.cart .cart-row')[0].select('strong')[0].text)
-        self.assertIn('1', doc.select('.cart .cart-row')[0].select('.count')[0].text)
-        self.assertIn('23', doc.select('.cart .cart-row')[0].select('.price')[0].text)
-        self.assertIn('23', doc.select('.cart .cart-row')[0].select('.price')[1].text)
+        self.assertIn('Early-bird', doc.select('.basket .basket-line')[0].select('.what')[0].text)
+        self.assertIn('1', doc.select('.basket .basket-line')[0].select('output')[0].text)
+        self.assertIn('23', doc.select('.basket .basket-line')[0].select('.price')[0].text)
         with scopes_disabled():
             objs = list(CartPosition.objects.filter(cart_id=self.session_key, event=self.event))
         self.assertEqual(len(objs), 1)
@@ -686,10 +683,9 @@ class CartTest(CartTestMixin, TestCase):
         self.assertRedirects(response, '/%s/%s/?require_cookie=true' % (self.orga.slug, self.event.slug),
                              target_status_code=200)
         doc = BeautifulSoup(response.rendered_content, "lxml")
-        self.assertIn('Early-bird', doc.select('.cart .cart-row')[0].select('strong')[0].text)
-        self.assertIn('1', doc.select('.cart .cart-row')[0].select('.count')[0].text)
-        self.assertIn('23', doc.select('.cart .cart-row')[0].select('.price')[0].text)
-        self.assertIn('23', doc.select('.cart .cart-row')[0].select('.price')[1].text)
+        self.assertIn('Early-bird', doc.select('.basket .basket-line')[0].select('.what')[0].text)
+        self.assertIn('1', doc.select('.basket .basket-line')[0].select('output')[0].text)
+        self.assertIn('23', doc.select('.basket .basket-line')[0].select('.price')[0].text)
         with scopes_disabled():
             objs = list(CartPosition.objects.filter(cart_id=self.session_key, event=self.event))
         self.assertEqual(len(objs), 1)
@@ -752,11 +748,10 @@ class CartTest(CartTestMixin, TestCase):
         self.assertRedirects(response, '/%s/%s/?require_cookie=true' % (self.orga.slug, self.event.slug),
                              target_status_code=200)
         doc = BeautifulSoup(response.rendered_content, "lxml")
-        self.assertIn('Shirt', doc.select('.cart .cart-row')[0].select('strong')[0].text)
-        self.assertIn('Red', doc.select('.cart .cart-row')[0].text)
-        self.assertIn('1', doc.select('.cart .cart-row')[0].select('.count')[0].text)
-        self.assertIn('14', doc.select('.cart .cart-row')[0].select('.price')[0].text)
-        self.assertIn('14', doc.select('.cart .cart-row')[0].select('.price')[1].text)
+        self.assertIn('Shirt', doc.select('.basket .basket-line')[0].select('.what')[0].text)
+        self.assertIn('Red', doc.select('.basket .basket-line')[0].text)
+        self.assertIn('1', doc.select('.basket .basket-line')[0].select('output')[0].text)
+        self.assertIn('14', doc.select('.basket .basket-line')[0].select('.price')[0].text)
         with scopes_disabled():
             objs = list(CartPosition.objects.filter(cart_id=self.session_key, event=self.event))
         self.assertEqual(len(objs), 1)
@@ -774,11 +769,10 @@ class CartTest(CartTestMixin, TestCase):
         self.assertRedirects(response, '/%s/%s/?require_cookie=true' % (self.orga.slug, self.event.slug),
                              target_status_code=200)
         doc = BeautifulSoup(response.rendered_content, "lxml")
-        self.assertIn('Shirt', doc.select('.cart .cart-row')[0].select('strong')[0].text)
-        self.assertIn('Red', doc.select('.cart .cart-row')[0].text)
-        self.assertIn('1', doc.select('.cart .cart-row')[0].select('.count')[0].text)
-        self.assertIn('16', doc.select('.cart .cart-row')[0].select('.price')[0].text)
-        self.assertIn('16', doc.select('.cart .cart-row')[0].select('.price')[1].text)
+        self.assertIn('Shirt', doc.select('.basket .basket-line')[0].select('.what')[0].text)
+        self.assertIn('Red', doc.select('.basket .basket-line')[0].text)
+        self.assertIn('1', doc.select('.basket .basket-line')[0].select('output')[0].text)
+        self.assertIn('16', doc.select('.basket .basket-line')[0].select('.price')[0].text)
         with scopes_disabled():
             objs = list(CartPosition.objects.filter(cart_id=self.session_key, event=self.event))
         self.assertEqual(len(objs), 1)
@@ -845,10 +839,9 @@ class CartTest(CartTestMixin, TestCase):
         self.assertRedirects(response, '/%s/%s/?require_cookie=true' % (self.orga.slug, self.event.slug),
                              target_status_code=200)
         doc = BeautifulSoup(response.rendered_content, "lxml")
-        self.assertIn('Early-bird', doc.select('.cart .cart-row')[0].select('strong')[0].text)
-        self.assertIn('2', doc.select('.cart .cart-row')[0].select('.count')[0].text)
-        self.assertIn('23', doc.select('.cart .cart-row')[0].select('.price')[0].text)
-        self.assertIn('46', doc.select('.cart .cart-row')[0].select('.price')[1].text)
+        self.assertIn('Early-bird', doc.select('.basket .basket-line')[0].select('.what')[0].text)
+        self.assertIn('2', doc.select('.basket .basket-line')[0].select('output')[0].text)
+        self.assertIn('46', doc.select('.basket .basket-line')[0].select('.price')[0].text)
         with scopes_disabled():
             objs = list(CartPosition.objects.filter(cart_id=self.session_key, event=self.event))
         self.assertEqual(len(objs), 2)
@@ -865,8 +858,8 @@ class CartTest(CartTestMixin, TestCase):
         self.assertRedirects(response, '/%s/%s/?require_cookie=true' % (self.orga.slug, self.event.slug),
                              target_status_code=200)
         doc = BeautifulSoup(response.rendered_content, "lxml")
-        self.assertIn('Early-bird', doc.select('.cart')[0].text)
-        self.assertIn('Shirt', doc.select('.cart')[0].text)
+        self.assertIn('Early-bird', doc.select('.basket')[0].text)
+        self.assertIn('Shirt', doc.select('.basket')[0].text)
         with scopes_disabled():
             objs = list(CartPosition.objects.filter(cart_id=self.session_key, event=self.event))
         self.assertEqual(len(objs), 3)
@@ -1226,10 +1219,9 @@ class CartTest(CartTestMixin, TestCase):
                              target_status_code=200)
         doc = BeautifulSoup(response.rendered_content, "lxml")
         self.assertIn('no longer available', doc.select('.alert-danger')[0].text)
-        self.assertIn('Early-bird', doc.select('.cart .cart-row')[0].select('strong')[0].text)
-        self.assertIn('1', doc.select('.cart .cart-row')[0].select('.count')[0].text)
-        self.assertIn('23', doc.select('.cart .cart-row')[0].select('.price')[0].text)
-        self.assertIn('23', doc.select('.cart .cart-row')[0].select('.price')[1].text)
+        self.assertIn('Early-bird', doc.select('.basket .basket-line')[0].select('.what')[0].text)
+        self.assertIn('1', doc.select('.basket .basket-line')[0].select('output')[0].text)
+        self.assertIn('23', doc.select('.basket .basket-line')[0].select('.price')[0].text)
         with scopes_disabled():
             objs = list(CartPosition.objects.filter(cart_id=self.session_key, event=self.event))
         self.assertEqual(len(objs), 1)
@@ -1868,10 +1860,9 @@ class CartTest(CartTestMixin, TestCase):
         self.assertRedirects(response, '/%s/%s/?require_cookie=true' % (self.orga.slug, self.event.slug),
                              target_status_code=200)
         doc = BeautifulSoup(response.rendered_content, "lxml")
-        self.assertIn('Early-bird', doc.select('.cart .cart-row')[0].select('strong')[0].text)
-        self.assertIn('1', doc.select('.cart .cart-row')[0].select('.count')[0].text)
-        self.assertIn('21', doc.select('.cart .cart-row')[0].select('.price')[0].text)
-        self.assertIn('21', doc.select('.cart .cart-row')[0].select('.price')[1].text)
+        self.assertIn('Early-bird', doc.select('.basket .basket-line')[0].select('.what')[0].text)
+        self.assertIn('1', doc.select('.basket .basket-line')[0].select('output')[0].text)
+        self.assertIn('21', doc.select('.basket .basket-line')[0].select('.price')[0].text)
         with scopes_disabled():
             objs = list(CartPosition.objects.filter(cart_id=self.session_key, event=self.event))
         self.assertEqual(len(objs), 1)
@@ -1894,10 +1885,9 @@ class CartTest(CartTestMixin, TestCase):
         self.assertRedirects(response, '/%s/%s/?require_cookie=true' % (self.orga.slug, self.event.slug),
                              target_status_code=200)
         doc = BeautifulSoup(response.rendered_content, "lxml")
-        self.assertIn('Early-bird', doc.select('.cart .cart-row')[0].select('strong')[0].text)
-        self.assertIn('1', doc.select('.cart .cart-row')[0].select('.count')[0].text)
-        self.assertIn('41', doc.select('.cart .cart-row')[0].select('.price')[0].text)
-        self.assertIn('41', doc.select('.cart .cart-row')[0].select('.price')[1].text)
+        self.assertIn('Early-bird', doc.select('.basket .basket-line')[0].select('.what')[0].text)
+        self.assertIn('1', doc.select('.basket .basket-line')[0].select('output')[0].text)
+        self.assertIn('41', doc.select('.basket .basket-line')[0].select('.price')[0].text)
         with scopes_disabled():
             objs = list(CartPosition.objects.filter(cart_id=self.session_key, event=self.event))
         self.assertEqual(len(objs), 1)
@@ -1920,10 +1910,9 @@ class CartTest(CartTestMixin, TestCase):
         self.assertRedirects(response, '/%s/%s/?require_cookie=true' % (self.orga.slug, self.event.slug),
                              target_status_code=200)
         doc = BeautifulSoup(response.rendered_content, "lxml")
-        self.assertIn('Early-bird', doc.select('.cart .cart-row')[0].select('strong')[0].text)
-        self.assertIn('1', doc.select('.cart .cart-row')[0].select('.count')[0].text)
-        self.assertIn('20.70', doc.select('.cart .cart-row')[0].select('.price')[0].text)
-        self.assertIn('20.70', doc.select('.cart .cart-row')[0].select('.price')[1].text)
+        self.assertIn('Early-bird', doc.select('.basket .basket-line')[0].select('.what')[0].text)
+        self.assertIn('1', doc.select('.basket .basket-line')[0].select('output')[0].text)
+        self.assertIn('20.70', doc.select('.basket .basket-line')[0].select('.price')[0].text)
         with scopes_disabled():
             objs = list(CartPosition.objects.filter(cart_id=self.session_key, event=self.event))
         self.assertEqual(len(objs), 1)
@@ -1958,10 +1947,9 @@ class CartTest(CartTestMixin, TestCase):
         self.assertRedirects(response, '/%s/%s/?require_cookie=true' % (self.orga.slug, self.event.slug),
                              target_status_code=200)
         doc = BeautifulSoup(response.rendered_content, "lxml")
-        self.assertIn('Early-bird', doc.select('.cart .cart-row')[0].select('strong')[0].text)
-        self.assertIn('1', doc.select('.cart .cart-row')[0].select('.count')[0].text)
-        self.assertIn('20.70', doc.select('.cart .cart-row')[0].select('.price')[0].text)
-        self.assertIn('20.70', doc.select('.cart .cart-row')[0].select('.price')[1].text)
+        self.assertIn('Early-bird', doc.select('.basket .basket-line')[0].select('.what')[0].text)
+        self.assertIn('1', doc.select('.basket .basket-line')[0].select('output')[0].text)
+        self.assertIn('20.70', doc.select('.basket .basket-line')[0].select('.price')[0].text)
 
         with scopes_disabled():
             objs = list(CartPosition.objects.filter(cart_id=self.session_key, event=self.event))

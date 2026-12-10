@@ -166,14 +166,15 @@ class EventPageTest(EventTestMixin, TestCase):
         assert self.row(doc, 'Early bird').select_one('a.ticket-line') is None
 
     def test_basket_shows_while_it_holds_tickets(self):
-        # Until the basket gets its own pop-up and page, pretix's basket box
-        # stays on the event page, outside the page's form.
-        assert self.page().select_one('.cart') is None
+        # The basket is in the header and its pop-up, outside the page's
+        # form; pretix's basket box is gone.
+        assert self.page().select_one('dialog#cart-dialog') is None
         self.add_to_cart({'item_%d' % self.ticket.pk: '2'})
         doc = self.page()
-        lines = doc.select('main .cart .cart-row')
+        lines = doc.select('dialog#cart-dialog .basket-line')
         assert lines and 'Early bird' in lines[0].get_text()
-        assert doc.select_one('form[data-asynctask] .cart') is None
+        assert doc.select_one('form[data-asynctask] .basket') is None
+        assert doc.select_one('.cart-row') is None
 
     def test_form_posts_to_cart_set_with_all_products(self):
         with scopes_disabled():

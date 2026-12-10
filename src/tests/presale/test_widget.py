@@ -110,41 +110,38 @@ class WidgetCartTest(CartTestMixin, TestCase):
         self.assertRedirects(response, '/%s/%s/?require_cookie=true' % (self.orga.slug, self.event.slug),
                              target_status_code=200)
         doc = BeautifulSoup(response.rendered_content, "lxml")
-        assert len(doc.select('.cart .cart-row')) == 2
-        self.assertIn('Early-bird', doc.select('.cart .cart-row')[0].select('strong')[0].text)
-        self.assertIn('1', doc.select('.cart .cart-row')[0].select('.count')[0].text)
-        self.assertIn('23', doc.select('.cart .cart-row')[0].select('.price')[0].text)
-        self.assertIn('23', doc.select('.cart .cart-row')[0].select('.price')[1].text)
+        assert len(doc.select('.basket .basket-line')) == 1
+        self.assertIn('Early-bird', doc.select('.basket .basket-line')[0].select('.what')[0].text)
+        self.assertIn('1', doc.select('.basket .basket-line')[0].select('output')[0].text)
+        self.assertIn('23', doc.select('.basket .basket-line')[0].select('.price')[0].text)
 
         response = self.client.get('/%s/%s/w/aaaaaaaaaaaaaaaa/' % (self.orga.slug, self.event.slug))
         doc = BeautifulSoup(response.rendered_content, "lxml")
-        assert len(doc.select('.cart .cart-row')) == 0
+        assert len(doc.select('.basket .basket-line')) == 0
         response = self.client.post('/%s/%s/w/aaaaaaaaaaaaaaaa/cart/add' % (self.orga.slug, self.event.slug), {
             'item_%d' % self.ticket.id: '1'
         }, follow=True)
         self.assertRedirects(response, '/%s/%s/w/aaaaaaaaaaaaaaaa/?require_cookie=true' % (self.orga.slug, self.event.slug),
                              target_status_code=200)
         doc = BeautifulSoup(response.rendered_content, "lxml")
-        assert len(doc.select('.cart .cart-row')) == 2
-        self.assertIn('Early-bird', doc.select('.cart .cart-row')[0].select('strong')[0].text)
-        self.assertIn('1', doc.select('.cart .cart-row')[0].select('.count')[0].text)
-        self.assertIn('23', doc.select('.cart .cart-row')[0].select('.price')[0].text)
-        self.assertIn('23', doc.select('.cart .cart-row')[0].select('.price')[1].text)
+        assert len(doc.select('.basket .basket-line')) == 1
+        self.assertIn('Early-bird', doc.select('.basket .basket-line')[0].select('.what')[0].text)
+        self.assertIn('1', doc.select('.basket .basket-line')[0].select('output')[0].text)
+        self.assertIn('23', doc.select('.basket .basket-line')[0].select('.price')[0].text)
 
         response = self.client.get('/%s/%s/w/aaaaaaaaaaaaaaab/' % (self.orga.slug, self.event.slug))
         doc = BeautifulSoup(response.rendered_content, "lxml")
-        assert len(doc.select('.cart .cart-row')) == 0
+        assert len(doc.select('.basket .basket-line')) == 0
         response = self.client.post('/%s/%s/w/aaaaaaaaaaaaaaab/cart/add' % (self.orga.slug, self.event.slug), {
             'item_%d' % self.ticket.id: '1'
         }, follow=True)
         self.assertRedirects(response, '/%s/%s/w/aaaaaaaaaaaaaaab/?require_cookie=true' % (self.orga.slug, self.event.slug),
                              target_status_code=200)
         doc = BeautifulSoup(response.rendered_content, "lxml")
-        assert len(doc.select('.cart .cart-row')) == 2
-        self.assertIn('Early-bird', doc.select('.cart .cart-row')[0].select('strong')[0].text)
-        self.assertIn('1', doc.select('.cart .cart-row')[0].select('.count')[0].text)
-        self.assertIn('23', doc.select('.cart .cart-row')[0].select('.price')[0].text)
-        self.assertIn('23', doc.select('.cart .cart-row')[0].select('.price')[1].text)
+        assert len(doc.select('.basket .basket-line')) == 1
+        self.assertIn('Early-bird', doc.select('.basket .basket-line')[0].select('.what')[0].text)
+        self.assertIn('1', doc.select('.basket .basket-line')[0].select('output')[0].text)
+        self.assertIn('23', doc.select('.basket .basket-line')[0].select('.price')[0].text)
 
     def test_saleschannel_disabled(self):
         self.event.all_sales_channels = False

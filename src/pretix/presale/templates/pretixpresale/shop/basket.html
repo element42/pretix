@@ -1,0 +1,93 @@
+{% load i18n %}
+{% load l10n %}
+{% load money %}
+{% load thumb %}
+{% load eventurl %}
+{% comment %}
+    The basket (pretix.presale.shop_basket.Basket): the event, a line per
+    product with its count and total, the fees and the total. With editable,
+    each line is a form that sets its count through event.cart.set and comes
+    back to this page: – and + post one less and one more, the bin posts 0.
+    With folded, it is a <details> whose summary gives the count and total.
+{% endcomment %}
+{% if folded %}
+<details class="basket-fold">
+    <summary>
+        <i class="fa-solid fa-bag-shopping" aria-hidden="true"></i>
+        <span class="font-medium">{% trans "Cart" %}</span>
+        <span class="sum">{% blocktrans trimmed count num=basket.count %}One product{% plural %}{{ num }} products{% endblocktrans %} · {{ basket.total|money:event.currency }}</span>
+        <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+    </summary>
+{% endif %}
+<div class="basket">
+    <div class="basket-event">
+        {% if event_logo %}<img src="{{ event_logo|thumb:'1170x5000' }}" alt="">{% endif %}
+        <div>
+            <div class="font-semibold">{{ event.name }}</div>
+            {% if not event.has_subevents %}
+                <div class="when">
+                    {{ event.get_date_range_display }}{% if event.settings.show_times %} · {{ event.date_from|date:"TIME_FORMAT" }}{% endif %}
+                </div>
+            {% endif %}
+        </div>
+    </div>
+    {% for line in basket.lines %}
+        <div class="basket-line{% if line.sub %} is-sub{% endif %}">
+            <span class="what">
+                {% if not line.field and not line.remove_ids %}{{ line.count }} × {% endif %}{{ line.name }}
+                {% if line.subevent %}<span class="when">{{ line.subevent.get_date_range_display }}</span>{% endif %}
+            </span>
+            {% if editable and line.field %}
+                <form method="post" class="stepper small" role="group" aria-label="{{ line.name }}"
+                      action="{% eventurl event "presale:event.cart.set" cart_namespace=cart_namespace|default_if_none:"" %}?next={{ request.path|urlencode }}&amp;next_error={{ request.path|urlencode }}">
+                    {% csrf_token %}
+                    <input type="hidden" name="subevent" value="{{ line.subevent.pk|default_if_none:""|unlocalize }}">
+                    {% if line.voucher_code %}<input type="hidden" name="_voucher_code" value="{{ line.voucher_code }}">{% endif %}
+                    {% if line.price_field %}<input type="hidden" name="{{ line.price_field }}" value="{{ line.price_input|money_numberfield:event.currency }}">{% endif %}
+                    {% if line.count > 1 %}
+                        <button type="submit" name="{{ line.field }}" value="{{ line.less|unlocalize }}" aria-label="{% trans "Decrease quantity" %}"><i class="fa-solid fa-minus" aria-hidden="true"></i></button>
+                    {% else %}
+                        <button type="submit" class="trash" name="{{ line.field }}" value="0" aria-label="{% blocktrans trimmed with item=line.name %}Remove {{ item }} from your cart{% endblocktrans %}"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button>
+                    {% endif %}
+                    {% if line.max > 1 %}
+                        <output>{{ line.count|unlocalize }}</output>
+                        <button type="submit" class="plus" name="{{ line.field }}" value="{{ line.more|unlocalize }}" aria-label="{% trans "Increase quantity" %}"{% if not line.can_add %} disabled{% endif %}><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
+                    {% endif %}
+                </form>
+            {% elif editable and line.remove_ids %}
+                {% for id in line.remove_ids %}
+                    <form method="post" action="{% eventurl event "presale:event.cart.remove" cart_namespace=cart_namespace|default_if_none:"" %}?next={{ request.path|urlencode }}&amp;next_error={{ request.path|urlencode }}">
+                        {% csrf_token %}
+                        <button type="submit" class="trash" name="id" value="{{ id|unlocalize }}" aria-label="{% blocktrans trimmed with item=line.name %}Remove {{ item }} from your cart{% endblocktrans %}"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button>
+                    </form>
+                {% endfor %}
+            {% elif line.field %}
+                <span class="tabular-nums text-muted">{{ line.count|unlocalize }} ×</span>
+            {% endif %}
+            <span class="price">{{ line.total|money:event.currency }}</span>
+        </div>
+    {% endfor %}
+    {% if basket.fees or basket.tax_total %}
+        <div class="costs">
+            {% for label, value in basket.fees %}
+                <div><span>{{ label }}</span><span>{{ value|money:event.currency }}</span></div>
+            {% endfor %}
+            {% if event.settings.display_net_prices %}
+                <div><span>{% trans "Net total" %}</span><span>{{ basket.net_total|money:event.currency }}</span></div>
+                <div><span>{% trans "Taxes" %}</span><span>{{ basket.tax_total|money:event.currency }}</span></div>
+            {% elif basket.tax_total %}
+                <div><span>{% blocktrans trimmed with tax_sum=basket.tax_total|money:event.currency %}incl. {{ tax_sum }} taxes{% endblocktrans %}</span></div>
+            {% endif %}
+        </div>
+    {% endif %}
+    <div class="total-bar"><span>{% trans "Total" %}</span><span>{{ basket.total|money:event.currency }}</span></div>
+    {% if basket.payments %}
+        <div class="costs payments">
+            <p>{% trans "You already selected the following payment methods:" %}</p>
+            {% for name, amount in basket.payments %}
+                <div><span>{{ name }}</span><span>{% if amount %}{{ amount|money:event.currency }}{% endif %}</span></div>
+            {% endfor %}
+        </div>
+    {% endif %}
+</div>
+{% if folded %}</details>{% endif %}
