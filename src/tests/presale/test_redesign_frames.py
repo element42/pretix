@@ -374,11 +374,13 @@ class ShopFrameTest(EventTestMixin, TestCase):
 
     def test_event_links_back_to_the_organiser_when_set(self):
         self.event.settings.organizer_link_back = True
-        doc = BeautifulSoup(self.client.get(self.resend_url()).content, "lxml")
-        back = doc.select_one('[data-frame="shop"] a.shop-back')
-        assert back is not None
-        assert back["href"].endswith(f"/{self.orga.slug}/")
-        assert "Show all events of" in back.text
+        for url in (self.resend_url(), f"/{self.orga.slug}/{self.event.slug}/"):
+            doc = BeautifulSoup(self.client.get(url).content, "lxml")
+            back = doc.select_one('[data-frame="shop"] a.shop-back')
+            assert back is not None, url
+            assert back["href"].endswith(f"/{self.orga.slug}/")
+            assert back.get_text(strip=True) == "All events"
+            assert back.select_one("i.fa-chevron-left")["aria-hidden"] == "true"
 
 
 class LegacyFrameTest(TestCase):

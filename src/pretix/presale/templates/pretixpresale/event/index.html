@@ -27,9 +27,7 @@
 {% block header %}
     {% if event.settings.organizer_link_back %}
         <a href="{% abseventurl request.organizer "presale:organizer.index" %}" class="shop-back">
-            &laquo; {% blocktrans trimmed with name=request.organizer.name %}
-                Show all events of {{ name }}
-            {% endblocktrans %}
+            <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>{% trans "All events" %}
         </a>
     {% endif %}
 {% endblock %}

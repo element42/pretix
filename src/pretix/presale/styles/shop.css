@@ -77,7 +77,14 @@
         @apply min-w-0 flex-1;
     }
     .shop-back {
-        @apply mb-3 inline-block text-sm text-muted hover:text-white;
+        @apply mb-3 inline-flex items-center gap-2 text-sm text-muted no-underline hover:text-white hover:no-underline;
+    }
+    .shop-back i {
+        @apply text-xs;
+    }
+    /* Alone in the header (the event page): level with the basket. */
+    .shop-back:last-child {
+        @apply mb-0;
     }
     .shop-brand {
         @apply flex flex-col items-start gap-3 text-white no-underline hover:no-underline;
