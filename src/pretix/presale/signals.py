@@ -412,6 +412,50 @@ additional text to the description. You are passed the ``item``, ``variation`` a
 expected to return markdown.
 """
 
+item_price_note = EventPluginSignal()
+"""
+Arguments: ``request``, ``item``, ``variation``
+
+This signal is sent out when the shop lists an item or one of its variations, and allows you to add a note to
+its price, such as a fee that is added later. You are passed the ``item`` and the ``variation``, which is ``None``
+for an item without variations and for the item's own line. You are expected to return plain text or ``None``.
+Each note is shown on its own line next to the price.
+
+As with all event plugin signals, the ``sender`` keyword argument will contain the event.
+"""
+
+item_listing_overrides = EventPluginSignal()
+"""
+Arguments: ``request``, ``item``, ``variation``
+
+This signal is sent out when the shop lists an item or one of its variations, and allows you to change how it is
+listed. You are passed the ``item`` and the ``variation`` (or ``None``). You are expected to return ``None`` or a
+dictionary with any of these keys:
+
+``state``
+    Text that replaces the item's availability words, such as "sold out". An empty string removes them.
+
+``show_price``
+    ``False`` to hide the price.
+
+The dictionaries of all receivers are merged in the order pretix calls them: pretix's own receivers first, then
+by module and function name. A later receiver wins.
+
+As with all event plugin signals, the ``sender`` keyword argument will contain the event.
+"""
+
+waitinglist_info = EventPluginSignal()
+"""
+Arguments: ``request``, ``item``, ``variation``
+
+This signal is sent out when the waiting list's page is shown, and allows you to replace pretix's explanation of
+the waiting list. You are passed the ``item`` and the ``variation`` the page was opened for, or ``None``. You are
+expected to return plain text or ``None``. If any receiver returns text, the page shows those lines instead of
+the explanation.
+
+As with all event plugin signals, the ``sender`` keyword argument will contain the event.
+"""
+
 register_cookie_providers = EventPluginSignal()
 """
 Arguments: ``request``

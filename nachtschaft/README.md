@@ -6,6 +6,22 @@ the buyer chose, and the payment step that places the order. The design is in
 mono/apps, `docs/plans/modern-redesign.md`, and the build plan beside it. The
 licence is pretix's (GNU AGPL v3 with pretix's additional terms, `LICENSE`).
 
+## Copyright and modifications
+
+Element42 maintains this fork and has modified pretix since 2026-12-09.
+
+- pretix's own files keep pretix's copyright notice. Those the fork changes
+  are listed under "What the fork changes in pretix's own code" below, and
+  `git log` dates each change.
+- Files written for the fork are Copyright (C) 2026 Element42. They are
+  published under pretix's licence: the GNU AGPL v3 with the additional terms
+  in `LICENSE`.
+- Files the fork adds under `src/pretix/static/` fall under `LICENSE`'s clause
+  for that directory, the Apache License 2.0.
+- pretix's `licenseheaders` job (`.github/workflows/style.yml`) would give the
+  fork's files pretix's header. It does not run here; whoever runs it by hand
+  excludes them.
+
 ## Branches
 
 - `main`: the pretix release the fork is based on (v2026.9.3).
@@ -33,13 +49,17 @@ can conflict with the fork.
 | `src/pretix/static/pretixpresale/shop/vendor/` | Font Awesome Free 7.1.0 (solid icons; from XYZA's copy, with the owner's permission) and 34 flags of flag-icons 7.6.0 (MIT), each with its licence | the new frame's icons and the language menu's flags, served as files |
 | `src/pretix/static/pretixpresale/shop/js/` | `forms.js` (a form's messages under the field instead of the browser's bubble) and `menus.js` (Escape, a press outside and one open menu at a time) | the new frame's scripts, loaded as modules |
 | `src/pretix/base/services/cart.py` | `CartManager.set_quantities` and the task `set_cart_quantities`; the free price's parsing moves into `CartManager._custom_price`, which adding uses as before | the basket sets each product's quantity in one step |
-| `src/pretix/presale/views/cart.py` | `CartSet`, `CartAdd` with its posted items read through `_items_from_post`, and `_quantities_from_post_data` | the basket's steppers post the quantity they show |
+| `src/pretix/presale/views/cart.py` | `CartSet`, `CartAdd` with its posted items read through `_items_from_post`, and `_quantities_from_post_data`; `RedeemView` annotates its items as the event page does | the basket's steppers post the quantity they show |
 | `src/pretix/presale/urls.py` | `cart/set` beside each `cart/add`, named `event.cart.set` | |
 | `src/pretix/presale/checkoutflow.py` | `OrderPlacementMixin`, taken out of `ConfirmStep`; `PaymentStep` uses it to place the order when its post carries `place_order=1`, the confirm texts' checkboxes and the total the buyer saw (`shown_total`, before a method's fee); its context gains `confirm_messages`, `confirm_page_content` and `shown_total` | the pay page chooses the method and places the order in one step; without `place_order` pretix's two steps work as before |
+| `src/pretix/presale/signals.py`, `doc/development/api/general.rst` | three signals: `item_price_note` (a line under a price), `item_listing_overrides` (a product's availability words and whether its price shows) and `waitinglist_info` (the waiting list's explanation) | a plugin can say what a fee is, list products before their sale and explain its own waiting list |
+| `src/pretix/presale/productlist.py`, `src/pretix/presale/views/event.py` | `annotate_listing` gives each listed item and variation `price_notes` and `listing` from the signals; the event page calls it | the event page and the voucher page show the same notes and states |
+| `src/pretix/presale/views/waiting.py` | the context gains `waitinglist_info`, for the item and variation in the query | |
 | `src/tests/presale/test_redesign_frames.py` | tests for which frame each page uses, and for the new frame | |
 | `src/tests/presale/test_redesign_cart_set.py` | tests for setting the basket's quantities | |
 | `src/tests/presale/test_redesign_checkout.py` | tests for placing the order from the payment step | |
-| `src/tests/testdummy/` | the test provider can redirect before the order (`testdummy_redirect_prepare`); a checkout step after payment (`testdummy_extra_step`) and a confirm page notice (`testdummy_confirm_content`), each only with its setting | for the payment step's tests |
+| `src/tests/presale/test_redesign_signals.py` | tests for the three shop signals | |
+| `src/tests/testdummy/` | the test provider can redirect before the order (`testdummy_redirect_prepare`); a checkout step after payment (`testdummy_extra_step`) and a confirm page notice (`testdummy_confirm_content`), each only with its setting; a receiver for each shop signal (`testdummy_price_note`, `testdummy_listing`, `testdummy_listing_text` for an answer that is no dictionary, `testdummy_waitinglist_info`) | for the payment step's and the shop signals' tests |
 
 Everything else is pretix's own code, unchanged.
 

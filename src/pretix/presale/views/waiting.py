@@ -41,7 +41,13 @@ from ...base.i18n import get_language_without_region
 from ...base.models import Voucher, WaitingListEntry
 from ..forms.waitinglist import WaitingListForm
 from ..productlist import prepare_item_list_for_shop
+from ..signals import waitinglist_info
 from . import allow_frame_if_namespaced
+
+
+def _is_id(value):
+    """Whether a query value is a primary key: ASCII digits only, as str.isdigit also takes '²'."""
+    return value.isascii() and value.isdigit()
 
 
 @method_decorator(allow_frame_if_namespaced, 'dispatch')
@@ -110,7 +116,26 @@ class WaitingView(EventViewMixin, FormView):
         ctx = super().get_context_data(**kwargs)
         ctx['event'] = self.request.event
         ctx['subevent'] = self.subevent
+        ctx['waitinglist_info'] = self.waitinglist_info()
         return ctx
+
+    def chosen_item(self):
+        """The item and variation the page was opened for (``item``, ``var``), or ``None``."""
+        item_id, var_id = self.request.GET.get('item', ''), self.request.GET.get('var', '')
+        item = self.request.event.items.filter(pk=item_id).first() if _is_id(item_id) else None
+        variation = item.variations.filter(pk=var_id).first() if item and _is_id(var_id) else None
+        return item, variation
+
+    def waitinglist_info(self):
+        """The lines plugins show instead of pretix's explanation (``waitinglist_info``)."""
+        item, variation = self.chosen_item()
+        return [
+            str(response)
+            for receiver, response in waitinglist_info.send(
+                sender=self.request.event, request=self.request, item=item, variation=variation
+            )
+            if response
+        ]
 
     def get(self, request, *args, **kwargs):
         if request.GET.get('iframe', '') == '1' and 'require_cookie' not in request.GET:
