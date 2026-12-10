@@ -1,0 +1,57 @@
+{% load i18n %}
+{% load eventurl %}
+{% load html_time %}
+{% load thumb %}
+{% comment %}
+    The event page's head: the logo, the name, the date and the venue, with
+    the calendar link under the venue (under the date without one). Dates and
+    times follow pretix's settings (show_dates_on_frontpage, show_times,
+    show_date_to).
+{% endcomment %}
+<header class="event-head">
+    {% if event_logo %}
+        <img class="event-logo" src="{{ event_logo|thumb:'1170x5000' }}" alt="{{ event.name }}">
+    {% endif %}
+    <h1 class="event-name">{{ ev.name }}</h1>
+    <div class="info-rows">
+        {% if ev.settings.show_dates_on_frontpage %}
+            <div class="info-row">
+                <span class="icon-tile"><i class="fa-solid fa-calendar-days" aria-hidden="true"></i></span>
+                <div>
+                    <div><span class="sr-only">{% trans "When does the event happen?" %}</span> {{ ev.get_date_range_display_as_html }}</div>
+                    {% if event.settings.show_times %}
+                        <div class="muted">
+                            {% html_time ev.date_from "TIME_FORMAT" attr_fmt="H:i" %}{% if event.settings.show_date_to and ev.date_to %} – {% html_time ev.date_to "TIME_FORMAT" attr_fmt="H:i" %}{% endif %}
+                        </div>
+                    {% endif %}
+                    {% if ev.date_admission %}
+                        <div class="muted">
+                            {% if ev.date_admission|date:"SHORT_DATE_FORMAT" == ev.date_from|date:"SHORT_DATE_FORMAT" %}
+                                {% html_time ev.date_admission "TIME_FORMAT" attr_fmt="H:i" as time %}
+                            {% else %}
+                                {% html_time ev.date_admission "SHORT_DATETIME_FORMAT" attr_fmt="Y-m-d H:i" as time %}
+                            {% endif %}
+                            {% blocktrans trimmed with time=time %}
+                                Admission: {{ time }}
+                            {% endblocktrans %}
+                        </div>
+                    {% endif %}
+                    {% if not ev.location %}
+                        <a class="small-link" href="{% eventurl event "presale:event.ical.download" %}">{% trans "Add to Calendar" %}</a>
+                    {% endif %}
+                </div>
+            </div>
+        {% endif %}
+        {% if ev.location %}
+            <div class="info-row">
+                <span class="icon-tile"><i class="fa-solid fa-location-dot" aria-hidden="true"></i></span>
+                <div>
+                    <div><span class="sr-only">{% trans "Where does the event happen?" %}</span> {{ ev.location|linebreaksbr }}</div>
+                    {% if ev.settings.show_dates_on_frontpage %}
+                        <a class="small-link" href="{% eventurl event "presale:event.ical.download" %}">{% trans "Add to Calendar" %}</a>
+                    {% endif %}
+                </div>
+            </div>
+        {% endif %}
+    </div>
+</header>

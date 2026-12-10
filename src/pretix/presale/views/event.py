@@ -75,6 +75,7 @@ from pretix.presale.productlist import (
     annotate_listing, get_item_option_count, item_group_by_category,
     prepare_item_list_for_shop,
 )
+from pretix.presale.shop_products import cart_quantities, product_rows
 from pretix.presale.signals import seatingframe_html_head
 from pretix.presale.views.organizer import (
     EventListMixin, add_subevents_for_days, days_for_template,
@@ -97,6 +98,13 @@ SessionStore = import_module(settings.SESSION_ENGINE).SessionStore
 @method_decorator(iframe_entry_view_wrapper, 'dispatch')
 class EventIndex(EventViewMixin, EventListMixin, CartMixin, TemplateView):
     template_name = "pretixpresale/event/index.html"
+    legacy_template_name = "pretixpresale/legacy/event_index.html"
+
+    def get_template_names(self):
+        # Event series and seating plans keep pretix's page.
+        if self.request.event.has_subevents or self.request.event.seating_plan_id:
+            return [self.legacy_template_name]
+        return [self.template_name]
 
     def get(self, request, *args, **kwargs):
         # redirect old month-year-URLs to new date-URLs
@@ -245,6 +253,9 @@ class EventIndex(EventViewMixin, EventListMixin, CartMixin, TemplateView):
             context['items_by_category'] = item_group_by_category(items)
             context['display_add_to_cart'] = display_add_to_cart
 
+            if not self.request.event.has_subevents:
+                self._shop_context(context, kwargs.get('cart_namespace') or '')
+
         context['cart'] = self.get_cart()
         context['has_addon_choices'] = any(cp.has_addon_choices for cp in get_cart(self.request))
 
@@ -276,6 +287,22 @@ class EventIndex(EventViewMixin, EventListMixin, CartMixin, TemplateView):
             context['cart_redirect'] = self.request.path
 
         return context
+
+    def _shop_context(self, context, cart_namespace):
+        """What the shop's event page adds: a row per product and the checkout's start."""
+        positions = get_cart(self.request)
+        context['cart_quantities'] = cart_quantities(positions)
+        context['product_rows'] = product_rows(
+            self.request, context['items_by_category'], positions, context['allow_waitinglist']
+        )
+        rows = [row for group in context['product_rows'] for row in group[1]]
+        context['shop_any_buyable'] = any(row.buyable for row in rows)
+        context['shop_waitinglist'] = context['allow_waitinglist'] and any(row.waitinglist for row in rows)
+        checkout = eventreverse(self.request.event, 'presale:event.checkout.start',
+                                kwargs={'cart_namespace': cart_namespace})
+        if checkout.startswith('https:') or checkout.startswith('http:'):
+            checkout = '/' + checkout.split('/', 3)[3]
+        context['shop_checkout_path'] = checkout
 
     def _subevent_list_cachekey(self):
         cache_key_parts = [

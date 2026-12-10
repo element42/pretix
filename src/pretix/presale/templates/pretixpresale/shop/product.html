@@ -1,0 +1,79 @@
+{% load i18n %}
+{% load l10n %}
+{% load money %}
+{% load eventurl %}
+{% load rich_text %}
+{% comment %}
+    One product row (pretix.presale.shop_products.ProductRow): the name, the
+    text, the price and either pretix's state or a stepper that starts at the
+    basket's count. stepper.js adds the – and + buttons; without it the number
+    field is typed into. A free price has an amount field beside the stepper.
+{% endcomment %}
+<article class="ticket{% if row.out %} is-out{% endif %}" id="product-{{ row.field }}">
+    <h3 class="ticket-name" id="product-{{ row.field }}-name">
+        {{ row.name }}
+        {% if row.quota_left is not None %}
+            <span class="badge badge-warn">{% blocktrans trimmed with num=row.quota_left %}{{ num }} left{% endblocktrans %}</span>
+        {% endif %}
+    </h3>
+    {% if row.description %}
+        <div class="ticket-text">{{ row.description|localize|rich_text }}</div>
+    {% endif %}
+    {% if row.show_price %}
+        <div class="ticket-price">
+            {% if row.original %}<del>{{ row.original|money:event.currency }}</del>{% endif %}
+            {% if row.free_price %}
+                <strong>{% blocktrans trimmed with price=row.price|money:event.currency %}from {{ price }}{% endblocktrans %}</strong>
+            {% elif row.shows_free %}
+                <strong>{% trans "free" context "price" %}</strong>
+            {% elif row.price %}
+                <strong>{{ row.price|money:event.currency }}</strong>
+            {% endif %}
+            {% for note in row.price_notes %}
+                <span class="note">{{ note }}</span>
+            {% endfor %}
+            {# pretix's tax note: what a net price adds, what a gross price includes. #}
+            {% if row.item.includes_mixed_tax_rate %}
+                <span class="note">{% if event.settings.display_net_prices %}{% trans "plus taxes" %}{% else %}{% trans "incl. taxes" %}{% endif %}</span>
+            {% elif row.tax.rate and row.tax.gross %}
+                {% if event.settings.display_net_prices %}
+                    <span class="note">{% blocktrans trimmed with rate=row.tax.rate|tax_rate_format name=row.tax.name %}<strong>plus</strong> {{ rate }}% {{ name }}{% endblocktrans %}</span>
+                {% else %}
+                    <span class="note">{% blocktrans trimmed with rate=row.tax.rate|tax_rate_format name=row.tax.name %}incl. {{ rate }}% {{ name }}{% endblocktrans %}</span>
+                {% endif %}
+            {% endif %}
+            {% if row.min_per_order and row.min_per_order > 1 %}
+                <span class="note">{% blocktrans trimmed with num=row.min_per_order %}minimum amount to order: {{ num }}{% endblocktrans %}</span>
+            {% endif %}
+        </div>
+    {% endif %}
+    <div class="ticket-action">
+        {% if row.buyable %}
+            {% if row.free_price %}
+                <label class="amount">
+                    <span class="text-muted" aria-hidden="true">{{ event.currency }}</span>
+                    <input name="{{ row.price_field }}" type="number" step="any" inputmode="decimal"
+                           min="{{ row.price|money_numberfield:event.currency }}"
+                           value="{{ row.suggested|money_numberfield:event.currency }}"
+                           aria-label="{% blocktrans trimmed with item=row.name %}Modify price for {{ item }}{% endblocktrans %}"
+                           {% if not ev.presale_is_running %}disabled{% endif %}>
+                </label>
+            {% endif %}
+            <div class="stepper" role="group" aria-labelledby="product-{{ row.field }}-name"
+                 data-decrease="{% trans "Decrease quantity" %}" data-increase="{% trans "Increase quantity" %}">
+                <input type="number" name="{{ row.field }}" id="{{ row.field }}" min="0"
+                       {% if row.max is not None %}max="{{ row.max|unlocalize }}"{% endif %}
+                       value="{{ row.count|unlocalize }}" inputmode="numeric"
+                       aria-label="{% trans "Quantity" %}"
+                       {% if not ev.presale_is_running %}disabled{% endif %}>
+            </div>
+        {% elif row.state %}
+            <span class="ticket-state">{{ row.state }}</span>
+        {% endif %}
+    </div>
+    {% if row.waitinglist %}
+        <a class="ticket-line small-link" href="{% eventurl event "presale:event.waitinglist" cart_namespace=cart_namespace|default_if_none:"" %}?item={{ row.item.pk|unlocalize }}{% if row.var %}&amp;var={{ row.var.pk|unlocalize }}{% endif %}">
+            {% trans "Waiting list" %}
+        </a>
+    {% endif %}
+</article>

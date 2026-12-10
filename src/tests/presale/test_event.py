@@ -177,9 +177,9 @@ class ItemDisplayTest(EventTestMixin, SoupTest):
             item = Item.objects.create(event=self.event, name='Early-bird ticket', default_price=0, active=True)
             q.items.add(item)
         doc = self.get_doc('/%s/%s/?item=%d' % (self.orga.slug, self.event.slug, item.pk))
-        self.assertIn("Early-bird", doc.select("section .product-row")[0].text)
+        self.assertIn("Early-bird", doc.select("section.tickets article.ticket")[0].text)
         doc = self.get_doc('/%s/%s/?item=%d' % (self.orga.slug, self.event.slug, item.pk + 1))
-        assert not doc.select("section .product-row")
+        assert not doc.select("section.tickets article.ticket")
 
     def test_without_category(self):
         with scopes_disabled():
@@ -187,7 +187,7 @@ class ItemDisplayTest(EventTestMixin, SoupTest):
             item = Item.objects.create(event=self.event, name='Early-bird ticket', default_price=0, active=True)
             q.items.add(item)
         doc = self.get_doc('/%s/%s/' % (self.orga.slug, self.event.slug))
-        self.assertIn("Early-bird", doc.select("section .product-row")[0].text)
+        self.assertIn("Early-bird", doc.select("section.tickets article.ticket")[0].text)
         self.assertEqual(len(doc.select("#btn-add-to-cart")), 1)
 
     def test_sales_channel(self):
@@ -302,8 +302,8 @@ class ItemDisplayTest(EventTestMixin, SoupTest):
             item = Item.objects.create(event=self.event, name='Early-bird ticket', category=c, default_price=0)
             q.items.add(item)
         doc = self.get_doc('/%s/%s/' % (self.orga.slug, self.event.slug))
-        self.assertIn("Entry tickets", doc.select("section:nth-of-type(1) h3")[0].text)
-        self.assertIn("Early-bird", doc.select("section:nth-of-type(1) div:nth-of-type(1)")[0].text)
+        self.assertIn("Entry tickets", doc.select("section.tickets:nth-of-type(1) .tickets-title")[0].text)
+        self.assertIn("Early-bird", doc.select("section.tickets:nth-of-type(1) .ticket-name")[0].text)
 
     def test_simple_without_quota(self):
         with scopes_disabled():
@@ -646,7 +646,7 @@ class ItemDisplayTest(EventTestMixin, SoupTest):
 
     def _assert_variation_found(self):
         doc = self.get_doc('/%s/%s/' % (self.orga.slug, self.event.slug))
-        self.assertIn("Early-bird", doc.select("section:nth-of-type(1) div:nth-of-type(1)")[0].text)
+        self.assertIn("Early-bird", doc.select("section.tickets:nth-of-type(1) .ticket-name")[0].text)
         self.assertIn("Red", doc.select("section:nth-of-type(1)")[0].text)
         self.assertNotIn("Black", doc.select("section:nth-of-type(1)")[0].text)
 
@@ -661,11 +661,11 @@ class ItemDisplayTest(EventTestMixin, SoupTest):
             q.variations.add(var2)
         q.items.add(item)
         doc = self.get_doc('/%s/%s/' % (self.orga.slug, self.event.slug))
-        self.assertIn("Early-bird", doc.select("section:nth-of-type(1) div:nth-of-type(1)")[0].text)
-        self.assertIn("Red", doc.select("section:nth-of-type(1) .variation")[0].text)
-        self.assertIn("14.00", doc.select("section:nth-of-type(1) .variation")[0].text)
-        self.assertIn("Black", doc.select("section:nth-of-type(1) .variation")[1].text)
-        self.assertIn("12.00", doc.select("section:nth-of-type(1) .variation")[1].text)
+        self.assertIn("Early-bird", doc.select("section.tickets:nth-of-type(1) .ticket-name")[0].text)
+        self.assertIn("Red", doc.select("section.tickets:nth-of-type(1) article.ticket")[0].text)
+        self.assertIn("14.00", doc.select("section.tickets:nth-of-type(1) article.ticket")[0].text)
+        self.assertIn("Black", doc.select("section.tickets:nth-of-type(1) article.ticket")[1].text)
+        self.assertIn("12.00", doc.select("section.tickets:nth-of-type(1) article.ticket")[1].text)
 
     def test_require_bundling(self):
         with scopes_disabled():
@@ -678,7 +678,7 @@ class ItemDisplayTest(EventTestMixin, SoupTest):
             item.bundles.create(bundled_item=item2, designated_price=2, count=1)
 
         doc = self.get_doc('/%s/%s/' % (self.orga.slug, self.event.slug))
-        self.assertEqual(1, len(doc.select(".availability-box")))
+        self.assertEqual(1, len(doc.select("article.ticket .ticket-action")))
 
     def test_hide_sold_out(self):
         with scopes_disabled():
@@ -687,14 +687,14 @@ class ItemDisplayTest(EventTestMixin, SoupTest):
             q.items.add(item)
 
         doc = self.get_doc('/%s/%s/' % (self.orga.slug, self.event.slug))
-        self.assertIn("Early-bird", doc.select("section:nth-of-type(1) div:nth-of-type(1)")[0].text)
-        self.assertIn("SOLD OUT", doc.select("section:nth-of-type(1)")[0].text)
+        self.assertIn("Early-bird", doc.select("section.tickets:nth-of-type(1) .ticket-name")[0].text)
+        self.assertIn("SOLD OUT", doc.select("section:nth-of-type(1)")[0].text.upper())
 
         self.event.settings.hide_sold_out = True
 
         doc = self.get_doc('/%s/%s/' % (self.orga.slug, self.event.slug))
         self.assertNotIn("Early-bird", doc.select("body")[0].text)
-        self.assertNotIn("SOLD OUT", doc.select("body")[0].text)
+        self.assertNotIn("SOLD OUT", doc.select("body")[0].text.upper())
 
     def test_hidden_if_available(self):
         with scopes_disabled():
@@ -709,7 +709,7 @@ class ItemDisplayTest(EventTestMixin, SoupTest):
 
         doc = self.get_doc('/%s/%s/' % (self.orga.slug, self.event.slug))
         self.assertIn("Early-bird", doc.select("section:nth-of-type(1)")[0].text)
-        self.assertNotIn("SOLD OUT", doc.select("section:nth-of-type(1)")[0].text)
+        self.assertNotIn("SOLD OUT", doc.select("section:nth-of-type(1)")[0].text.upper())
         self.assertNotIn("Late-bird", doc.select("section:nth-of-type(1)")[0].text)
 
         q.size = 0
@@ -717,7 +717,7 @@ class ItemDisplayTest(EventTestMixin, SoupTest):
 
         doc = self.get_doc('/%s/%s/' % (self.orga.slug, self.event.slug))
         self.assertNotIn("Early-bird", doc.select("section:nth-of-type(1)")[0].text)
-        self.assertNotIn("SOLD OUT", doc.select("section:nth-of-type(1)")[0].text)
+        self.assertNotIn("SOLD OUT", doc.select("section:nth-of-type(1)")[0].text.upper())
         self.assertIn("Late-bird", doc.select("section:nth-of-type(1)")[0].text)
 
     def test_hidden_if_item_available(self):
@@ -733,7 +733,7 @@ class ItemDisplayTest(EventTestMixin, SoupTest):
 
         doc = self.get_doc('/%s/%s/' % (self.orga.slug, self.event.slug))
         self.assertIn("Early-bird", doc.select("section:nth-of-type(1)")[0].text)
-        self.assertNotIn("SOLD OUT", doc.select("section:nth-of-type(1)")[0].text)
+        self.assertNotIn("SOLD OUT", doc.select("section:nth-of-type(1)")[0].text.upper())
         self.assertNotIn("Late-bird", doc.select("section:nth-of-type(1)")[0].text)
 
         q.size = 0
@@ -741,7 +741,7 @@ class ItemDisplayTest(EventTestMixin, SoupTest):
 
         doc = self.get_doc('/%s/%s/' % (self.orga.slug, self.event.slug))
         self.assertNotIn("Early-bird", doc.select("section:nth-of-type(1)")[0].text)
-        self.assertNotIn("SOLD OUT", doc.select("section:nth-of-type(1)")[0].text)
+        self.assertNotIn("SOLD OUT", doc.select("section:nth-of-type(1)")[0].text.upper())
         self.assertIn("Late-bird", doc.select("section:nth-of-type(1)")[0].text)
 
     def test_hidden_if_item_available_variation_unavailable_by_time(self):
@@ -761,7 +761,7 @@ class ItemDisplayTest(EventTestMixin, SoupTest):
         self.event.settings.hide_sold_out = True
         doc = self.get_doc('/%s/%s/' % (self.orga.slug, self.event.slug))
         self.assertIn("Early-bird", doc.select("section:nth-of-type(1)")[0].text)
-        self.assertNotIn("SOLD OUT", doc.select("section:nth-of-type(1)")[0].text)
+        self.assertNotIn("SOLD OUT", doc.select("section:nth-of-type(1)")[0].text.upper())
         self.assertNotIn("Late-bird", doc.select("section:nth-of-type(1)")[0].text)
 
         item_with_vars.available_until = now() - datetime.timedelta(days=3)
@@ -770,7 +770,7 @@ class ItemDisplayTest(EventTestMixin, SoupTest):
 
         doc = self.get_doc('/%s/%s/' % (self.orga.slug, self.event.slug))
         self.assertNotIn("Early-bird", doc.select("section:nth-of-type(1)")[0].text)
-        self.assertNotIn("SOLD OUT", doc.select("section:nth-of-type(1)")[0].text)
+        self.assertNotIn("SOLD OUT", doc.select("section:nth-of-type(1)")[0].text.upper())
         self.assertIn("Late-bird", doc.select("section:nth-of-type(1)")[0].text)
 
     def test_bundle_sold_out(self):
@@ -784,8 +784,8 @@ class ItemDisplayTest(EventTestMixin, SoupTest):
             item.bundles.create(bundled_item=item2, designated_price=2, count=1)
 
         doc = self.get_doc('/%s/%s/' % (self.orga.slug, self.event.slug))
-        self.assertIn("Early-bird", doc.select("section:nth-of-type(1) div:nth-of-type(1)")[0].text)
-        self.assertIn("SOLD OUT", doc.select("section:nth-of-type(1)")[0].text)
+        self.assertIn("Early-bird", doc.select("section.tickets:nth-of-type(1) .ticket-name")[0].text)
+        self.assertIn("SOLD OUT", doc.select("section:nth-of-type(1)")[0].text.upper())
 
     def test_bundle_mixed_tax_rate(self):
         with scopes_disabled():
@@ -800,9 +800,9 @@ class ItemDisplayTest(EventTestMixin, SoupTest):
             item.bundles.create(bundled_item=item2, designated_price=2, count=1)
 
         doc = self.get_doc('/%s/%s/' % (self.orga.slug, self.event.slug))
-        self.assertIn("Early-bird", doc.select("section:nth-of-type(1) div:nth-of-type(1)")[0].text)
-        self.assertIn("12.00", doc.select("section:nth-of-type(1) div.price")[0].text)
-        self.assertIn("incl. taxes", doc.select("section:nth-of-type(1) div.price")[0].text)
+        self.assertIn("Early-bird", doc.select("section.tickets:nth-of-type(1) .ticket-name")[0].text)
+        self.assertIn("12.00", doc.select("section.tickets:nth-of-type(1) .ticket-price")[0].text)
+        self.assertIn("incl. taxes", doc.select("section.tickets:nth-of-type(1) .ticket-price")[0].text)
 
     def test_bundle_mixed_tax_rate_show_net(self):
         with scopes_disabled():
@@ -818,9 +818,9 @@ class ItemDisplayTest(EventTestMixin, SoupTest):
             item.bundles.create(bundled_item=item2, designated_price=2, count=1)
 
         doc = self.get_doc('/%s/%s/' % (self.orga.slug, self.event.slug))
-        self.assertIn("Early-bird", doc.select("section:nth-of-type(1) div:nth-of-type(1)")[0].text)
-        self.assertIn("10.27", doc.select("section:nth-of-type(1) div.price")[0].text)
-        self.assertIn("plus taxes", doc.select("section:nth-of-type(1) div.price")[0].text)
+        self.assertIn("Early-bird", doc.select("section.tickets:nth-of-type(1) .ticket-name")[0].text)
+        self.assertIn("10.27", doc.select("section.tickets:nth-of-type(1) .ticket-price")[0].text)
+        self.assertIn("plus taxes", doc.select("section.tickets:nth-of-type(1) .ticket-price")[0].text)
 
 
 class VoucherRedeemItemDisplayTest(EventTestMixin, SoupTest):

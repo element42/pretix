@@ -1,0 +1,198 @@
+#
+# This file is part of Element42's modified version of pretix (Community Edition).
+#
+# Copyright (C) 2026 Element42
+#
+# This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General
+# Public License as published by the Free Software Foundation in version 3 of the License.
+#
+# ADDITIONAL TERMS APPLY: Pursuant to Section 7 of the GNU Affero General Public License, additional terms are
+# applicable granting you additional permissions and placing additional restrictions on your usage of this software.
+# Please refer to the pretix LICENSE file to obtain the full terms applicable to this work. If you did not receive
+# this file, see <https://pretix.eu/about/en/license>.
+#
+# This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+# warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for more
+# details.
+#
+# You should have received a copy of the GNU Affero General Public License along with this program. If not, see
+# <https://www.gnu.org/licenses/>.
+#
+"""
+The event page's product rows: one per product, or per variation of a product,
+with what the shop's row shows (the name, the price, the state or a stepper).
+
+The states follow pretix's own listing (``fragment_availability.html``): the
+voucher-only text, "not available yet", "not available any more", "sold out"
+or "fully booked", and "reserved". A plugin's ``item_listing_overrides`` state
+comes first and stops the row from being bought.
+
+The stepper starts at the basket's count of that product, counting only what
+the event page sets: no voucher, no add-on, nothing bundled and no seat. A row
+pretix shows as sold out stays buyable while the basket holds it, so the buyer
+can lower or keep the count; its stepper then reaches no higher than that.
+"""
+import sys
+from dataclasses import dataclass, field
+from decimal import Decimal
+from typing import Dict, Iterable, List, Optional, Tuple
+
+from django.utils.translation import gettext as _
+
+from pretix.base.models import CartPosition, Quota
+
+CartKey = Tuple[int, Optional[int]]
+
+
+def _stepper_positions(positions: Iterable[CartPosition]) -> List[CartPosition]:
+    return [
+        p for p in positions
+        if p.voucher_id is None and p.addon_to_id is None and not p.is_bundled and p.seat_id is None
+    ]
+
+
+def cart_quantities(positions: Iterable[CartPosition]) -> Dict[CartKey, int]:
+    """The basket's count per (item, variation), without voucher, add-on, bundled or seated lines."""
+    counts: Dict[CartKey, int] = {}
+    for p in _stepper_positions(positions):
+        key = (p.item_id, p.variation_id)
+        counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
+def _cart_price_inputs(positions: Iterable[CartPosition]) -> Dict[CartKey, Decimal]:
+    """The amount the buyer entered for a free-price product already in the basket."""
+    prices: Dict[CartKey, Decimal] = {}
+    for p in _stepper_positions(positions):
+        if p.custom_price_input is not None:
+            prices.setdefault((p.item_id, p.variation_id), p.custom_price_input)
+    return prices
+
+
+@dataclass
+class ProductRow:
+    item: object
+    var: object
+    name: str
+    description: str
+    field: str
+    price_field: str
+    tax: object  # the TaxedPrice shown, for the tax note
+    price: Decimal
+    original: Optional[Decimal]
+    suggested: Optional[Decimal]
+    free_price: bool
+    show_price: bool
+    price_notes: List[str] = field(default_factory=list)
+    state: Optional[str] = None
+    buyable: bool = False
+    waitinglist: bool = False
+    quota_left: Optional[int] = None
+    count: int = 0
+    max: Optional[int] = None
+    min_per_order: Optional[int] = None
+
+    @property
+    def out(self) -> bool:
+        return not self.buyable
+
+    @property
+    def shows_free(self) -> bool:
+        """pretix's "free": a zero price, unless priced add-ons make up the price."""
+        return not self.price and not (self.item.mandatory_priced_addons and not self.original)
+
+
+def _amount(taxed, net: bool) -> Optional[Decimal]:
+    if taxed is None:
+        return None
+    return taxed.net if net else taxed.gross
+
+
+def _state(item, var, avail, priced: bool) -> Tuple[Optional[str], bool]:
+    """pretix's words for a product that cannot be bought, and whether its waiting list applies."""
+    reasons = {item.current_unavailability_reason, var.current_unavailability_reason if var else None}
+    if 'require_voucher' in reasons:
+        return _('Enter a voucher code below to buy this product.'), False
+    if 'hidden_if_item_available' in reasons or 'available_from' in reasons:
+        return _('Not available yet.'), False
+    if 'available_until' in reasons:
+        return _('Not available any more.'), False
+    if avail <= Quota.AVAILABILITY_ORDERED:
+        return (_('Sold out') if priced else _('Fully booked')), True
+    if avail < Quota.AVAILABILITY_OK:
+        return _('Reserved'), True
+    return None, False
+
+
+def _max_per_order(request, item) -> int:
+    if request.sales_channel.type_instance.unlimited_items_per_order:
+        return sys.maxsize
+    return item.max_per_order or int(request.event.settings.max_items_per_order)
+
+
+def _row(request, item, var, counts, price_inputs, allow_waitinglist: bool) -> ProductRow:
+    event = request.event
+    net = event.settings.display_net_prices
+    source = var or item
+    key = (item.pk, var.pk if var else None)
+    listing = source.listing
+    suffix = '%d_%d' % (item.pk, var.pk) if var else '%d' % item.pk
+
+    row = ProductRow(
+        item=item,
+        var=var,
+        name='%s · %s' % (item.name, var.value) if var else str(item.name),
+        description=str((var.description if var else None) or item.description or ''),
+        field=('variation_%s' if var else 'item_%s') % suffix,
+        price_field='price_%s' % suffix,
+        tax=source.display_price,
+        price=_amount(source.display_price, net),
+        original=_amount(getattr(source, 'original_price', None), net),
+        suggested=price_inputs.get(key, _amount(source.suggested_price, net)),
+        free_price=item.free_price,
+        show_price=listing.get('show_price', True) is not False,
+        price_notes=source.price_notes,
+        count=counts.get(key, 0),
+        min_per_order=item.min_per_order,
+    )
+
+    avail = source.cached_availability
+    available = (
+        avail[0] == Quota.AVAILABILITY_OK and not item.current_unavailability_reason
+        and not (var and var.current_unavailability_reason)
+    )
+    if 'state' in listing:
+        row.state = listing['state']
+        return row
+
+    if not available:
+        priced = bool(row.tax.gross or (source.original_price.gross if source.original_price else None))
+        row.state, offers_waitinglist = _state(item, var, avail[0], priced)
+        row.waitinglist = offers_waitinglist and allow_waitinglist and item.allow_waitinglist
+        # The basket's own lines can be what sold it out: they stay changeable.
+        quota_only = not item.current_unavailability_reason and not (var and var.current_unavailability_reason)
+        if not (quota_only and row.count):
+            return row
+
+    row.buyable = True
+    order_max = source.order_max if available else 0
+    limit = min(order_max + row.count, _max_per_order(request, item))
+    row.max = None if limit >= sys.maxsize else limit
+    if available and item.do_show_quota_left and avail[0] > 0 and avail[1] is not None:
+        row.quota_left = avail[1]
+    return row
+
+
+def product_rows(request, items_by_category, positions, allow_waitinglist: bool):
+    """``[(category, [ProductRow])]`` for the event page, in pretix's order."""
+    positions = list(positions)
+    counts = cart_quantities(positions)
+    price_inputs = _cart_price_inputs(positions)
+    groups = []
+    for category, items in items_by_category:
+        rows = []
+        for item in items:
+            for var in (item.available_variations if item.has_variations else [None]):
+                rows.append(_row(request, item, var, counts, price_inputs, allow_waitinglist))
+        groups.append((category, rows))
+    return groups

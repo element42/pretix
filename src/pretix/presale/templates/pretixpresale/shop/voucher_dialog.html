@@ -1,0 +1,19 @@
+{% load i18n %}
+{% load eventurl %}
+{% comment %}
+    The voucher's pop-up, opened by the Voucher chip (dialog.js). Without
+    JavaScript the chip leads to the redeem page, which this form GETs too.
+{% endcomment %}
+<dialog class="sheet" id="code-dialog" aria-labelledby="code-dialog-title">
+    <div class="sheet-head">
+        <h2 id="code-dialog-title">{% trans "Redeem a voucher" %}</h2>
+        <button class="sheet-close" type="button" data-close aria-label="{% trans "Close" %}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+    </div>
+    <form method="get" action="{% eventurl event "presale:event.redeem" cart_namespace=cart_namespace|default_if_none:"" %}" class="flex flex-col gap-4">
+        <div class="form-group">
+            <label class="control-label" for="code-dialog-voucher">{% trans "Voucher code" %}</label>
+            <input class="form-control" id="code-dialog-voucher" name="voucher" required autocomplete="off">
+        </div>
+        <button class="btn-main" type="submit">{% trans "Redeem voucher" %}</button>
+    </form>
+</dialog>

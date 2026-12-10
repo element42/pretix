@@ -184,28 +184,170 @@
         @apply mt-[0.2em] shrink-0;
     }
 
-    /* Secondary actions: small rounded chips with a chevron after the text. */
+    /* Secondary actions: rounded chips with a chevron after the text. */
     .btn-chip {
-        @apply inline-flex cursor-pointer items-center gap-1 rounded-full border border-panel-border bg-panel px-3 py-1 text-sm text-white no-underline hover:bg-white/15 hover:no-underline;
+        @apply inline-flex cursor-pointer items-center gap-2 rounded-xl border border-panel-border bg-panel px-4 py-2.5 text-sm text-white no-underline hover:bg-white/15 hover:no-underline;
     }
     .btn-chip::after {
         content: "›";
         @apply text-base leading-none;
     }
 
-    /* Quantity stepper: minus, the number, plus. */
+    /*
+     * Quantity stepper: minus, the number, plus; the minus dark, the plus
+     * white. Without scripts it is the number field alone (js/stepper.js
+     * adds the buttons and makes the field read-only).
+     */
     .stepper {
-        @apply inline-flex items-center gap-1 rounded-full border border-panel-border;
+        @apply inline-flex items-center gap-2;
     }
     .stepper button {
-        @apply flex size-9 cursor-pointer items-center justify-center rounded-full text-lg hover:bg-panel disabled:cursor-not-allowed disabled:opacity-40;
+        @apply flex size-9 cursor-pointer items-center justify-center rounded-lg bg-white/15 hover:bg-white/25 disabled:cursor-not-allowed disabled:opacity-40;
+    }
+    .stepper button.plus {
+        @apply bg-white text-black hover:bg-white/85;
     }
     .stepper input {
-        @apply w-10 appearance-none bg-transparent text-center [-moz-appearance:textfield];
+        @apply w-14 appearance-none rounded-lg border border-panel-border bg-black/30 px-2 py-1.5 text-center font-semibold [-moz-appearance:textfield];
+    }
+    .stepper input[readonly] {
+        @apply pointer-events-none w-6 border-0 bg-transparent px-0;
     }
     .stepper input::-webkit-inner-spin-button,
     .stepper input::-webkit-outer-spin-button {
         @apply appearance-none;
+    }
+}
+
+/*
+ * The event page: the event's head, a panel of product cards with a stepper
+ * each, the main button, the chips and the organiser's text, and the pop-ups.
+ */
+@layer components {
+    .event-head {
+        @apply flex flex-col gap-4;
+    }
+    .event-logo {
+        @apply h-24 w-auto max-w-full self-center object-contain;
+    }
+    .event-name {
+        @apply text-3xl leading-tight font-bold tracking-tight;
+    }
+    .info-rows {
+        @apply flex flex-col gap-3 text-sm;
+    }
+    .info-row {
+        @apply flex items-start gap-3;
+    }
+    .info-row > div {
+        @apply flex min-h-10 flex-col justify-center gap-0.5;
+    }
+    .info-row .muted {
+        @apply text-muted;
+    }
+    .icon-tile {
+        @apply flex size-10 shrink-0 items-center justify-center rounded-lg border border-panel-border bg-panel text-muted;
+    }
+    .small-link {
+        @apply text-xs text-muted underline hover:text-white;
+    }
+
+    /* The products: a panel of cards, one panel per category. */
+    .tickets {
+        @apply flex flex-col gap-2 rounded-panel border border-panel-border bg-panel p-2 backdrop-blur-md;
+    }
+    .tickets-title {
+        @apply px-2 pt-2 text-sm font-semibold text-muted;
+    }
+    .tickets > .ticket-text {
+        @apply px-2;
+    }
+    .ticket {
+        @apply grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 rounded-xl bg-white/5 p-4;
+    }
+    .ticket-name {
+        @apply col-span-2 flex flex-wrap items-center gap-2 font-semibold;
+    }
+    .ticket-text {
+        @apply col-span-2 text-sm text-muted;
+    }
+    .ticket-price {
+        @apply flex flex-col self-end pt-3 text-sm;
+    }
+    .ticket-price strong {
+        @apply text-base;
+    }
+    .ticket-price del {
+        @apply text-xs text-muted;
+    }
+    .ticket-price .note {
+        @apply text-xs text-muted;
+    }
+    .ticket-action {
+        @apply flex flex-wrap items-center justify-end gap-2 self-end justify-self-end pt-3 text-sm;
+    }
+    .ticket-state {
+        @apply font-medium text-muted;
+    }
+    .ticket.is-out .ticket-name,
+    .ticket.is-out .ticket-price {
+        @apply opacity-60;
+    }
+    .badge {
+        @apply rounded-md bg-white/15 px-1.5 py-0.5 text-xs font-semibold;
+    }
+    .badge-warn {
+        @apply bg-amber-400/20 text-amber-200;
+    }
+    .ticket-line {
+        @apply col-span-2 mt-2 text-sm;
+    }
+
+    /* A price the buyer chooses: the amount, right-aligned, in a small box. */
+    .amount {
+        @apply flex items-center gap-1 rounded-lg border border-panel-border bg-black/30 px-3 py-1.5;
+    }
+    .amount input {
+        @apply w-16 appearance-none bg-transparent text-right outline-none placeholder:text-white/40 [-moz-appearance:textfield];
+    }
+
+    /* Under the main button: the total, or what is missing. */
+    .under-button {
+        @apply text-center text-sm text-muted;
+    }
+    .chips {
+        @apply flex flex-wrap justify-center gap-3;
+    }
+    .prose-shop {
+        @apply flex flex-col gap-3 text-white/80;
+    }
+    .prose-shop h2 {
+        @apply text-sm font-semibold text-muted;
+    }
+
+    /* The main button while nothing is chosen and the basket is empty (js/choose.js). */
+    form[data-empty] .btn-main {
+        @apply bg-white/10 text-white/50 hover:bg-white/15;
+    }
+
+    /* Pop-ups: <dialog>, over a dimmed page (js/dialog.js). */
+    dialog.sheet {
+        @apply m-auto w-[calc(100%-2rem)] max-w-[560px] rounded-panel border border-panel-border bg-neutral-900/85 p-5 text-white shadow-2xl backdrop-blur-xl;
+    }
+    dialog.sheet::backdrop {
+        @apply bg-black/60 backdrop-blur-sm;
+    }
+    dialog.sheet form {
+        @apply flex flex-col gap-4;
+    }
+    .sheet-head {
+        @apply mb-4 flex items-center justify-between;
+    }
+    .sheet-head h2 {
+        @apply text-lg font-semibold;
+    }
+    .sheet-close {
+        @apply flex size-8 cursor-pointer items-center justify-center rounded-full text-muted hover:bg-panel hover:text-white;
     }
 }
 
