@@ -6,6 +6,22 @@ the buyer chose, and the payment step that places the order. The design is in
 mono/apps, `docs/plans/modern-redesign.md`, and the build plan beside it. The
 licence is pretix's (GNU AGPL v3 with pretix's additional terms, `LICENSE`).
 
+## Copyright and modifications
+
+Element42 maintains this fork and has modified pretix since 2026-12-09.
+
+- pretix's own files keep pretix's copyright notice. Those the fork changes
+  are listed under "What the fork changes in pretix's own code" below, and
+  `git log` dates each change.
+- Files written for the fork are Copyright (C) 2026 Element42. They are
+  published under pretix's licence: the GNU AGPL v3 with the additional terms
+  in `LICENSE`.
+- Files the fork adds under `src/pretix/static/` fall under `LICENSE`'s clause
+  for that directory, the Apache License 2.0.
+- pretix's `licenseheaders` job (`.github/workflows/style.yml`) would give the
+  fork's files pretix's header. It does not run here; whoever runs it by hand
+  excludes them.
+
 ## Branches
 
 - `main`: the pretix release the fork is based on (v2026.9.3).
