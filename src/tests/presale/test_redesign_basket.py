@@ -203,3 +203,11 @@ class BasketTest(EventTestMixin, TestCase):
         assert page.select('[style]') == []
         assert any('pretixpresale/shop/js/countdown.js' in s['src']
                    for s in page.select('script[type="module"][src]'))
+
+    def test_basket_pages_load_the_script_that_changes_lines_in_place(self):
+        # basket.js sends a line's – and + in the background and swaps in the
+        # new basket, so the pop-up stays open; without it the forms post.
+        self.add_to_cart({'item_%d' % self.ticket.pk: '2'})
+        for doc in (self.get(), self.get('cart/')):
+            assert any('pretixpresale/shop/js/basket.js' in s['src']
+                       for s in doc.select('script[type="module"][src]'))
