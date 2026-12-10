@@ -35,7 +35,14 @@ class DummyPaymentProvider(BasePaymentProvider):
     abort_pending_allowed = False
 
     def payment_is_valid_session(self, request: HttpRequest) -> bool:
-        return True
+        # A provider whose details in the session are incomplete.
+        return not self.event.settings.get('testdummy_invalid_session', as_type=bool, default=False)
+
+    def checkout_prepare(self, request, cart):
+        # A provider that sends the buyer elsewhere before the order exists.
+        if self.event.settings.get('testdummy_redirect_prepare', as_type=bool, default=False):
+            return '/x/'
+        return super().checkout_prepare(request, cart)
 
     def checkout_confirm_render(self, request) -> str:
         pass

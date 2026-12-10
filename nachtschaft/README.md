@@ -35,8 +35,11 @@ can conflict with the fork.
 | `src/pretix/base/services/cart.py` | `CartManager.set_quantities` and the task `set_cart_quantities`; the free price's parsing moves into `CartManager._custom_price`, which adding uses as before | the basket sets each product's quantity in one step |
 | `src/pretix/presale/views/cart.py` | `CartSet`, `CartAdd` with its posted items read through `_items_from_post`, and `_quantities_from_post_data` | the basket's steppers post the quantity they show |
 | `src/pretix/presale/urls.py` | `cart/set` beside each `cart/add`, named `event.cart.set` | |
+| `src/pretix/presale/checkoutflow.py` | `OrderPlacementMixin`, taken out of `ConfirmStep`; `PaymentStep` uses it to place the order when its post carries `place_order=1`, the confirm texts' checkboxes and the total the buyer saw (`shown_total`, before a method's fee); its context gains `confirm_messages`, `confirm_page_content` and `shown_total` | the pay page chooses the method and places the order in one step; without `place_order` pretix's two steps work as before |
 | `src/tests/presale/test_redesign_frames.py` | tests for which frame each page uses, and for the new frame | |
 | `src/tests/presale/test_redesign_cart_set.py` | tests for setting the basket's quantities | |
+| `src/tests/presale/test_redesign_checkout.py` | tests for placing the order from the payment step | |
+| `src/tests/testdummy/` | the test provider can redirect before the order (`testdummy_redirect_prepare`); a checkout step after payment (`testdummy_extra_step`) and a confirm page notice (`testdummy_confirm_content`), each only with its setting | for the payment step's tests |
 
 Everything else is pretix's own code, unchanged.
 
