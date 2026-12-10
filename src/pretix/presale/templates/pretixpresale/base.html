@@ -4,6 +4,9 @@
 {% comment %}
     The shop's frame: one centred column on a dark page, styled by the Tailwind
     stylesheet (pretixpresale/shop/shop.css), without Bootstrap or jQuery.
+    Icons are Font Awesome's (solid), flags flag-icons', both vendored in
+    pretixpresale/shop/vendor/. Behaviour comes from module scripts in
+    pretixpresale/shop/js/: no script runs inline.
     Pages that are not redesigned yet extend pretixpresale/legacy/base.html.
     The block names are pretix's, so templates written for pretix's frame
     still fit.
@@ -16,7 +19,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="referrer" content="origin">
     <meta name="color-scheme" content="dark">
+    <link rel="stylesheet" href="{% static "pretixpresale/shop/vendor/fontawesome/css/fontawesome.min.css" %}">
+    <link rel="stylesheet" href="{% static "pretixpresale/shop/vendor/fontawesome/css/solid.min.css" %}">
     <link rel="stylesheet" href="{% static "pretixpresale/shop/shop.build.css" %}">
+    <script type="module" src="{% static "pretixpresale/shop/js/forms.js" %}"></script>
+    <script type="module" src="{% static "pretixpresale/shop/js/menus.js" %}"></script>
     {% block theme %}{% endblock %}
     {{ html_head|safe }}
     {% block custom_header %}{% endblock %}
@@ -36,7 +43,11 @@
     {% endif %}
     <meta name="theme-color" content="#0a0a0a">
 </head>
-<body class="shop-page" data-locale="{{ request.LANGUAGE_CODE }}">
+{# The words forms.js shows under a field, in the shop's language. #}
+<body class="shop-page" data-locale="{{ request.LANGUAGE_CODE }}"
+      data-message-required="{% trans "This field is required." %}"
+      data-message-email="{% trans "Enter a valid email address." %}"
+      data-message-invalid="{% trans "Enter a valid value." %}">
 {{ html_page_header|safe }}
 <a href="#content" class="skip-link">{% trans "Skip to main content" %}</a>
 <div class="shop-column">

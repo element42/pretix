@@ -78,28 +78,44 @@
     .shop-footer a {
         @apply text-muted hover:text-white;
     }
-    .shop-footer-links ul {
-        @apply flex flex-wrap gap-x-4 gap-y-1;
+    /* One centred row: the links, the customer login, the language button. */
+    .shop-footer-row {
+        @apply flex flex-wrap items-center justify-center gap-x-4 gap-y-2;
     }
-    .shop-footer-tools {
-        @apply flex flex-wrap items-center justify-between gap-4;
+    .shop-footer-links ul {
+        @apply flex flex-wrap items-center justify-center gap-x-4 gap-y-1;
     }
 
-    /* The language menu: a <details> that opens upwards from the footer. */
+    /*
+     * The language menu: a <details> whose button is a globe and an arrow,
+     * and whose list opens upwards from the footer, centred on the button.
+     */
     .language-menu {
         @apply relative;
     }
     .language-menu summary {
-        @apply flex cursor-pointer list-none items-center gap-2 rounded-full border border-panel-border px-3 py-1;
+        @apply flex cursor-pointer list-none items-center gap-1.5 rounded-full border border-panel-border bg-panel px-3 py-1.5 text-muted hover:text-white;
     }
     .language-menu summary::-webkit-details-marker {
         @apply hidden;
     }
+    .language-menu summary .fa-chevron-down {
+        @apply text-[0.65em] transition-transform;
+    }
+    .language-menu[open] summary {
+        @apply text-white;
+    }
+    .language-menu[open] summary .fa-chevron-down {
+        @apply rotate-180;
+    }
     .language-menu ul {
-        @apply absolute right-0 bottom-full z-10 mb-2 flex min-w-40 flex-col rounded-panel border border-panel-border bg-page py-1 shadow-lg;
+        @apply absolute bottom-full left-1/2 z-10 mb-2 flex max-h-80 min-w-44 -translate-x-1/2 flex-col overflow-y-auto rounded-panel border border-panel-border bg-page py-1 text-left shadow-lg;
     }
     .language-menu li a {
-        @apply flex items-center gap-2 px-3 py-1.5 no-underline hover:bg-panel;
+        @apply flex items-center gap-2.5 px-3 py-1.5 whitespace-nowrap no-underline hover:bg-panel hover:no-underline;
+    }
+    .language-menu li img {
+        @apply h-[15px] w-5 shrink-0 rounded-[2px];
     }
     .language-menu a[aria-current] {
         @apply font-semibold text-white;
@@ -119,6 +135,23 @@
     /* The page's one main action: a white, full-width button. */
     .btn-main {
         @apply inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-white px-6 py-3 font-semibold text-black no-underline transition hover:bg-white/85 hover:no-underline disabled:cursor-not-allowed disabled:opacity-50;
+    }
+
+    /*
+     * A form's submit button is muted while the form still misses something
+     * (a required field empty, an address malformed). It stays pressable:
+     * pressing it shows, under each field, what is missing (js/forms.js).
+     */
+    form:invalid :is(.btn-main, .btn-primary):is(button:not([type="button"], [type="reset"]), input[type="submit"]) {
+        @apply bg-white/20 text-white/60 hover:bg-white/25;
+    }
+
+    /* What a field misses, under the field: a red icon and a sentence. */
+    .field-error {
+        @apply flex items-start gap-1.5 text-sm text-red-300;
+    }
+    .field-error .fa-circle-exclamation {
+        @apply mt-[0.2em] shrink-0;
     }
 
     /* Secondary actions: small rounded chips with a chevron after the text. */
@@ -201,8 +234,10 @@
     .help-block {
         @apply text-sm text-muted;
     }
-    .has-error .form-control {
-        @apply border-red-400;
+    /* A field that misses something gets a dimmed red border. */
+    .has-error .form-control,
+    .form-control[aria-invalid="true"] {
+        @apply border-red-400/55 focus:border-red-400/80;
     }
     .has-error .help-block,
     .has-error .control-label {
@@ -236,5 +271,11 @@
     }
     .btn-block {
         @apply w-full;
+    }
+    .btn-link {
+        @apply border-transparent bg-transparent p-0 text-muted hover:bg-transparent hover:text-white hover:underline;
+    }
+    .helper-display-inline {
+        @apply inline;
     }
 }

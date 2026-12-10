@@ -151,19 +151,35 @@ def test_every_shop_template_names_its_frame():
     assert {n for n in LEGACY if roots[n] != "pretixpresale/legacy/base.html"} == set()
 
 
-def test_language_flag_names_a_country_or_nothing():
+FLAGS = "pretixpresale/shop/vendor/flag-icons/4x3/"
+
+
+def test_language_flag_names_a_flag_for_every_language_pretix_offers():
+    from django.conf import settings
+    from django.contrib.staticfiles import finders
+
     from pretix.base.templatetags.locale import language_flag
 
-    assert language_flag("en") == "pretixbase/img/flags/gb.png"
-    assert language_flag("nl-informal") == "pretixbase/img/flags/nl.png"
-    assert language_flag("de-informal") == "pretixbase/img/flags/de.png"
-    assert language_flag("eu") == "pretixbase/img/flags/basque.png"
-    # ar.png, ca.png and gl.png are Argentina, Canada and Greenland, not
-    # Arabic, Catalan and Galician: those languages get no flag.
-    assert language_flag("ar") == ""
-    assert language_flag("ca") == ""
-    assert language_flag("gl") == ""
+    for code, _name in settings.ALL_LANGUAGES:
+        path = language_flag(code)
+        assert path.startswith(FLAGS) and path.endswith(".svg"), code
+        assert finders.find(path) is not None, path
+
+
+def test_language_flag_takes_a_region_where_a_language_has_no_country():
+    from pretix.base.templatetags.locale import language_flag
+
+    assert language_flag("en") == FLAGS + "gb.svg"
+    assert language_flag("nl-informal") == FLAGS + "nl.svg"
+    assert language_flag("de-informal") == FLAGS + "de.svg"
+    # Catalonia, Galicia, the Basque Country, the Arab League and Mexico.
+    assert language_flag("ca") == FLAGS + "es-ct.svg"
+    assert language_flag("gl") == FLAGS + "es-ga.svg"
+    assert language_flag("eu") == FLAGS + "es-pv.svg"
+    assert language_flag("ar") == FLAGS + "arab.svg"
+    assert language_flag("es-419") == FLAGS + "mx.svg"
     assert language_flag("") == ""
+    assert language_flag("xx") == ""
 
 
 class ShopFrameTest(EventTestMixin, TestCase):
@@ -200,17 +216,60 @@ class ShopFrameTest(EventTestMixin, TestCase):
         footer = doc.select_one('[data-frame="shop"] footer')
         assert footer.select_one('a[href*="pretix.eu"]') is not None
         menu = footer.select_one("details.language-menu")
-        assert menu.select_one("summary img")["src"].endswith("pretixbase/img/flags/gb.png")
         hrefs = [a["href"] for a in menu.select("a")]
         assert f"/locale/set?locale=nl&next={self.resend_url()}" in hrefs
 
-    def test_language_menu_is_named_by_hidden_text_beside_the_visible_name(self):
+    def test_footer_is_one_row_of_links_and_the_language_button(self):
+        self.event.settings.locales = ["en", "nl"]
+        doc = BeautifulSoup(self.client.get(self.resend_url()).content, "lxml")
+        row = doc.select_one('[data-frame="shop"] footer .shop-footer-row')
+        assert row is not None
+        assert row.select_one(":scope > nav.shop-footer-links") is not None
+        assert row.select_one(":scope > details.language-menu") is not None
+
+    def test_language_button_is_a_globe_and_an_arrow_named_by_hidden_text(self):
         self.event.settings.locales = ["en", "nl"]
         doc = BeautifulSoup(self.client.get(self.resend_url()).content, "lxml")
         summary = doc.select_one("footer details.language-menu summary")
         assert summary.get("aria-label") is None
+        assert summary.select_one('i.fa-solid.fa-globe[aria-hidden="true"]') is not None
+        assert summary.select_one('i.fa-solid.fa-chevron-down[aria-hidden="true"]') is not None
+        assert summary.select_one("img") is None
+        # Its name is the hidden text alone: no language shows on the button.
         assert summary.select_one(".sr-only").text.strip() == "select language"
-        assert "English" in summary.text
+        assert summary.get_text(" ", strip=True) == "select language"
+
+    def test_language_list_shows_a_flag_and_each_languages_own_name(self):
+        self.event.settings.locales = ["en", "nl"]
+        doc = BeautifulSoup(self.client.get(self.resend_url()).content, "lxml")
+        links = {a["lang"]: a for a in doc.select("footer details.language-menu li a")}
+        assert links["nl"].text.strip() == "Nederlands"
+        assert links["nl"].select_one("img")["src"].endswith(FLAGS + "nl.svg")
+        assert links["nl"].select_one("img")["alt"] == ""
+        assert links["en"].text.strip() == "English"
+        assert links["en"].select_one("img")["src"].endswith(FLAGS + "gb.svg")
+        assert links["en"].get("aria-current") == "true"
+        assert links["nl"].get("aria-current") is None
+
+    def test_frame_loads_its_icons_and_scripts_as_files(self):
+        doc = BeautifulSoup(self.client.get(self.resend_url()).content, "lxml")
+        styles = [link["href"] for link in doc.select('link[rel="stylesheet"]')]
+        assert any("pretixpresale/shop/vendor/fontawesome/css/fontawesome.min.css" in h for h in styles)
+        assert any("pretixpresale/shop/vendor/fontawesome/css/solid.min.css" in h for h in styles)
+        modules = [sc["src"] for sc in doc.select('script[type="module"][src]')]
+        assert any("pretixpresale/shop/js/forms.js" in m for m in modules)
+        assert any("pretixpresale/shop/js/menus.js" in m for m in modules)
+        # No script runs inline: pretix's Content-Security-Policy forbids it.
+        assert [sc for sc in doc.select("script:not([src])") if sc.get("type") != "text/plain"] == []
+
+    def test_frame_gives_the_form_script_its_words_in_the_shops_language(self):
+        self.event.settings.locales = ["nl"]
+        self.event.settings.locale = "nl"
+        doc = BeautifulSoup(self.client.get(self.resend_url()).content, "lxml")
+        body = doc.select_one("body.shop-page")
+        assert body["data-message-required"] == "Dit veld is verplicht."
+        assert body["data-message-email"] == "Voer een geldig e-mailadres in."
+        assert body["data-message-invalid"] == "Voer een geldige waarde in."
 
     def test_footer_has_no_language_menu_for_one_language(self):
         self.event.settings.locales = ["en"]

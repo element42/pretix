@@ -25,11 +25,13 @@ can conflict with the fork.
 | `nachtschaft/` | the preview, the test runner, the package build (`flake.nix`: `packages.pretix`, `lib.withFork`, which compile `shop.css` with Tailwind) and this file | tools for the fork, not part of pretix |
 | `src/pretix/presale/templates/pretixpresale/legacy/` | pretix's three shop frames (`base.html`, `event/base.html`, `organizers/base.html`), moved here unchanged except for `data-frame="legacy"` and the paths they extend | pages not yet redesigned keep Bootstrap until their task moves them |
 | `src/pretix/presale/templates/pretixpresale/{base,event/base,organizers/base}.html` | new frames in the shop's look, without Bootstrap or jQuery, with pretix's block names | the redesign's frame (`data-frame="shop"`) |
-| `src/pretix/presale/templates/pretixpresale/shop/` | the new frame's partials: messages, footer, language menu | |
+| `src/pretix/presale/templates/pretixpresale/shop/` | the new frame's partials: messages, the footer (one centred row) and the language menu (a globe button; each language with its flag and its own name) | |
 | shop templates that extend a frame (presale, paypal2, stripe) | point at `legacy/…` until redesigned | a page changes frame only when its task redesigns it |
 | `src/pretix/presale/templates/pretixpresale/fragment_cookie_consent.html` | the cookie dialog, split out of `fragment_modals.html` | both frames include it |
 | `src/pretix/presale/styles/shop.css` | the Tailwind source, built into `static/pretixpresale/shop/shop.build.css` (not checked in) | the new frame's stylesheet; outside `static/`, where collectstatic would fail on its `@import` |
-| `src/pretix/base/templatetags/locale.py` | a `language_flag` filter: a language's flag image, or nothing | the footer's language menu |
+| `src/pretix/base/templatetags/locale.py` | a `language_flag` filter: the path of a language's flag-icons SVG, or nothing | the footer's language menu |
+| `src/pretix/static/pretixpresale/shop/vendor/` | Font Awesome Free 7.1.0 (solid icons; from XYZA's copy, with the owner's permission) and 34 flags of flag-icons 7.6.0 (MIT), each with its licence | the new frame's icons and the language menu's flags, served as files |
+| `src/pretix/static/pretixpresale/shop/js/` | `forms.js` (a form's messages under the field instead of the browser's bubble) and `menus.js` (Escape, a press outside and one open menu at a time) | the new frame's scripts, loaded as modules |
 | `src/tests/presale/test_redesign_frames.py` | tests for which frame each page uses, and for the new frame | |
 
 Everything else is pretix's own code, unchanged.
@@ -52,3 +54,8 @@ source without the flake runs, before `collectstatic`,
 - `nachtschaft/test.sh [pytest arguments]`: pretix's tests from this checkout
   against its built pretix, under eos's memory cap. By default it runs
   pretix's shop tests (`tests/presale`).
+- `nachtschaft/browser-check.sh [event URL] [screenshot directory]`: the new
+  frame in Chromium against a running preview (default
+  `http://10.1.2.10:$PREVIEW_PORT/nachtschaft/open/`), under eos's memory
+  cap: the form messages, the muted button, the footer row and the language
+  menu (`browser/frame.cjs`). The page never submits or navigates.

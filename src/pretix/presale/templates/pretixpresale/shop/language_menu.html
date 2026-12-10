@@ -3,16 +3,17 @@
 {% load locale %}
 {% load urlreplace %}
 {% comment %}
-    The language menu: a <details> that works without JavaScript. Each link
-    goes through pretix's locale.set view and back to this page.
+    The language menu: a <details> that works without JavaScript (menus.js
+    adds Escape and closing on a press outside). The button is a globe and an
+    arrow, named by hidden text; the list gives each language's flag and its
+    own name. Each link goes through pretix's locale.set view and back to
+    this page.
 {% endcomment %}
-<details class="language-menu">
+<details class="language-menu" data-menu>
     <summary>
+        <i class="fa-solid fa-globe" aria-hidden="true"></i>
         <span class="sr-only">{% trans "select language" %}</span>
-        {% with flag=request.LANGUAGE_CODE|language_flag %}
-            {% if flag %}<img src="{% static flag %}" alt="" width="20" height="15">{% endif %}
-        {% endwith %}
-        {% for l in languages %}{% if l.code == request.LANGUAGE_CODE %}<span>{{ l.name_local }}</span>{% endif %}{% endfor %}
+        <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
     </summary>
     <ul>
         {% for l in languages %}

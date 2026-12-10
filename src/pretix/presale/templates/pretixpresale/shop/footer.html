@@ -5,8 +5,10 @@
 {% comment %}
     The shop's footer: the organiser's links (settings is the event's, or the
     organiser's on organiser pages), the footer_link and global_footer_link
-    signals' links, pretix's credit and the language menu.
+    signals' links, pretix's credit, the customer login and the language
+    button, centred in one row that wraps on a narrow screen.
 {% endcomment %}
+<div class="shop-footer-row">
 <nav class="shop-footer-links" aria-label="{% trans "Footer Navigation" %}">
     <ul>
         {% if settings.contact_url or settings.contact_mail %}
@@ -34,9 +36,8 @@
         {% include "pretixpresale/base_footer.html" %} {# removing or hiding this might be in violation of pretix' license #}
     </ul>
 </nav>
-<div class="shop-footer-tools">
-    {% include "pretixpresale/fragment_login_status.html" %}
-    {% if languages|length > 1 %}
-        {% include "pretixpresale/shop/language_menu.html" %}
-    {% endif %}
+{% include "pretixpresale/fragment_login_status.html" %}
+{% if languages|length > 1 %}
+    {% include "pretixpresale/shop/language_menu.html" %}
+{% endif %}
 </div>
