@@ -1,8 +1,20 @@
+{% load i18n %}
 {% load safelink %}
 {% comment %}
     pretix's credit, in the same words in every language. pretix's licence
     (additional term 2) keeps the notice at the bottom of every page, with
     the word pretix linking to https://pretix.eu/; removing or hiding it
-    might violate the licence.
+    might violate the licence. A white label entered under the licence
+    settings names its maker first, as pretix's own credit does, and under
+    the AGPL the source code is linked too.
 {% endcomment %}
-<li><a href="{% safelink "https://pretix.eu" %}" target="_blank" rel="noopener">powered by pretix</a></li>
+{% if poweredby_parts.name and poweredby_parts.url %}
+    <li><a href="{% safelink poweredby_parts.url %}" target="_blank" rel="noopener">powered by {{ poweredby_parts.name }}</a> <a href="{% safelink "https://pretix.eu" %}" target="_blank" rel="noopener">based on pretix</a></li>
+{% elif poweredby_parts.name %}
+    <li><a href="{% safelink "https://pretix.eu" %}" target="_blank" rel="noopener">powered by {{ poweredby_parts.name }} based on pretix</a></li>
+{% else %}
+    <li><a href="{% safelink "https://pretix.eu" %}" target="_blank" rel="noopener">powered by pretix</a></li>
+{% endif %}
+{% if poweredby_parts.source %}
+    <li><a href="{{ poweredby_parts.source }}" target="_blank" rel="noopener">{% trans "source code" %}</a></li>
+{% endif %}

@@ -41,6 +41,7 @@ from tests.presale.test_event import EventTestMixin
 from pretix.base.models import (
     Event, Item, ItemVariation, Order, OrderPosition, Organizer, Quota,
 )
+from pretix.base.settings import GlobalSettingsObject
 from pretix.presale.signals import global_footer_link
 
 NEW_FRAMES = {
@@ -249,6 +250,33 @@ class ShopFrameTest(EventTestMixin, TestCase):
             doc = BeautifulSoup(self.client.get(self.resend_url()).content, "lxml")
             credit = doc.select_one('[data-frame="shop"] footer a[href*="pretix.eu"]')
             assert credit.text.strip() == "powered by pretix", language
+
+    def _credit_links(self, licence):
+        # The credit's links, under the licence settings the admin entered.
+        GlobalSettingsObject().settings.license_check_input = licence
+        doc = BeautifulSoup(self.client.get(self.resend_url()).content, "lxml")
+        nav = doc.select_one('[data-frame="shop"] footer nav.shop-footer-links')
+        return [
+            (a.get_text(" ", strip=True), a["href"]) for a in nav.select("a")
+            if any(part in a["href"] for part in ("pretix.eu", "example.org", "agpl_source"))
+        ]
+
+    def test_footer_credit_names_a_white_label_and_links_it(self):
+        links = self._credit_links({"poweredby_name": "Nachtschaft", "poweredby_url": "https://example.org/"})
+        assert [text for text, _ in links] == ["powered by Nachtschaft", "based on pretix"]
+        assert "example.org" in links[0][1]
+        assert "pretix.eu" in links[1][1]
+
+    def test_footer_credit_names_a_white_label_without_a_link(self):
+        links = self._credit_links({"poweredby_name": "Nachtschaft"})
+        assert links == [(links[0][0], links[0][1])]
+        assert links[0][0] == "powered by Nachtschaft based on pretix"
+        assert "pretix.eu" in links[0][1]
+
+    def test_footer_links_the_source_code_under_the_agpl(self):
+        links = self._credit_links({"base_license": "agpl"})
+        assert [text for text, _ in links] == ["powered by pretix", "source code"]
+        assert links[1][1].endswith("/agpl_source")
 
     def test_language_list_shows_a_flag_and_each_languages_own_name(self):
         self.event.settings.locales = ["en", "nl"]
