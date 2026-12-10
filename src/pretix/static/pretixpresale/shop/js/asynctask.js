@@ -58,6 +58,13 @@ function send(form, event) {
         });
 }
 
-document.querySelectorAll("form[data-asynctask]").forEach((form) => {
+const forms = document.querySelectorAll("form[data-asynctask]");
+forms.forEach((form) => {
     form.addEventListener("submit", (event) => send(form, event));
+});
+
+// Back from the checkout restores the page as it was left, mid-send: the
+// form can be sent again.
+window.addEventListener("pageshow", (event) => {
+    if (event.persisted) forms.forEach((form) => delete form.dataset.sending);
 });

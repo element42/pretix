@@ -1,5 +1,6 @@
 // The shop frame in a browser: the form messages under a field, the muted
-// button, the footer row and the language menu, on the event's resend page.
+// button, the footer row and the language menu, on the event's resend page,
+// and the event page's form sending again after Back.
 // Run through nachtschaft/browser-check.sh against a running preview:
 // node frame.cjs <event URL> [screenshot directory].
 //
@@ -17,7 +18,7 @@ const base = process.argv[2];
 const shots = process.argv[3];
 const url = new URL("resend/", base).href;
 
-async function open(browser, viewport) {
+async function open(browser, viewport, address = url) {
     const page = await browser.newPage({ viewport, deviceScaleFactor: 2 });
     await page.addInitScript(() => {
         window.__submits = 0;
@@ -27,7 +28,7 @@ async function open(browser, viewport) {
         }, true);
     });
     await page.route("**/*", (route) => (route.request().method() === "GET" ? route.continue() : route.abort()));
-    await page.goto(url, { waitUntil: "load" });
+    await page.goto(address, { waitUntil: "load" });
     page.navigations = [];
     page.on("framenavigated", (frame) => {
         if (frame === page.mainFrame()) page.navigations.push(frame.url());
@@ -85,7 +86,7 @@ async function checkForm(page) {
     assert.ok((await email.getAttribute("aria-describedby")).split(" ").includes(await error.getAttribute("id")));
     assert.equal(await email.evaluate((e) => e === document.activeElement), true, "the field takes focus");
     const border = await colour(email, "borderTopColor");
-    assert.ok(border.r > border.g + 60 && border.a < 1, "the border is a dimmed red");
+    assert.ok(border.r > border.g + 60 && border.a < 1, `the border is a dimmed red (${JSON.stringify(border)})`);
     const below = await error.boundingBox();
     const field = await email.boundingBox();
     assert.ok(below.y >= field.y + field.height, "the sentence is under the field");
@@ -219,9 +220,37 @@ async function checkMenu(page) {
     assert.equal(await menu.evaluate((m) => m.open), false, "a press outside closes the menu");
 }
 
+// asynctask.js holds a form back while it is being sent. Back from the
+// checkout restores the event page from the back-forward cache as it was left,
+// mid-send; the form must send again. The check holds every post to cart.set
+// unanswered, so nothing is sent on and the page never leaves, and fakes the
+// restore with the pageshow event the browser fires.
+async function checkSendAfterBack(browser) {
+    const page = await open(browser, { width: 390, height: 844 }, base);
+    const posts = [];
+    await page.route("**/cart/set**", (route) => {
+        posts.push(route.request().method());
+    });
+    const form = page.locator("form[data-asynctask]");
+    const sent = async (count) => {
+        for (let i = 0; i < 20 && posts.length < count; i += 1) await page.waitForTimeout(50);
+        return posts.length;
+    };
+    await form.evaluate((f) => f.requestSubmit());
+    assert.equal(await sent(1), 1, "the form posts in the background");
+    await form.evaluate((f) => f.requestSubmit());
+    assert.equal(await sent(2), 1, "a second press while sending posts nothing");
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+    await form.evaluate((f) => f.requestSubmit());
+    assert.equal(await sent(2), 2, "after Back the form sends again");
+    assert.deepEqual(page.navigations, [], "the event page never navigates");
+    await page.close();
+}
+
 (async () => {
     const browser = await chromium.launch();
     try {
+        await checkSendAfterBack(browser);
         const desktop = await open(browser, { width: 1280, height: 900 });
         await checkFooter(desktop);
         await checkMenu(desktop);

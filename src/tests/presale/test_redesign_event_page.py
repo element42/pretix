@@ -129,6 +129,42 @@ class EventPageTest(EventTestMixin, TestCase):
         assert self.row(doc, 'Late ticket').select_one('input[name="item_%d"]' % other.pk)['value'] == '0'
         assert 'data-cart-empty' not in doc.select_one('form[data-asynctask]').attrs
 
+    def test_stepper_max_follows_quota_and_order_limits(self):
+        # The stepper's max is what the buyer may hold: what is left plus what
+        # the basket already holds, never more than one order allows.
+        few = self.product('Few left', size=3)
+        capped = self.product('Capped', max_per_order=4)
+        self.add_to_cart({'item_%d' % few.pk: '2'})
+        doc = self.page()
+        assert self.row(doc, 'Few left').select_one('.stepper input')['max'] == '3'
+        assert self.row(doc, 'Capped').select_one('.stepper input[name="item_%d"]' % capped.pk)['max'] == '4'
+        assert self.row(doc, 'Early bird').select_one('.stepper input')['max'] == '10'
+
+    def test_sold_out_row_the_basket_holds_stays_changeable(self):
+        # The basket's own lines sold the quota out: the buyer can still lower
+        # them, but not raise them, and no "left" badge shows.
+        held = self.product('Last two', size=2)
+        self.event.settings.set('show_quota_left', True)
+        self.add_to_cart({'item_%d' % held.pk: '2'})
+        row = self.row(self.page(), 'Last two')
+        assert 'is-out' not in row['class'] and row.select_one('.ticket-state') is None
+        field = row.select_one('.stepper input[name="item_%d"]' % held.pk)
+        assert field['value'] == '2' and field['max'] == '2'
+        assert row.select_one('.badge') is None
+
+    def test_sold_out_variation_links_its_waiting_list(self):
+        with scopes_disabled():
+            shirt = Item.objects.create(event=self.event, name='Shirt', default_price=Decimal('20.00'))
+            large = shirt.variations.create(value='Large')
+            gone = Quota.objects.create(event=self.event, name='Shirts', size=0)
+            gone.items.add(shirt)
+            gone.variations.add(large)
+        self.event.settings.set('waiting_list_enabled', True)
+        doc = self.page()
+        link = self.row(doc, 'Shirt').select_one('a.ticket-line')
+        assert link['href'] == self.url + 'waitinglist?item=%d&var=%d' % (shirt.pk, large.pk)
+        assert self.row(doc, 'Early bird').select_one('a.ticket-line') is None
+
     def test_basket_shows_while_it_holds_tickets(self):
         # Until the basket gets its own pop-up and page, pretix's basket box
         # stays on the event page, outside the page's form.
