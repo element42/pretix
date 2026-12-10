@@ -28,7 +28,7 @@
 
 @layer base {
     body.shop-page {
-        @apply min-h-screen bg-page font-shop text-white antialiased;
+        @apply min-h-dvh bg-page font-shop text-white antialiased;
     }
     body.shop-page a {
         @apply underline-offset-2 hover:underline;
@@ -65,7 +65,7 @@
 /* The frame: one centred column with a header, the page and a footer. */
 @layer components {
     .shop-column {
-        @apply mx-auto flex min-h-screen w-full max-w-[600px] flex-col gap-4 px-4 py-6;
+        @apply mx-auto flex min-h-dvh w-full max-w-[600px] flex-col gap-4 px-4 py-6;
     }
     .skip-link {
         @apply sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-full focus:bg-white focus:px-4 focus:py-2 focus:text-black;

@@ -183,6 +183,21 @@ def test_language_flag_takes_a_region_where_a_language_has_no_country():
     assert language_flag("xx") == ""
 
 
+def test_page_is_as_tall_as_the_visible_screen():
+    # On a phone, 100vh is the screen without the browser's bars: a page that
+    # tall puts the footer below the fold. 100dvh is what is visible.
+    import re
+
+    from django.contrib.staticfiles import finders
+
+    with open(finders.find("pretixpresale/shop/shop.build.css")) as f:
+        css = f.read()
+    for selector in ("body.shop-page", ".shop-column"):
+        rules = re.findall(re.escape(selector) + r"\{([^}]*)\}", css)
+        assert any("min-height:100dvh" in r for r in rules), selector
+    assert "100vh" not in css
+
+
 class ShopFrameTest(EventTestMixin, TestCase):
     def resend_url(self):
         return f"/{self.orga.slug}/{self.event.slug}/resend/"
