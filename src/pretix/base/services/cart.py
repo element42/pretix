@@ -1202,8 +1202,12 @@ class CartManager:
     def _get_voucher_availability(self):
         vouchers_ok, self._voucher_depend_on_cart = _get_voucher_availability(
             self.event, self._voucher_use_diff, self.real_now_dt,
+            # A position this commit extends or removes does not hold a use:
+            # removals run first, so a line replaced in the same commit
+            # (set_quantities) hands its use to the new one.
             exclude_position_ids=[
-                op.position.id for op in self._operations if isinstance(op, self.ExtendOperation)
+                op.position.id for op in self._operations
+                if isinstance(op, (self.ExtendOperation, self.RemoveOperation))
             ]
         )
         return vouchers_ok

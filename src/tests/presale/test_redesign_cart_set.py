@@ -174,6 +174,18 @@ class CartSetTest(CartTestMixin, TestCase):
         after = self.lines()
         assert after[0].pk == before[0] and [p.price for p in after] == [Decimal('24.00')] * 2
 
+    def test_set_free_price_on_a_used_up_voucher_keeps_the_ticket(self):
+        # The voucher's only use is this cart's line: replacing the line at a
+        # new price frees that use for the new one.
+        self.ticket.free_price = True
+        self.ticket.save()
+        with scopes_disabled():
+            v = Voucher.objects.create(item=self.ticket, event=self.event, max_usages=1)
+        self.post({'item_%d' % self.ticket.id: '1', 'price_%d' % self.ticket.id: '24.00', '_voucher_code': v.code})
+        assert [p.price for p in self.lines(voucher=v)] == [Decimal('24.00')]
+        self.post({'item_%d' % self.ticket.id: '1', 'price_%d' % self.ticket.id: '30.00', '_voucher_code': v.code})
+        assert [p.price for p in self.lines(voucher=v)] == [Decimal('30.00')]
+
     def test_set_after_expiry_reserves_again_without_doubling(self):
         self.position(minutes_ago=2, expires_in=-5)
         self.position(minutes_ago=1, expires_in=-5)
