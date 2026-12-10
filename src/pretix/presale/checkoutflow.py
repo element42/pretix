@@ -93,6 +93,7 @@ from pretix.presale.forms.checkout import (
 )
 from pretix.presale.forms.customer import AuthenticationForm, RegistrationForm
 from pretix.presale.productlist import prepare_item_list_for_shop
+from pretix.presale.shop_basket import shop_basket
 from pretix.presale.signals import (
     checkout_all_optional, checkout_confirm_messages,
     checkout_confirm_page_content, checkout_flow_steps, contact_form_fields,
@@ -222,7 +223,8 @@ class TemplateFlowStep(TemplateResponseMixin, BaseCheckoutFlowStep):
     def get_context_data(self, **kwargs):
         kwargs.setdefault('step', self)
         kwargs.setdefault('event', self.event)
-        kwargs.setdefault('has_prev', self.get_prev_applicable(self.request) is not None)
+        kwargs.setdefault('prev_step', self.get_prev_applicable(self.request))
+        kwargs.setdefault('has_prev', kwargs['prev_step'] is not None)
         kwargs.setdefault('prev_url', self.get_prev_url(self.request))
         kwargs.setdefault('checkout_flow', [
             step
@@ -1163,6 +1165,7 @@ class QuestionsStep(CartQuestionsViewMixin, CartMixin, TemplateFlowStep):
         ctx['invoice_form'] = self.invoice_form
         ctx['reverse_charge_relevant'] = self.eu_reverse_charge_relevant
         ctx['cart'] = self.get_cart()
+        ctx['basket'] = shop_basket(self.request, ctx['cart'])
         ctx['cart_session'] = self.cart_session
         ctx['invoice_address_asked'] = self.address_asked
 
@@ -1611,7 +1614,9 @@ class PaymentStep(CartMixin, OrderPlacementMixin, AsyncAction, TemplateFlowStep)
             if p.get('multi_use_supported')
         ]
         ctx['remaining'] = self._total_order_value - sum(p['payment_amount'] for p in ctx['current_payments']) + sum(p['fee'] for p in ctx['current_payments'])
-        ctx['providers'] = self.provider_forms
+        ctx['basket'] = shop_basket(self.request, ctx['cart'])
+        # What the pay button asks for each method: what is left to pay, with its fee.
+        ctx['providers'] = [dict(p, pay=ctx['remaining'] + p['fee']) for p in self.provider_forms]
         ctx['show_fees'] = any(p['fee'] for p in self.provider_forms)
 
         if 'payment' in self.request.POST:
@@ -1624,6 +1629,15 @@ class PaymentStep(CartMixin, OrderPlacementMixin, AsyncAction, TemplateFlowStep)
             ctx['selected'] = self.single_use_payment['provider']
         else:
             ctx['selected'] = ''
+        # The pay button asks for the chosen method's amount, or for what is
+        # left to pay while none is chosen.
+        ctx['pay'] = next(
+            (p['pay'] for p in ctx['providers'] if p['provider'].identifier == ctx['selected']),
+            ctx['remaining'],
+        )
+        ctx['require_approval'] = any(
+            cp.requires_approval(invoice_address=self.invoice_address) for cp in ctx['cart']['positions']
+        )
 
         ctx['allow_postpone'] = self._allow_postpone
         if self._allow_postpone:
@@ -1752,6 +1766,7 @@ class ConfirmStep(CartMixin, OrderPlacementMixin, AsyncAction, TemplateFlowStep)
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx['cart'] = self.get_cart(answers=True)
+        ctx['basket'] = shop_basket(self.request, ctx['cart'])
 
         selected_payments = self.current_selected_payments(
             ctx['cart']['raw'],

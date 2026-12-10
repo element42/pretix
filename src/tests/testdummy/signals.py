@@ -19,6 +19,7 @@
 # You should have received a copy of the GNU Affero General Public License along with this program.  If not, see
 # <https://www.gnu.org/licenses/>.
 #
+from django import forms
 from django.dispatch import receiver
 
 from pretix.base.channels import SalesChannelType
@@ -34,9 +35,9 @@ from pretix.base.signals import (
     register_sales_channel_types, register_ticket_outputs,
 )
 from pretix.presale.signals import (
-    checkout_confirm_page_content, checkout_flow_steps, front_page_bottom,
-    front_page_top, html_head, item_listing_overrides, item_price_note,
-    waitinglist_info,
+    checkout_confirm_page_content, checkout_flow_steps, contact_form_fields,
+    front_page_bottom, front_page_top, html_head, item_listing_overrides,
+    item_price_note, waitinglist_info,
 )
 
 
@@ -194,6 +195,13 @@ def register_checkout_step(sender, **kwargs):
             return False
 
     return DummyExtraStep
+
+
+@receiver(contact_form_fields, dispatch_uid="dummy_contact_form_fields")
+def contact_fields(sender, request=None, **kwargs):
+    if sender.settings.get('testdummy_contact_field', as_type=bool, default=False):
+        return {'testdummy_membership': forms.CharField(label='Membership number', required=False)}
+    return {}
 
 
 @receiver(checkout_confirm_page_content, dispatch_uid="dummy_confirm_page_content")

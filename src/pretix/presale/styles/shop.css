@@ -450,6 +450,125 @@
     }
 }
 
+/*
+ * The checkout's pages. A step starts with its title and the basket's time
+ * left. On a page a form's fields stand in a .form-panel and its button below
+ * it (.page-form). The pay page gives each payment method a tile; the chosen
+ * method's own form shows under its tile, without a script.
+ */
+@layer components {
+    .page-title {
+        @apply flex items-baseline justify-between gap-4;
+    }
+    .page-title h1 {
+        @apply text-2xl font-bold;
+    }
+    .page-title .timer {
+        @apply text-sm text-muted tabular-nums;
+    }
+    .section-title {
+        @apply text-sm font-semibold text-muted;
+    }
+    .page-form {
+        @apply flex flex-col gap-4;
+    }
+    .form-panel {
+        @apply flex flex-col gap-5 rounded-panel border border-panel-border bg-panel p-5 backdrop-blur-md;
+    }
+    .form-panel .form-group + .form-group {
+        @apply mt-0;
+    }
+    details.form-panel summary {
+        @apply flex cursor-pointer list-none items-center gap-2;
+    }
+    details.form-panel summary::-webkit-details-marker {
+        @apply hidden;
+    }
+    details.form-panel summary .fa-chevron-down {
+        @apply ml-auto text-xs text-muted transition-transform;
+    }
+    details.form-panel[open] summary .fa-chevron-down {
+        @apply rotate-180;
+    }
+    details.form-panel:not([open]) {
+        @apply gap-0;
+    }
+    .questions-form {
+        @apply flex flex-col gap-5;
+    }
+    .questions-form legend {
+        @apply mb-1 text-sm font-semibold text-muted;
+    }
+    .pos-info {
+        @apply flex flex-col gap-2 text-sm;
+    }
+    .pos-info dt {
+        @apply text-muted;
+    }
+
+    /*
+     * A name's parts: two side by side, more one under the other, under the
+     * question's label as the fieldset's legend.
+     */
+    .field-pair {
+        @apply grid grid-cols-2 gap-3;
+    }
+    .field-pair > legend,
+    .field-stack > legend {
+        @apply mb-2;
+    }
+    .field-stack {
+        @apply flex flex-col gap-5;
+    }
+    .field-pair .form-group + .form-group,
+    .field-stack .form-group + .form-group {
+        @apply mt-0;
+    }
+
+    .pay-tiles {
+        @apply flex flex-col gap-2 rounded-panel border border-panel-border bg-panel p-2 backdrop-blur-md;
+    }
+    .pay-option {
+        @apply flex flex-col gap-3;
+    }
+    .pay-tile {
+        @apply flex cursor-pointer items-center gap-4 rounded-xl border-2 border-transparent bg-white/5 px-4 py-3.5 hover:bg-white/10;
+    }
+    .pay-tile:has(input:checked) {
+        @apply border-white bg-white/15;
+    }
+    .pay-tile:has(input:focus-visible) {
+        @apply outline-2 outline-offset-2 outline-white;
+    }
+    .pay-tile input {
+        @apply sr-only;
+    }
+    .pay-tile .name {
+        @apply font-medium;
+    }
+    .pay-tile .fee {
+        @apply ml-auto text-xs text-muted tabular-nums;
+    }
+    .pay-form {
+        @apply flex flex-col gap-4 px-2 pb-2 text-sm;
+    }
+    .pay-option:not(:has(input[name="payment"]:checked)) .pay-form {
+        @apply hidden;
+    }
+    .rows {
+        @apply flex flex-col gap-2 rounded-panel border border-panel-border bg-panel p-2 backdrop-blur-md;
+    }
+    .rows .section-title {
+        @apply px-2 pt-1;
+    }
+    .rows .row {
+        @apply flex items-center gap-3 rounded-xl bg-white/5 px-4 py-3;
+    }
+    .rows .trash {
+        @apply flex size-7 cursor-pointer items-center justify-center rounded-full bg-transparent text-muted hover:bg-panel hover:text-white;
+    }
+}
+
 /* Compatibility: class names pretix's tests, providers and plugins rely on */
 @layer components {
     /*
@@ -559,5 +678,16 @@
     }
     .helper-display-inline {
         @apply inline;
+    }
+}
+
+/*
+ * Questions that do not apply to the answers given (js/questions.js). A
+ * utility, so that it wins over .form-group's display.
+ */
+@layer utilities {
+    .dependency-hidden,
+    .display-hidden {
+        @apply hidden;
     }
 }

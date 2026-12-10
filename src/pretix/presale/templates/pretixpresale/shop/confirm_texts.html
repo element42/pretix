@@ -1,0 +1,15 @@
+{% comment %}
+    The confirm texts (the step's confirm_messages), each a required checkbox
+    confirm_<key> with value yes, as the pay and confirm steps check them.
+{% endcomment %}{% if confirm_messages %}
+    <div class="form-panel">
+        {% for key, desc in confirm_messages.items %}
+            <div class="checkbox">
+                <label for="input_confirm_{{ key }}">
+                    <input type="checkbox" value="yes" name="confirm_{{ key }}" id="input_confirm_{{ key }}" required>
+                    <span>{{ desc }}</span>
+                </label>
+            </div>
+        {% endfor %}
+    </div>
+{% endif %}

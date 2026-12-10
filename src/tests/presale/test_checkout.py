@@ -4627,7 +4627,10 @@ class CheckoutTestCase(BaseCheckoutTestCase, TimemachineTestMixin, TestCase):
             )
 
         response = client.get('/%s/%s/w/1234567890abcdef/checkout/questions/' % (self.orga.slug, self.event.slug), query_params={"take_cart_id": api_cid})
-        assert '€23.00' in response.content.decode()
+        # The details page shows no basket: it opens (an empty basket sends the
+        # buyer back to the shop) and counts the taken basket's time down.
+        assert response.status_code == 200
+        assert 'class="timer"' in response.content.decode()
 
 
 class CheckoutTransactionTestCase(BaseCheckoutTestCase, TransactionTestCase):

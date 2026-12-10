@@ -28,6 +28,8 @@ from django.utils.html import escape, format_html, strip_tags
 from django.utils.safestring import mark_safe
 from django.utils.translation import pgettext
 
+from pretix.base.forms.questions import NamePartsWidget
+
 
 def render_label(content, label_for=None, label_class=None, label_title='', label_id='', optional=False, is_valid=None, attrs=None):
     """
@@ -210,6 +212,9 @@ class ShopFieldRenderer(CheckoutFieldRenderer):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.layout = 'shop'
+        if isinstance(self.widget, NamePartsWidget):
+            self.widget.labelled = True
+            self.widget.legend = self.field.label
 
     def get_form_group_class(self):
         return add_css_class(super().get_form_group_class(), 'shop-field')
@@ -247,8 +252,9 @@ class ShopFieldRenderer(CheckoutFieldRenderer):
         return html
 
     def add_label(self, html):
-        # A checkbox carries its own label after the box.
-        if isinstance(self.widget, CheckboxInput):
+        # A checkbox carries its own label after the box, and a name's parts
+        # each carry their own.
+        if isinstance(self.widget, (CheckboxInput, NamePartsWidget)):
             return html
         return super().add_label(html)
 

@@ -21,6 +21,7 @@
 #
 import logging
 
+from django import forms
 from django.http import HttpRequest
 
 from pretix.base.models import OrderPayment, OrderRefund
@@ -37,6 +38,13 @@ class DummyPaymentProvider(BasePaymentProvider):
     def payment_is_valid_session(self, request: HttpRequest) -> bool:
         # A provider whose details in the session are incomplete.
         return not self.event.settings.get('testdummy_invalid_session', as_type=bool, default=False)
+
+    @property
+    def payment_form_fields(self):
+        # A provider with a field of its own, which pretix's default form shows.
+        if self.event.settings.get('testdummy_form', as_type=bool, default=False):
+            return {'reference': forms.CharField(label='Dummy reference', required=False)}
+        return {}
 
     def checkout_prepare(self, request, cart):
         # A provider that sends the buyer elsewhere before the order exists.

@@ -10,8 +10,9 @@
  * the focus stays on the button pressed, or on the line's other button. When
  * the basket is empty, the pop-up closes. pretix's message for a change that
  * failed is shown by going to the page instead, as is a basket that changed
- * but could not be taken in place. Without scripts, or when the form could
- * not be sent here, it is sent the ordinary way.
+ * but could not be taken in place, or a page that sends the buyer on (a
+ * checkout step whose basket is now empty). Without scripts, or when the form
+ * could not be sent here, it is sent the ordinary way.
  */
 
 const POLL_MS = 500;
@@ -47,6 +48,9 @@ async function post(form, submitter) {
 async function page(address) {
     const response = await fetch(address, { credentials: "same-origin" });
     if (!response.ok) throw new Error("HTTP " + response.status);
+    // The page sent the buyer on, as a checkout step does once the basket is
+    // empty: go there instead.
+    if (response.redirected) throw new Error("redirected");
     return new DOMParser().parseFromString(await response.text(), "text/html");
 }
 

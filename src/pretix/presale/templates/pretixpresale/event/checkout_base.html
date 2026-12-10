@@ -1,6 +1,13 @@
-{% extends "pretixpresale/legacy/event_base.html" %}
+{% extends "pretixpresale/event/base.html" %}
 {% load i18n %}
-{% load bootstrap3 %}
+{% load rich_text %}
+{% comment %}
+    A checkout step in the shop's look. The header is a link back (to the shop
+    before the first step, to the buyer's details from the pay page), the page
+    starts with the step's title and the basket's time left, and the step
+    fills block inner. The basket's pop-up and header link stay away: a step
+    shows the basket itself where it needs it.
+{% endcomment %}
 {% block title %}
     {% for step in checkout_flow %}
         {% if request.resolver_match.kwargs.step == step.identifier %}
@@ -11,50 +18,21 @@
     {% endfor %}
     {% trans "Checkout" %}
 {% endblock %}
-{% block content %}
-<aside aria-label="{% trans "Your cart" %}">
-    <details class="panel panel-default cart sneak-peek-container" open>
-        <summary class="panel-heading">
-            <h2 class="panel-title">
-                <span>
-                    <i class="fa fa-shopping-cart" aria-hidden="true"></i>
-                    <strong>{% trans "Your cart" %}</strong>
-                </span>
-                <span aria-hidden="true">
-                    <strong id="cart-deadline-short" data-expires="{{ cart.first_expiry|date:"Y-m-d H:i:sO" }}">
-                        {% if cart.minutes_left > 0 or cart.seconds_left > 0 %}
-                            {{ cart.minutes_left|stringformat:"02d" }}:{{ cart.seconds_left|stringformat:"02d" }}
-                        {% else %}
-                            {% trans "Cart expired" %}
-                        {% endif %}
-                    </strong>
-                </span>
-            </h2>
-        </summary>
-        {% if "open_cart" not in request.GET %}
-        <p class="sneak-peek-trigger">
-            <button type="button" class="btn btn-default" aria-controls="cart-foldable-container">{% trans "Show full cart" %}</button>
-        </p>
-        {% endif %}
-        <div>
-            {% if "open_cart" not in request.GET %}
-            <div class="panel-body sneak-peek-content" id="cart-foldable-container">
-            {% else %}
-            <div class="panel-body">
-            {% endif %}
-                {% include "pretixpresale/event/fragment_cart.html" with cart=cart event=request.event %}
-            </div>
-        </div>
-    </details>
-    {% if not has_prev and request.event.has_subevents and request.session.iframe_session %}
-        <a class="btn btn-primary btn-block btn-lg" href="{{ prev_url }}">
-            <span class="fa fa-reply" aria-hidden="true"></span>
-            {% trans "Add tickets for a different date" %}
-        </a>
+{% block header %}
+    <a href="{{ prev_url }}" class="shop-back">
+        <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>{% if not prev_step %}{% trans "Back to the shop" %}{% elif prev_step.identifier == "questions" %}{% trans "Back to your details" %}{% else %}{% trans "Back" %}{% endif %}
+    </a>
+{% endblock %}
+{% block header_right %}{% endblock %}
+{% block page %}
+    {% if event_texts.banner_text %}
+        <div class="panel shop-notice">{{ event_texts.banner_text|rich_text }}</div>
     {% endif %}
-</aside>
-    <h2>{% trans "Checkout" %}</h2>
-    {% include "pretixpresale/event/fragment_checkoutflow.html" %}
-    {% block inner %}
-    {% endblock %}
+    <div class="page-title">
+        <h1>{% block step_title %}{% trans "Checkout" %}{% endblock %}</h1>
+        {% if basket %}
+            <span class="timer"><span class="sr-only">{% trans "Time left" %}: </span>{% include "pretixpresale/shop/basket_time.html" %}</span>
+        {% endif %}
+    </div>
+    {% block inner %}{% endblock %}
 {% endblock %}

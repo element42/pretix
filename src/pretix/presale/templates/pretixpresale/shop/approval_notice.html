@@ -1,0 +1,22 @@
+{% load i18n %}{% comment %}
+    The notice that the order needs the organizer's approval (the step's
+    require_approval), above the button that places it.
+{% endcomment %}<div class="alert alert-warning" role="note">
+    <p><strong>
+        {% if cart.total > 0 %}
+            {% trans "After you submitted your order using the button below, it will require approval by the event organizer before it can be confirmed and forms a valid contract." %}
+        {% else %}
+            {% trans "After you submitted your order using the button below, it will require approval by the event organizer." %}
+        {% endif %}
+    </strong></p>
+    <p>
+        {% blocktrans trimmed %}
+            We will send you an email as soon as the event organizer approved or rejected your order.
+        {% endblocktrans %}
+        {% if cart.total > 0 %}
+            {% blocktrans trimmed %}
+                 If your order was approved, we will send you a link that you can use to pay.
+            {% endblocktrans %}
+        {% endif %}
+    </p>
+</div>

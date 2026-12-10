@@ -55,7 +55,7 @@ from django.forms import Select, widgets
 from django.forms.widgets import FILE_INPUT_CONTRADICTION
 from django.utils.formats import date_format
 from django.utils.functional import lazy
-from django.utils.html import escape
+from django.utils.html import escape, format_html
 from django.utils.safestring import mark_safe
 from django.utils.text import format_lazy
 from django.utils.timezone import get_current_timezone
@@ -113,6 +113,11 @@ REQUIRED_NAME_PARTS = ['salutation', 'given_name', 'family_name', 'full_name']
 
 class NamePartsWidget(forms.MultiWidget):
     widget = forms.TextInput
+    # Set by the shop's field renderer: each part gets a visible label of its
+    # own, two parts side by side (a .field-pair), more one under the other,
+    # in a fieldset whose legend is the question's label (legend).
+    labelled = False
+    legend = ''
     autofill_map = {
         'given_name': 'given-name',
         'family_name': 'family-name',
@@ -198,7 +203,17 @@ class NamePartsWidget(forms.MultiWidget):
                 these_attrs['aria-label'] = self.scheme['fields'][i][1]
             else:
                 these_attrs = final_attrs
-            output.append(widget.render(name + '_%s' % i, widget_value, these_attrs, renderer=renderer))
+            rendered = widget.render(name + '_%s' % i, widget_value, these_attrs, renderer=renderer)
+            if self.labelled and id_:
+                rendered = format_html(
+                    '<div class="form-group"><label class="control-label" for="{}">{}</label>{}</div>',
+                    these_attrs['id'], self.scheme['fields'][i][1], mark_safe(rendered),
+                )
+            output.append(rendered)
+        if self.labelled and id_:
+            kind = 'field-pair' if len(output) == 2 else 'field-stack'
+            return format_html('<fieldset class="{}"><legend class="control-label">{}</legend>{}</fieldset>',
+                               kind, self.legend, mark_safe(''.join(output)))
         return mark_safe(self.format_output(output))
 
     def format_output(self, rendered_widgets) -> str:

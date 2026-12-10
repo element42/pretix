@@ -58,6 +58,10 @@ REDESIGNED = {
     "pretixpresale/event/index.html",
     "pretixpresale/event/cart.html",
     "pretixpresale/event/resend_link.html",
+    "pretixpresale/event/checkout_base.html",
+    "pretixpresale/event/checkout_confirm.html",
+    "pretixpresale/event/checkout_payment.html",
+    "pretixpresale/event/checkout_questions.html",
 }
 
 LEGACY = {
@@ -67,12 +71,8 @@ LEGACY = {
     "pretixplugins/stripe/sca_return.html",
     # Event pages
     "pretixpresale/event/checkout_addons.html",
-    "pretixpresale/event/checkout_base.html",
-    "pretixpresale/event/checkout_confirm.html",
     "pretixpresale/event/checkout_customer.html",
     "pretixpresale/event/checkout_membership.html",
-    "pretixpresale/event/checkout_payment.html",
-    "pretixpresale/event/checkout_questions.html",
     "pretixpresale/event/order.html",
     "pretixpresale/event/order_cancel.html",
     "pretixpresale/event/order_change.html",
@@ -92,6 +92,7 @@ LEGACY = {
     "pretixpresale/event/voucher_form.html",
     "pretixpresale/event/waitinglist.html",
     "pretixpresale/event/waitinglist_remove.html",
+    "pretixpresale/legacy/checkout_base.html",
     "pretixpresale/legacy/event_index.html",
     # Organiser pages
     "pretixpresale/organizers/accessibility.html",
