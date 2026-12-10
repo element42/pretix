@@ -49,7 +49,9 @@
       fork = withFork pkgs.pretix;
       nachtschaft = (pkgs.pretix.python.pkgs.callPackage "${plugin}/default.nix" {
         inherit website;
-        inherit (pkgs) tailwindcss_4 pretix;
+        # Other inputs (tailwindcss_4, which older plugin branches take)
+        # come from nixpkgs through callPackage.
+        inherit (pkgs) pretix;
       }).overridePythonAttrs (_: { doCheck = false; });
     in
     {

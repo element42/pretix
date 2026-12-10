@@ -25,7 +25,7 @@ can conflict with the fork.
 | `nachtschaft/` | the preview, the test runner, the package build (`flake.nix`: `packages.pretix`, `lib.withFork`, which compile `shop.css` with Tailwind) and this file | tools for the fork, not part of pretix |
 | `src/pretix/presale/templates/pretixpresale/legacy/` | pretix's three shop frames (`base.html`, `event/base.html`, `organizers/base.html`), moved here unchanged except for `data-frame="legacy"` and the paths they extend | pages not yet redesigned keep Bootstrap until their task moves them |
 | `src/pretix/presale/templates/pretixpresale/{base,event/base,organizers/base}.html` | new frames in the shop's look, without Bootstrap or jQuery, with pretix's block names | the redesign's frame (`data-frame="shop"`) |
-| `src/pretix/presale/templates/pretixpresale/shop/` | the new frame's partials: messages, the footer (one centred row) and the language menu (a globe button; each language with its flag and its own name) | |
+| `src/pretix/presale/templates/pretixpresale/shop/` | the new frame's partials: messages, the footer (one centred row; pretix's credit reads "powered by pretix" in every language, still linking pretix.eu as pretix's licence asks) and the language menu (a button with the flag of the language in use; each language with its flag and its own name) | |
 | shop templates that extend a frame (presale, paypal2, stripe) | point at `legacy/…` until redesigned | a page changes frame only when its task redesigns it |
 | `src/pretix/presale/templates/pretixpresale/fragment_cookie_consent.html` | the cookie dialog, split out of `fragment_modals.html` | both frames include it |
 | `src/pretix/presale/styles/shop.css` | the Tailwind source, built into `static/pretixpresale/shop/shop.build.css` (not checked in) | the new frame's stylesheet; outside `static/`, where collectstatic would fail on its `@import` |
@@ -58,4 +58,5 @@ source without the flake runs, before `collectstatic`,
   frame in Chromium against a running preview (default
   `http://10.1.2.10:$PREVIEW_PORT/nachtschaft/open/`), under eos's memory
   cap: the form messages, the muted button, the footer row and the language
-  menu (`browser/frame.cjs`). The page never submits or navigates.
+  menu (`browser/frame.cjs`), on the page as a buyer gets it, with every
+  stylesheet it loads. The page never submits or navigates.

@@ -227,17 +227,28 @@ class ShopFrameTest(EventTestMixin, TestCase):
         assert row.select_one(":scope > nav.shop-footer-links") is not None
         assert row.select_one(":scope > details.language-menu") is not None
 
-    def test_language_button_is_a_globe_and_an_arrow_named_by_hidden_text(self):
+    def test_language_button_is_the_current_languages_flag_and_an_arrow(self):
         self.event.settings.locales = ["en", "nl"]
+        self.client.cookies["pretix_language"] = "nl"
         doc = BeautifulSoup(self.client.get(self.resend_url()).content, "lxml")
         summary = doc.select_one("footer details.language-menu summary")
-        assert summary.get("aria-label") is None
-        assert summary.select_one('i.fa-solid.fa-globe[aria-hidden="true"]') is not None
+        flag = summary.select_one("img")
+        assert flag["src"].endswith(FLAGS + "nl.svg")
+        assert flag["alt"] == ""
+        assert summary.select_one("i.fa-globe") is None
         assert summary.select_one('i.fa-solid.fa-chevron-down[aria-hidden="true"]') is not None
-        assert summary.select_one("img") is None
-        # Its name is the hidden text alone: no language shows on the button.
-        assert summary.select_one(".sr-only").text.strip() == "select language"
-        assert summary.get_text(" ", strip=True) == "select language"
+        # Its name is the hidden text: no language's name shows on the button.
+        assert summary.get("aria-label") is None
+        assert summary.select_one(".sr-only").text.strip() == "taal kiezen"
+        assert summary.get_text(" ", strip=True) == "taal kiezen"
+
+    def test_footer_credit_reads_powered_by_pretix_in_every_language(self):
+        self.event.settings.locales = ["en", "nl", "de"]
+        for language in ["en", "nl", "de"]:
+            self.client.cookies["pretix_language"] = language
+            doc = BeautifulSoup(self.client.get(self.resend_url()).content, "lxml")
+            credit = doc.select_one('[data-frame="shop"] footer a[href*="pretix.eu"]')
+            assert credit.text.strip() == "powered by pretix", language
 
     def test_language_list_shows_a_flag_and_each_languages_own_name(self):
         self.event.settings.locales = ["en", "nl"]

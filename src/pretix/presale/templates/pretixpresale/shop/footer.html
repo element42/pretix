@@ -5,8 +5,9 @@
 {% comment %}
     The shop's footer: the organiser's links (settings is the event's, or the
     organiser's on organiser pages), the footer_link and global_footer_link
-    signals' links, pretix's credit, the customer login and the language
-    button, centred in one row that wraps on a narrow screen.
+    signals' links, pretix's credit ("powered by pretix" in every language),
+    the customer login and the language button, centred in one row that wraps
+    on a narrow screen.
 {% endcomment %}
 <div class="shop-footer-row">
 <nav class="shop-footer-links" aria-label="{% trans "Footer Navigation" %}">
@@ -33,7 +34,7 @@
         {% for f in footer %}
             <li><a{% if f.cssclass %} class="{{ f.cssclass }}"{% endif %} href="{% safelink f.url %}" target="_blank" rel="noopener">{{ f.label }}</a></li>
         {% endfor %}
-        {% include "pretixpresale/base_footer.html" %} {# removing or hiding this might be in violation of pretix' license #}
+        {% include "pretixpresale/shop/powered_by.html" %} {# removing or hiding this might be in violation of pretix' license #}
     </ul>
 </nav>
 {% include "pretixpresale/fragment_login_status.html" %}

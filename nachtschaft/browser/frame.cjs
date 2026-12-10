@@ -7,10 +7,8 @@
 // cancelled and counted, any request but GET is refused, and a navigation
 // after the first load fails the check.
 //
-// It checks the fork's frame alone: the plugin's stylesheets (shop.css and
-// the placeholder CSS) were written for the legacy frame, are not in a
-// cascade layer and so override the frame's rules; the redesign's Task 16
-// removes them. Until then the check leaves them out.
+// It checks the page as a buyer gets it: every stylesheet and script the
+// page loads, the plugin's included.
 const { chromium } = require("@playwright/test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
@@ -28,11 +26,7 @@ async function open(browser, viewport) {
             window.__submits += 1;
         }, true);
     });
-    await page.route("**/*", (route) => {
-        const request = route.request();
-        const pluginStyle = /\/pretix_nachtschaft\/shop\.css|\/nachtschaft\/placeholders\.css/.test(request.url());
-        return request.method() === "GET" && !pluginStyle ? route.continue() : route.abort();
-    });
+    await page.route("**/*", (route) => (route.request().method() === "GET" ? route.continue() : route.abort()));
     await page.goto(url, { waitUntil: "load" });
     page.navigations = [];
     page.on("framenavigated", (frame) => {
@@ -62,15 +56,18 @@ async function checkForm(page) {
     assert.ok(words.messageRequired && words.messageEmail, "the frame gives the form its words");
     const email = page.locator('input[name="email"]');
     const button = page.locator("form button.btn-main");
-    // The button's colour, not hovered, once its transition has ended.
-    const background = async () => {
-        await page.mouse.move(0, 0);
+    // The button's colour once its transition has ended, hovered or not.
+    const background = async (hovered = false) => {
+        if (hovered) await button.hover();
+        else await page.mouse.move(0, 0);
         await button.evaluate((b) => Promise.all(b.getAnimations().map((a) => a.finished)));
         return colour(button, "backgroundColor");
     };
+    const isWhite = (c) => c.r > 240 && c.g > 240 && c.b > 240;
 
-    // Muted while the address is missing.
-    assert.ok((await background()).a < 0.5, "the button is muted while the form misses something");
+    // Dark while the address is missing, under the pointer too.
+    assert.ok((await background()).a <= 0.15, "the button is dark while the form misses something");
+    assert.ok((await background(true)).a <= 0.2, "the button stays dark under the pointer");
 
     // Pressing it says what is missing, under the field, and sends nothing.
     await button.click();
@@ -97,7 +94,12 @@ async function checkForm(page) {
     assert.equal(await page.locator(".field-error").count(), 0);
     assert.equal(await email.getAttribute("aria-invalid"), null);
     assert.equal(await email.getAttribute("aria-describedby"), null);
-    assert.equal((await background()).a, 1, "the button is white once the form is complete");
+    const dimmed = await background();
+    assert.ok(isWhite(dimmed) && dimmed.a >= 0.6 && dimmed.a <= 0.85, `the button is a dimmed white once the form is complete (${dimmed.a})`);
+    await shot(page, "ready.png");
+    const bright = await background(true);
+    assert.ok(isWhite(bright) && bright.a === 1, "the button is bright white under the pointer");
+    await shot(page, "hover.png");
 
     // Complete, the button sends (the check cancels it).
     await button.click();
@@ -113,11 +115,21 @@ async function checkFooter(page) {
     const left = Math.min(...boxes.map((b) => b.left)) - rowBox.x;
     const right = rowBox.x + rowBox.width - Math.max(...boxes.map((b) => b.right));
     assert.ok(Math.abs(left - right) < 2, `the footer row is centred (${left} | ${right})`);
+    const credit = page.locator('footer a[href*="pretix.eu"]');
+    assert.equal((await credit.innerText()).trim(), "powered by pretix");
+    await shot(page, "footer.png");
 }
 
 async function checkMenu(page) {
     const menu = page.locator("details.language-menu");
     const summary = menu.locator("summary");
+    // The button is the flag of the language in use and an arrow, no wider.
+    const lang = await page.evaluate(() => document.documentElement.lang);
+    const flag = await summary.locator("img").getAttribute("src");
+    assert.equal(await summary.locator(".fa-globe").count(), 0);
+    assert.ok(flag && /\/[a-z]{2}\.svg$/.test(flag), `the button shows a flag (${flag}, page in ${lang})`);
+    const width = (await summary.boundingBox()).width;
+    assert.ok(width < 90, `the language button is compact (${width}px)`);
     await summary.click();
     assert.equal(await menu.evaluate((m) => m.open), true);
     const list = await menu.locator("ul").boundingBox();
