@@ -65,6 +65,12 @@ async function checkForm(page) {
     };
     const isWhite = (c) => c.r > 240 && c.g > 240 && c.b > 240;
 
+    // A required field's mark is for screen readers: the page shows none.
+    const mark = page.locator(".form-group .control-label .label-required");
+    assert.equal((await mark.innerText()).trim().length > 0, true, "the label names the field required");
+    const markBox = await mark.boundingBox();
+    assert.ok(markBox.width <= 1 && markBox.height <= 1, `the required mark is hidden from sight (${markBox.width}x${markBox.height})`);
+
     // Dark while the address is missing, under the pointer too.
     assert.ok((await background()).a <= 0.15, "the button is dark while the form misses something");
     assert.ok((await background(true)).a <= 0.2, "the button stays dark under the pointer");
@@ -104,6 +110,71 @@ async function checkForm(page) {
     // Complete, the button sends (the check cancels it).
     await button.click();
     assert.equal(await page.evaluate(() => window.__submits), 1);
+}
+
+// What the shop renderer gives a field the server sent back with an error
+// (tests/presale/test_redesign_renderer.py pins this markup), and a group of
+// two fields. The page swaps them in, because the check never sends a form.
+const SERVER_ERROR = `
+<div class="form-group shop-field required has-error" id="server-group">
+  <label class="control-label" for="id_email">E-mail<i class="label-required">required</i></label>
+  <input type="email" name="email" id="id_email" class="form-control" required aria-invalid="true"
+         aria-describedby="help-for-id_email-0 help-for-id_email-1">
+  <p class="help-block field-error" id="help-for-id_email-0"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i><span>We know no order for this address.</span></p>
+  <p class="help-block" id="help-for-id_email-1">The address you ordered with.</p>
+</div>
+<div class="form-group shop-field required" id="pair-group">
+  <label class="control-label">Name</label>
+  <input type="text" name="given" class="form-control" required>
+  <input type="text" name="family" class="form-control" required>
+</div>`;
+
+async function checkServerErrors(browser) {
+    const page = await open(browser, { width: 1280, height: 900 });
+    const words = await page.evaluate(() => ({ ...document.body.dataset }));
+    await page.evaluate((markup) => {
+        document.querySelector('form .form-group input[name="email"]').closest(".form-group").outerHTML = markup;
+    }, SERVER_ERROR);
+    const group = page.locator("#server-group");
+    const email = group.locator("input");
+    const hint = page.locator("#help-for-id_email-1");
+    const isRed = (c) => c.r > c.g + 60;
+
+    // The server's error is red with its icon; the hint beside it is not.
+    assert.ok(isRed(await colour(page.locator("#help-for-id_email-0"), "color")), "the server's error is red");
+    assert.ok(!isRed(await colour(hint, "color")), "a hint stays muted beside an error");
+    assert.ok(isRed(await colour(email, "borderTopColor")), "the field the server refused has a red border");
+    await shot(page, "server-error.png");
+
+    // Sent again while still wrong, the field has one sentence, not two.
+    await email.fill("buyer");
+    await page.locator("form button.btn-main").click();
+    assert.equal(await group.locator(".field-error").count(), 1, "one sentence under the field");
+    assert.equal((await group.locator(".field-error").innerText()).trim(), words.messageEmail);
+    assert.equal(await hint.count(), 1, "the hint stays");
+
+    // Right, the field loses its error, its red and the group's.
+    await email.pressSequentially("@example.org");
+    assert.equal(await group.locator(".field-error").count(), 0);
+    assert.equal(await email.getAttribute("aria-invalid"), null);
+    assert.equal(await email.getAttribute("aria-describedby"), "help-for-id_email-1");
+    assert.equal(await group.evaluate((g) => g.classList.contains("has-error")), false);
+    assert.ok(!isRed(await colour(email, "borderTopColor")), "the border is no longer red");
+
+    // In a group of two, one field put right leaves the other's error.
+    const pair = page.locator("#pair-group");
+    const [given, family] = [pair.locator('[name="given"]'), pair.locator('[name="family"]')];
+    await page.locator("form button.btn-main").click();
+    assert.equal(await pair.locator(".field-error").count(), 2);
+    await given.fill("Ada");
+    assert.equal(await pair.locator(".field-error").count(), 1);
+    assert.equal(await pair.evaluate((g) => g.classList.contains("has-error")), true, "the group keeps its error while a field misses something");
+    assert.ok(!isRed(await colour(given, "borderTopColor")), "the field put right is no longer red");
+    assert.ok(isRed(await colour(family, "borderTopColor")), "the other field stays red");
+    await family.fill("Lovelace");
+    assert.equal(await pair.evaluate((g) => g.classList.contains("has-error")), false);
+    assert.equal(await page.evaluate(() => window.__submits), 0);
+    assert.deepEqual(page.navigations, [], "the page never navigates");
 }
 
 async function checkFooter(page) {
@@ -155,6 +226,7 @@ async function checkMenu(page) {
         await checkFooter(desktop);
         await checkMenu(desktop);
         await checkForm(desktop);
+        await checkServerErrors(browser);
         const phone = await open(browser, { width: 390, height: 844 });
         await phone.locator("form button.btn-main").click();
         await phone.locator(".field-error").waitFor();

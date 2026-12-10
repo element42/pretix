@@ -195,3 +195,72 @@ class CheckoutFieldRenderer(FieldRenderer):
                 css_class += " disabled"
             html = f'<div class="{css_class}">{html}</div>'
         return html
+
+
+class ShopFieldRenderer(CheckoutFieldRenderer):
+    """
+    The redesigned shop's fields (``layout="shop"``): one under the other,
+    without Bootstrap's grid. It keeps pretix's classes (form-group,
+    control-label, form-control, has-error, help-block, checkbox, radio),
+    which the shop's stylesheet and form script work on, and pretix's
+    required marks. Help is a help-block named by aria-describedby, never a
+    browser tooltip.
+    """
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.layout = 'shop'
+
+    def get_form_group_class(self):
+        return add_css_class(super().get_form_group_class(), 'shop-field')
+
+    def add_help_attrs(self, widget=None):
+        super().add_help_attrs(widget)
+        widget = widget or self.widget
+        widget.attrs.pop('title', None)
+        # Marked as forms.js marks a field that misses something.
+        if self.field.errors:
+            widget.attrs['aria-invalid'] = 'true'
+
+    def append_to_field(self, html):
+        """
+        The errors, then the help, each a help-block the widget names in
+        aria-describedby (ids as CheckoutFieldRenderer gives them). An error
+        is a field-error, an icon and the reason, as forms.js writes its own,
+        which then takes it over when the buyer sends the form again.
+        """
+        for idx, text in enumerate(self.field_errors):
+            tag = 'div' if text.lower().startswith('<p') else 'p'
+            html += format_html(
+                '<{tag} class="help-block field-error" id="help-for-{id}-{idx}">'
+                '<i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>'
+                '<span>{text}</span></{tag}>',
+                tag=tag, id=self.field.id_for_label, idx=idx, text=mark_safe(text),
+            )
+        if self.field_help:
+            idx = len(self.field_errors)
+            tag = 'div' if self.field_help.lower().startswith('<p') else 'p'
+            html += format_html(
+                '<{tag} class="help-block" id="help-for-{id}-{idx}">{text}</{tag}>',
+                tag=tag, id=self.field.id_for_label, idx=idx, text=mark_safe(self.field_help),
+            )
+        return html
+
+    def add_label(self, html):
+        # A checkbox carries its own label after the box.
+        if isinstance(self.widget, CheckboxInput):
+            return html
+        return super().add_label(html)
+
+    def put_inside_label(self, html):
+        if hasattr(self.field.field, '_show_required'):
+            required = self.field.field._show_required
+        elif hasattr(self.field.field, '_required'):
+            required = self.field.field._required
+        else:
+            required = self.field.field.required
+        return render_label(
+            content=format_html('{}<span>{}</span>', html, self.label),
+            label_for=self.field.id_for_label,
+            optional=not required,
+        )
