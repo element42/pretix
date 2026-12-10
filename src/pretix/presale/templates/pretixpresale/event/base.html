@@ -3,9 +3,12 @@
 {% load thumb %}
 {% load eventurl %}
 {% load rich_text %}
+{% load money %}
+{% load versioned_static %}
 {% comment %}
     The event's frame in the shop's look. The header holds the event's logo or
-    name; header_right is the basket's place (Task 9 of the redesign).
+    name and, while the basket holds something (the view's basket), the time
+    left, the total and a link to the basket's page that opens its pop-up.
 {% endcomment %}
 {% block thetitle %}{% if messages %}{{ messages|join:" " }} :: {% endif %}{% block title %}{% endblock %}{% if request.resolver_match.url_name != "event.index" %} :: {% endif %}{{ event.name }}{% endblock %}
 {% block custom_header %}
@@ -20,6 +23,11 @@
     {% endif %}
     {% if event.settings.google_site_verification %}
         <meta name="google-site-verification" content="{{ event.settings.google_site_verification }}">
+    {% endif %}
+    {% if basket %}
+        <script type="module" src="{% versioned_static "pretixpresale/shop/js/countdown.js" %}"></script>
+        <script type="module" src="{% versioned_static "pretixpresale/shop/js/dialog.js" %}"></script>
+        <script type="module" src="{% versioned_static "pretixpresale/shop/js/basket.js" %}"></script>
     {% endif %}
 {% endblock %}
 {% block above %}
@@ -78,9 +86,7 @@
 {% block header %}
     {% if event.settings.organizer_link_back %}
         <a href="{% abseventurl request.organizer "presale:organizer.index" %}" class="shop-back">
-            &laquo; {% blocktrans trimmed with name=request.organizer.name %}
-                Show all events of {{ name }}
-            {% endblocktrans %}
+            <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>{% trans "All events" %}
         </a>
     {% endif %}
     <a href="{% eventurl event "presale:event.index" cart_namespace=cart_namespace|default_if_none:"" %}" class="shop-brand" title="{% trans 'Homepage' %}">
@@ -94,11 +100,32 @@
         {% endif %}
     </a>
 {% endblock %}
+{% block header_right %}
+    {% if basket %}
+        <a class="basket-status" href="{% eventurl event "presale:event.cart.page" cart_namespace=cart_namespace|default_if_none:"" %}"{% if not basket_page %} data-dialog="cart-dialog"{% endif %}
+           aria-label="{% blocktrans trimmed count num=basket.count with total=basket.total|money:event.currency time=basket.time_left %}Cart: one product, {{ total }}, {{ time }} left{% plural %}Cart: {{ num }} products, {{ total }}, {{ time }} left{% endblocktrans %}">
+            {% include "pretixpresale/shop/basket_time.html" %}
+            <span aria-hidden="true">·</span>
+            <span>{{ basket.total|money:event.currency }}</span>
+            <span class="basket-icon"><i class="fa-solid fa-bag-shopping" aria-hidden="true"></i><span class="count">{{ basket.count }}</span></span>
+        </a>
+    {% endif %}
+{% endblock %}
 {% block page %}
     {% if event_texts.banner_text %}
         <div class="panel shop-notice">{{ event_texts.banner_text|rich_text }}</div>
     {% endif %}
     {% block content %}{% endblock %}
+    {% if basket and not basket_page %}
+        <dialog class="sheet" id="cart-dialog" aria-labelledby="cart-dialog-title">
+            <div class="sheet-head">
+                <h2 id="cart-dialog-title">{% trans "Cart" %}<span class="ml-2 text-sm font-normal text-muted">{% include "pretixpresale/shop/basket_time.html" %}</span></h2>
+                <button class="sheet-close" type="button" data-close aria-label="{% trans "Close" %}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+            </div>
+            {% include "pretixpresale/shop/basket.html" with editable=1 %}
+            <a class="btn-main mt-4" href="{% eventurl event "presale:event.checkout.start" cart_namespace=cart_namespace|default_if_none:"" %}">{% trans "Proceed with checkout" %}</a>
+        </dialog>
+    {% endif %}
 {% endblock %}
 {% block footer %}
     {% if event_texts.banner_text_bottom %}

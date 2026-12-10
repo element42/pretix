@@ -75,6 +75,7 @@ from pretix.presale.productlist import (
     annotate_listing, get_item_option_count, item_group_by_category,
     prepare_item_list_for_shop,
 )
+from pretix.presale.shop_basket import shop_basket
 from pretix.presale.shop_products import cart_quantities, product_rows
 from pretix.presale.signals import seatingframe_html_head
 from pretix.presale.views.organizer import (
@@ -257,6 +258,7 @@ class EventIndex(EventViewMixin, EventListMixin, CartMixin, TemplateView):
                 self._shop_context(context, kwargs.get('cart_namespace') or '')
 
         context['cart'] = self.get_cart()
+        context['basket'] = shop_basket(self.request, context['cart'])
         context['has_addon_choices'] = any(cp.has_addon_choices for cp in get_cart(self.request))
 
         templating_context = PlaceholderContext(event_or_subevent=self.subevent or self.request.event, event=self.request.event)

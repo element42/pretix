@@ -77,7 +77,14 @@
         @apply min-w-0 flex-1;
     }
     .shop-back {
-        @apply mb-3 inline-block text-sm text-muted hover:text-white;
+        @apply mb-3 inline-flex items-center gap-2 text-sm text-muted no-underline hover:text-white hover:no-underline;
+    }
+    .shop-back i {
+        @apply text-xs;
+    }
+    /* Alone in the header (the event page): level with the basket. */
+    .shop-back:last-child {
+        @apply mb-0;
     }
     .shop-brand {
         @apply flex flex-col items-start gap-3 text-white no-underline hover:no-underline;
@@ -337,7 +344,7 @@
     dialog.sheet::backdrop {
         @apply bg-black/60 backdrop-blur-sm;
     }
-    dialog.sheet form {
+    dialog.sheet > form {
         @apply flex flex-col gap-4;
     }
     .sheet-head {
@@ -348,6 +355,98 @@
     }
     .sheet-close {
         @apply flex size-8 cursor-pointer items-center justify-center rounded-full text-muted hover:bg-panel hover:text-white;
+    }
+}
+
+/*
+ * The basket: in the header (its time left, total and count), in its pop-up,
+ * on its page and folded on the pay step (shop/basket.html).
+ */
+@layer components {
+    .basket-status {
+        @apply ml-auto inline-flex items-center gap-2 text-muted no-underline hover:text-white hover:no-underline;
+    }
+    .basket-icon {
+        @apply relative inline-flex size-8 items-center justify-center rounded-full border border-panel-border bg-panel text-white;
+    }
+    .basket-icon .count {
+        @apply absolute -top-1.5 -right-1.5 flex size-4.5 items-center justify-center rounded-full bg-white text-[0.65rem] font-bold text-black;
+    }
+    /* The time left; at zero (js/countdown.js) the reservation has run out. */
+    time.expired {
+        @apply text-red-300;
+    }
+
+    .basket {
+        @apply flex flex-col gap-2 rounded-panel border border-panel-border bg-panel p-2;
+    }
+    .basket-event {
+        @apply flex items-center gap-3 p-2;
+    }
+    .basket-event img {
+        @apply size-11 rounded-lg object-cover;
+    }
+    .basket-event .when,
+    .basket-line .when {
+        @apply block text-sm font-normal text-muted;
+    }
+    .basket-line {
+        @apply flex items-center gap-3 rounded-xl bg-white/5 px-3 py-3;
+    }
+    .basket-line.is-sub {
+        @apply ml-6 py-2 text-sm;
+    }
+    .basket-line .what {
+        @apply min-w-0 flex-1 font-medium;
+    }
+    .basket-line .price {
+        @apply w-20 text-right tabular-nums;
+    }
+    .stepper.small button {
+        @apply size-7 rounded-full text-sm;
+    }
+    .stepper.small output {
+        @apply w-5 text-center font-semibold tabular-nums;
+    }
+    .basket-line .trash {
+        @apply flex size-7 cursor-pointer items-center justify-center rounded-full bg-transparent text-muted hover:bg-panel hover:text-white;
+    }
+    .costs {
+        @apply flex flex-col gap-1.5 px-3 py-2 text-sm text-muted;
+    }
+    .costs div {
+        @apply flex justify-between tabular-nums;
+    }
+    .total-bar {
+        @apply flex justify-between rounded-xl bg-white/10 px-3 py-3 font-semibold tabular-nums;
+    }
+    .empty-state {
+        @apply flex flex-col items-center gap-3 py-8 text-center text-muted;
+    }
+    .empty-state i {
+        @apply text-3xl text-white/40;
+    }
+
+    details.basket-fold {
+        @apply rounded-panel border border-panel-border bg-panel backdrop-blur-md;
+    }
+    details.basket-fold summary {
+        @apply flex cursor-pointer list-none items-center gap-3 px-4 py-3.5;
+    }
+    details.basket-fold summary::-webkit-details-marker {
+        @apply hidden;
+    }
+    details.basket-fold summary .sum {
+        @apply ml-auto text-sm whitespace-nowrap text-muted tabular-nums;
+    }
+    details.basket-fold summary .fa-chevron-down {
+        @apply text-xs text-muted transition-transform;
+    }
+    details.basket-fold[open] summary .fa-chevron-down {
+        @apply rotate-180;
+    }
+    details.basket-fold .basket {
+        @apply m-2 mt-0 border-0 bg-transparent p-0;
     }
 }
 

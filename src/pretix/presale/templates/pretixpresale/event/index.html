@@ -27,9 +27,7 @@
 {% block header %}
     {% if event.settings.organizer_link_back %}
         <a href="{% abseventurl request.organizer "presale:organizer.index" %}" class="shop-back">
-            &laquo; {% blocktrans trimmed with name=request.organizer.name %}
-                Show all events of {{ name }}
-            {% endblocktrans %}
+            <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>{% trans "All events" %}
         </a>
     {% endif %}
 {% endblock %}
@@ -43,10 +41,6 @@
     {% endautoescape %}
     {% if not ev.presale_is_running %}
         {% include "pretixpresale/shop/presale_alert.html" %}
-    {% endif %}
-    {# pretix's basket box, until the basket has its own pop-up and page. #}
-    {% if show_cart %}
-        {% include "pretixpresale/event/fragment_cart_box.html" with open=1 %}
     {% endif %}
     {% if not cart_namespace %}
         {% eventsignal event "pretix.presale.signals.front_page_top" request=request subevent=subevent %}

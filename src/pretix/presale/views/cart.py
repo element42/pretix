@@ -73,6 +73,7 @@ from pretix.presale.productlist import (
     annotate_listing, get_item_option_count, item_group_by_category,
     prepare_item_list_for_shop,
 )
+from pretix.presale.shop_basket import shop_basket
 from pretix.presale.views import (
     CartMixin, EventViewMixin, allow_cors_if_namespaced,
     allow_frame_if_namespaced, get_cart, iframe_entry_view_wrapper,
@@ -732,6 +733,19 @@ class CartSet(CartAdd):
             messages.warning(self.request, _('You did not select any products.'))
             return []
         return quantities
+
+
+@method_decorator(allow_frame_if_namespaced, 'dispatch')
+class CartPage(NoSearchIndexViewMixin, EventViewMixin, CartMixin, TemplateView):
+    """The basket's page: what the header's basket link leads to without scripts."""
+    template_name = "pretixpresale/event/cart.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['cart'] = self.get_cart()
+        context['basket'] = shop_basket(self.request, context['cart'])
+        context['basket_page'] = True
+        return context
 
 
 @method_decorator(allow_frame_if_namespaced, 'dispatch')

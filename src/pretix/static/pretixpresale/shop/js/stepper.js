@@ -4,7 +4,9 @@
  * and makes the field read-only, so the buyer counts with the buttons. The
  * count stays within the field's min and max, a button at its limit is
  * disabled, and the new count is announced (aria-live). The buttons' labels
- * come from the stepper's data-decrease and data-increase.
+ * come from the stepper's data-decrease and data-increase. A count set from
+ * outside (basket.js, after the basket changed) updates the buttons when an
+ * input event follows it.
  */
 
 function button(kind, label, icon) {
@@ -60,6 +62,7 @@ function enhance(stepper) {
         update();
     }
 
+    input.addEventListener("input", update);
     minus.addEventListener("click", () => step(-1));
     plus.addEventListener("click", () => step(1));
     update();

@@ -53,6 +53,7 @@ import pretix.presale.views.widget
 # configuration is done by the pretix.multidomain package.
 
 frame_wrapped_urls = [
+    re_path(r'^cart/$', pretix.presale.views.cart.CartPage.as_view(), name='event.cart.page'),
     re_path(r'^cart/remove$', pretix.presale.views.cart.CartRemove.as_view(), name='event.cart.remove'),
     re_path(r'^cart/voucher$', pretix.presale.views.cart.CartApplyVoucher.as_view(), name='event.cart.voucher'),
     re_path(r'^cart/clear$', pretix.presale.views.cart.CartClear.as_view(), name='event.cart.clear'),

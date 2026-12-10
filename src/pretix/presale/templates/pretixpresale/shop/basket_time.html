@@ -1,0 +1,4 @@
+{% load l10n %}{% comment %}
+    The basket's time left; countdown.js counts it down each second from the
+    seconds left when the page was made, so the buyer's clock does not matter.
+{% endcomment %}<time class="tabular-nums" data-expires="{{ basket.seconds_left|unlocalize }}" datetime="{{ basket.expires|date:"c" }}">{{ basket.time_left }}</time>
