@@ -30,3 +30,26 @@ def human_readable_locale(value):
     if not value:
         return ''
     return dict(settings.LANGUAGES).get(value, '')
+
+
+# The flag that stands for a language in the shop's language menu, from
+# flag-icons (vendored in pretixpresale/shop/vendor/flag-icons/). A language
+# without a country of its own takes its region's flag: Catalan Catalonia's,
+# Galician Galicia's, Basque the Basque Country's, Arabic the Arab League's;
+# Latin American Spanish takes Mexico's, flag-icons having none for the region.
+LANGUAGE_FLAGS = {
+    'en': 'gb', 'de': 'de', 'nl': 'nl', 'fr': 'fr', 'es': 'es', 'it': 'it',
+    'pt-pt': 'pt', 'pt-br': 'br', 'da': 'dk', 'sv': 'se', 'nb-no': 'no',
+    'fi': 'fi', 'pl': 'pl', 'cs': 'cz', 'sk': 'sk', 'hr': 'hr', 'hu': 'hu',
+    'ro': 'ro', 'el': 'gr', 'ru': 'ru', 'uk': 'ua', 'tr': 'tr', 'ja': 'jp',
+    'zh-hans': 'cn', 'zh-hant': 'tw', 'th': 'th', 'id': 'id', 'he': 'il',
+    'lv': 'lv', 'eu': 'es-pv', 'ca': 'es-ct', 'gl': 'es-ga', 'ar': 'arab',
+    'es-419': 'mx',
+}
+
+
+@register.filter
+def language_flag(code):
+    """The static path of the flag for a language code, or '' if it has none."""
+    flag = LANGUAGE_FLAGS.get((code or '').removesuffix('-informal'))
+    return f'pretixpresale/shop/vendor/flag-icons/4x3/{flag}.svg' if flag else ''

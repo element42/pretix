@@ -1,0 +1,18 @@
+{% load i18n %}
+{% comment %}
+    pretix's messages at the top of the column. message.tags is already the
+    alert class (MESSAGE_TAGS: alert-danger, alert-warning, alert-info,
+    alert-success), which pretix's tests and plugins look for.
+{% endcomment %}
+{% if messages %}
+    <div class="shop-messages">
+        {% for message in messages %}
+            <div class="alert {{ message.tags }}" role="alert"{% if message.level == DEFAULT_MESSAGE_LEVELS.ERROR %} id="error-message"{% endif %}>
+                {% if message.level == DEFAULT_MESSAGE_LEVELS.ERROR %}<span class="sr-only">{% trans "Error" context "alert-messages" %}:</span>{% endif %}
+                {% if message.level == DEFAULT_MESSAGE_LEVELS.WARNING %}<span class="sr-only">{% trans "Warning" context "alert-messages" %}:</span>{% endif %}
+                {% if message.level == DEFAULT_MESSAGE_LEVELS.INFO %}<span class="sr-only">{% trans "Information" context "alert-messages" %}:</span>{% endif %}
+                {{ message }}
+            </div>
+        {% endfor %}
+    </div>
+{% endif %}

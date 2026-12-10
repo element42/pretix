@@ -1,0 +1,33 @@
+{% load i18n %}
+{% load static %}
+{% load locale %}
+{% load urlreplace %}
+{% comment %}
+    The language menu: a <details> that works without JavaScript (menus.js
+    adds Escape and closing on a press outside). The button is the flag of
+    the language in use and an arrow, named by hidden text; the list gives
+    each language's flag and its own name. Each link goes through pretix's locale.set view and back to
+    this page.
+{% endcomment %}
+<details class="language-menu" data-menu>
+    <summary>
+        {% with flag=request.LANGUAGE_CODE|language_flag %}
+            {% if flag %}<img src="{% static flag %}" alt="" width="20" height="15">{% endif %}
+        {% endwith %}
+        <span class="sr-only">{% trans "select language" %}</span>
+        <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+    </summary>
+    <ul>
+        {% for l in languages %}
+            <li>
+                <a href="{% url "presale:locale.set" %}?locale={{ l.code }}&next={{ request.path|urlencode }}{% if request.META.QUERY_STRING %}%3F{% url_replace request "locale" "" %}{% endif %}"
+                   rel="nofollow" lang="{{ l.code }}" hreflang="{{ l.code }}"{% if l.code == request.LANGUAGE_CODE %} aria-current="true"{% endif %}>
+                    {% with flag=l.code|language_flag %}
+                        {% if flag %}<img src="{% static flag %}" alt="" width="20" height="15">{% endif %}
+                    {% endwith %}
+                    {{ l.name_local }}
+                </a>
+            </li>
+        {% endfor %}
+    </ul>
+</details>

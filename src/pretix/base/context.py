@@ -70,14 +70,30 @@ def get_powered_by(request, safelink=True):
     return mark_safe(msg)
 
 
+def get_powered_by_parts(request):
+    """
+    The parts of get_powered_by() for a frame that lays the credit out itself:
+    the white-label name and link an admin entered under the licence
+    settings, and the source code's address where the AGPL asks for it.
+    """
+    d = GlobalSettingsObject().settings.license_check_input
+    return {
+        'name': d.get('poweredby_name') or '',
+        'url': d.get('poweredby_url') or '',
+        'source': request.build_absolute_uri(reverse('source')) if d.get('base_license') == 'agpl' else '',
+    }
+
+
 def contextprocessor(request):
     ctx = {
         'rtl': getattr(request, 'LANGUAGE_CODE', 'en') in settings.LANGUAGES_RTL,
     }
     try:
         ctx['poweredby'] = get_powered_by(request, safelink=True)
+        ctx['poweredby_parts'] = get_powered_by_parts(request)
     except Exception:
         ctx['poweredby'] = '<a href="https://pretix.eu/" target="_blank" rel="noopener">powered by pretix</a>'
+        ctx['poweredby_parts'] = {}
     if settings.DEBUG and 'runserver' not in sys.argv:
         ctx['debug_warning'] = True
     elif 'runserver' in sys.argv:

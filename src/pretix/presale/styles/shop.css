@@ -1,0 +1,286 @@
+/*
+ * The shop's stylesheet: the Tailwind source of the frame in
+ * pretixpresale/base.html. The package build turns it into
+ * static/pretixpresale/shop/shop.build.css (nachtschaft/flake.nix, withFork);
+ * the build file is not checked in. The source stays out of static/:
+ * collectstatic would read its @import as a static file and fail.
+ *
+ * Tailwind scans only the shop's templates. Class names that Python code or
+ * plugins emit are styled in the compatibility section at the end.
+ */
+@import "tailwindcss" source(none);
+@source "../templates/pretixpresale";
+
+/*
+ * The theme. The --shop-* variables are the event's theme (set per event
+ * on the page, redesign Task 4); without them the shop is near-black.
+ */
+@theme inline {
+    --color-page: var(--shop-bg, #0a0a0a);
+    --color-accent: var(--shop-primary, #ffffff);
+    --color-panel: rgb(255 255 255 / 0.07);
+    --color-panel-border: rgb(255 255 255 / 0.1);
+    --color-muted: rgb(255 255 255 / 0.65);
+    --radius-panel: var(--shop-radius, 1rem);
+    --font-shop: var(--shop-font, ui-sans-serif, system-ui, sans-serif);
+}
+
+@layer base {
+    body.shop-page {
+        @apply min-h-screen bg-page font-shop text-white antialiased;
+    }
+    body.shop-page a {
+        @apply underline-offset-2 hover:underline;
+    }
+    body.shop-page :focus-visible {
+        @apply outline-2 outline-offset-2 outline-white;
+    }
+}
+
+/* The frame: one centred column with a header, the page and a footer. */
+@layer components {
+    .shop-column {
+        @apply mx-auto flex min-h-screen w-full max-w-[600px] flex-col gap-4 px-4 py-6;
+    }
+    .skip-link {
+        @apply sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-full focus:bg-white focus:px-4 focus:py-2 focus:text-black;
+    }
+    .shop-header {
+        @apply flex items-center justify-between gap-4;
+    }
+    .shop-header-main {
+        @apply min-w-0 flex-1;
+    }
+    .shop-back {
+        @apply mb-3 inline-block text-sm text-muted hover:text-white;
+    }
+    .shop-brand {
+        @apply flex flex-col items-start gap-3 text-white no-underline hover:no-underline;
+    }
+    .shop-logo {
+        @apply max-h-24 w-auto max-w-full;
+    }
+    .shop-title {
+        @apply text-2xl leading-tight font-bold;
+    }
+    .shop-messages {
+        @apply flex flex-col gap-2 empty:hidden;
+    }
+    .shop-notice {
+        @apply text-sm;
+    }
+    main#content {
+        @apply flex flex-1 flex-col gap-4;
+    }
+    .shop-footer {
+        @apply mt-8 flex flex-col gap-4 text-sm text-muted;
+    }
+    .shop-footer a {
+        @apply text-muted hover:text-white;
+    }
+    /* One centred row: the links, the customer login, the language button. */
+    .shop-footer-row {
+        @apply flex flex-wrap items-center justify-center gap-x-4 gap-y-2;
+    }
+    .shop-footer-links ul {
+        @apply flex flex-wrap items-center justify-center gap-x-4 gap-y-1;
+    }
+
+    /*
+     * The language menu: a <details> whose button is the flag of the
+     * language in use and an arrow, as wide as those two, and whose list
+     * opens upwards from the footer, centred on the button.
+     */
+    .language-menu {
+        @apply relative w-fit;
+    }
+    .language-menu summary {
+        @apply flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-full border border-panel-border bg-panel px-3 py-1.5 text-muted hover:text-white;
+    }
+    .language-menu summary::-webkit-details-marker {
+        @apply hidden;
+    }
+    .language-menu summary .fa-chevron-down {
+        @apply text-[0.65em] transition-transform;
+    }
+    .language-menu[open] summary {
+        @apply text-white;
+    }
+    .language-menu[open] summary .fa-chevron-down {
+        @apply rotate-180;
+    }
+    .language-menu ul {
+        @apply absolute bottom-full left-1/2 z-10 mb-2 flex max-h-80 min-w-44 -translate-x-1/2 flex-col overflow-y-auto rounded-panel border border-panel-border bg-page py-1 text-left shadow-lg;
+    }
+    .language-menu li a {
+        @apply flex items-center gap-2.5 px-3 py-1.5 whitespace-nowrap no-underline hover:bg-panel hover:no-underline;
+    }
+    .language-menu img {
+        @apply h-[15px] w-5 shrink-0 rounded-[2px];
+    }
+    .language-menu a[aria-current] {
+        @apply font-semibold text-white;
+    }
+
+    /* Panels: the rounded translucent boxes every page is built from. */
+    .panel {
+        @apply rounded-panel border border-panel-border bg-panel p-5 backdrop-blur-md;
+    }
+    .panel-title {
+        @apply text-lg leading-snug font-semibold;
+    }
+    .panel-text {
+        @apply mt-2 text-muted;
+    }
+
+    /*
+     * The page's one main action: a full-width button in three states. Dimmed
+     * white while the buyer can go on, bright white under the pointer, and
+     * dark while the form still misses something.
+     */
+    .btn-main {
+        @apply inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-white/75 px-6 py-3 font-semibold text-black no-underline transition hover:bg-white hover:no-underline disabled:cursor-not-allowed disabled:opacity-50;
+    }
+
+    /*
+     * Dark while the form misses something (a required field empty, an
+     * address malformed), under the pointer too. It stays pressable: pressing
+     * it shows, under each field, what is missing (js/forms.js).
+     */
+    form:invalid :is(.btn-main, .btn-primary):is(button:not([type="button"], [type="reset"]), input[type="submit"]) {
+        @apply border-panel-border bg-white/10 text-white/50 hover:bg-white/15;
+    }
+
+    /* What a field misses, under the field: a red icon and a sentence. */
+    .field-error {
+        @apply flex items-start gap-1.5 text-sm text-red-300;
+    }
+    .field-error .fa-circle-exclamation {
+        @apply mt-[0.2em] shrink-0;
+    }
+
+    /* Secondary actions: small rounded chips with a chevron after the text. */
+    .btn-chip {
+        @apply inline-flex cursor-pointer items-center gap-1 rounded-full border border-panel-border bg-panel px-3 py-1 text-sm text-white no-underline hover:bg-white/15 hover:no-underline;
+    }
+    .btn-chip::after {
+        content: "›";
+        @apply text-base leading-none;
+    }
+
+    /* Quantity stepper: minus, the number, plus. */
+    .stepper {
+        @apply inline-flex items-center gap-1 rounded-full border border-panel-border;
+    }
+    .stepper button {
+        @apply flex size-9 cursor-pointer items-center justify-center rounded-full text-lg hover:bg-panel disabled:cursor-not-allowed disabled:opacity-40;
+    }
+    .stepper input {
+        @apply w-10 appearance-none bg-transparent text-center [-moz-appearance:textfield];
+    }
+    .stepper input::-webkit-inner-spin-button,
+    .stepper input::-webkit-outer-spin-button {
+        @apply appearance-none;
+    }
+}
+
+/* Compatibility: class names pretix's tests, providers and plugins rely on */
+@layer components {
+    /*
+     * Messages: shop/messages.html renders Django's messages with these
+     * classes (MESSAGE_TAGS), and payment providers and plugins return
+     * alert markup from their templates.
+     */
+    .alert {
+        @apply rounded-panel border px-4 py-3 text-sm;
+    }
+    .alert p + p {
+        @apply mt-2;
+    }
+    .alert a {
+        @apply font-semibold underline;
+    }
+    .alert-success {
+        @apply border-emerald-400/40 bg-emerald-500/15;
+    }
+    .alert-info {
+        @apply border-sky-400/40 bg-sky-500/15;
+    }
+    .alert-warning {
+        @apply border-amber-400/40 bg-amber-500/15;
+    }
+    .alert-danger {
+        @apply border-red-400/40 bg-red-500/15;
+    }
+
+    /*
+     * Forms: django-bootstrap3 and pretix's CheckoutFieldRenderer
+     * (presale/forms/renderers.py) emit these classes for every field;
+     * payment providers' forms and plugins' questions are rendered the same way.
+     */
+    .form-group {
+        @apply flex flex-col gap-1.5;
+    }
+    .form-group + .form-group {
+        @apply mt-4;
+    }
+    .control-label {
+        @apply text-sm font-medium;
+    }
+    .label-required {
+        @apply ml-1 text-xs text-muted not-italic;
+    }
+    .form-control {
+        @apply w-full rounded-xl border border-panel-border bg-black/30 px-3 py-2.5 text-white placeholder:text-white/40 focus:border-white/60 focus:outline-none;
+    }
+    select.form-control {
+        @apply bg-page;
+    }
+    .help-block {
+        @apply text-sm text-muted;
+    }
+    /* A field that misses something gets a dimmed red border. */
+    .has-error .form-control,
+    .form-control[aria-invalid="true"] {
+        @apply border-red-400/55 focus:border-red-400/80;
+    }
+    .has-error .help-block,
+    .has-error .control-label {
+        @apply text-red-300;
+    }
+
+    /* Choices: bootstrap3 wraps checkboxes and radio buttons in these. */
+    .radio,
+    .checkbox {
+        @apply flex items-start gap-2;
+    }
+    .radio label,
+    .checkbox label {
+        @apply flex cursor-pointer items-start gap-2;
+    }
+    .radio input,
+    .checkbox input {
+        @apply mt-1 accent-white;
+    }
+
+    /*
+     * Buttons: payment providers' templates and plugins use bootstrap's
+     * classes. The primary one looks like the main button, the others
+     * like chips.
+     */
+    .btn {
+        @apply inline-flex cursor-pointer items-center justify-center gap-2 rounded-full border border-panel-border bg-panel px-4 py-2 text-sm text-white no-underline hover:bg-white/15 hover:no-underline;
+    }
+    .btn-primary {
+        @apply border-transparent bg-white/75 font-semibold text-black hover:bg-white;
+    }
+    .btn-block {
+        @apply w-full;
+    }
+    .btn-link {
+        @apply border-transparent bg-transparent p-0 text-muted hover:bg-transparent hover:text-white hover:underline;
+    }
+    .helper-display-inline {
+        @apply inline;
+    }
+}
