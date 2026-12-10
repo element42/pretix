@@ -41,6 +41,7 @@ from tests.presale.test_event import EventTestMixin
 from pretix.base.models import (
     Event, Item, ItemVariation, Order, OrderPosition, Organizer, Quota,
 )
+from pretix.presale.signals import global_footer_link
 
 NEW_FRAMES = {
     "pretixpresale/base.html",
@@ -156,7 +157,12 @@ def test_language_flag_names_a_country_or_nothing():
     assert language_flag("en") == "pretixbase/img/flags/gb.png"
     assert language_flag("nl-informal") == "pretixbase/img/flags/nl.png"
     assert language_flag("de-informal") == "pretixbase/img/flags/de.png"
-    assert language_flag("eu") == ""
+    assert language_flag("eu") == "pretixbase/img/flags/basque.png"
+    # ar.png, ca.png and gl.png are Argentina, Canada and Greenland, not
+    # Arabic, Catalan and Galician: those languages get no flag.
+    assert language_flag("ar") == ""
+    assert language_flag("ca") == ""
+    assert language_flag("gl") == ""
     assert language_flag("") == ""
 
 
@@ -181,6 +187,11 @@ class ShopFrameTest(EventTestMixin, TestCase):
         assert alert is not None
         assert alert.get("id") == "error-message"
         assert "difficulties processing your input" in alert.text
+        # The field keeps the class hooks pretix's tests and plugins select on.
+        field = doc.select_one('[data-frame="shop"] .form-group.has-error')
+        assert field is not None
+        assert field.select_one('.help-block') is not None
+        assert field.select_one('input[name="email"]') is not None
 
     def test_footer_has_credit_and_language_menu(self):
         self.event.settings.locales = ["en", "nl"]
@@ -192,6 +203,14 @@ class ShopFrameTest(EventTestMixin, TestCase):
         assert menu.select_one("summary img")["src"].endswith("pretixbase/img/flags/gb.png")
         hrefs = [a["href"] for a in menu.select("a")]
         assert f"/locale/set?locale=nl&next={self.resend_url()}" in hrefs
+
+    def test_language_menu_is_named_by_hidden_text_beside_the_visible_name(self):
+        self.event.settings.locales = ["en", "nl"]
+        doc = BeautifulSoup(self.client.get(self.resend_url()).content, "lxml")
+        summary = doc.select_one("footer details.language-menu summary")
+        assert summary.get("aria-label") is None
+        assert summary.select_one(".sr-only").text.strip() == "select language"
+        assert "English" in summary.text
 
     def test_footer_has_no_language_menu_for_one_language(self):
         self.event.settings.locales = ["en"]
@@ -206,6 +225,25 @@ class ShopFrameTest(EventTestMixin, TestCase):
         footer = doc.select_one('[data-frame="shop"] footer')
         labels = {a.text.strip() for a in footer.select("a")}
         assert {"Contact", "Privacy policy", "Imprint"} <= labels
+
+    def test_footer_keeps_a_plugin_links_css_class(self):
+        def link(sender, request, **kwargs):
+            return {"url": "https://example.org/x", "label": "X", "cssclass": "x-link"}
+
+        global_footer_link.connect(link, dispatch_uid="test_footer_css_class")
+        try:
+            doc = BeautifulSoup(self.client.get(self.resend_url()).content, "lxml")
+        finally:
+            global_footer_link.disconnect(dispatch_uid="test_footer_css_class")
+        assert doc.select_one('[data-frame="shop"] footer a.x-link') is not None
+
+    def test_event_links_back_to_the_organiser_when_set(self):
+        self.event.settings.organizer_link_back = True
+        doc = BeautifulSoup(self.client.get(self.resend_url()).content, "lxml")
+        back = doc.select_one('[data-frame="shop"] a.shop-back')
+        assert back is not None
+        assert back["href"].endswith(f"/{self.orga.slug}/")
+        assert "Show all events of" in back.text
 
 
 class LegacyFrameTest(TestCase):

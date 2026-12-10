@@ -51,6 +51,9 @@
     .shop-header-main {
         @apply min-w-0 flex-1;
     }
+    .shop-back {
+        @apply mb-3 inline-block text-sm text-muted hover:text-white;
+    }
     .shop-brand {
         @apply flex flex-col items-start gap-3 text-white no-underline hover:no-underline;
     }

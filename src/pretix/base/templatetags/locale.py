@@ -33,15 +33,16 @@ def human_readable_locale(value):
 
 
 # The country whose flag stands for a language in the shop's language menu
-# (files in pretixbase/img/flags/). Basque, Catalan, Galician and Arabic have
-# no single country; the menu shows their code instead.
+# (files in pretixbase/img/flags/; Basque has its own). Catalan, Galician and
+# Arabic get none: ca.png, gl.png and ar.png are Canada, Greenland and
+# Argentina. The menu shows a language's name either way.
 LANGUAGE_FLAGS = {
     'en': 'gb', 'de': 'de', 'nl': 'nl', 'fr': 'fr', 'es': 'es', 'it': 'it',
     'pt-pt': 'pt', 'pt-br': 'br', 'da': 'dk', 'sv': 'se', 'nb-no': 'no',
     'fi': 'fi', 'pl': 'pl', 'cs': 'cz', 'sk': 'sk', 'hr': 'hr', 'hu': 'hu',
     'ro': 'ro', 'el': 'gr', 'ru': 'ru', 'uk': 'ua', 'tr': 'tr', 'ja': 'jp',
     'zh-hans': 'cn', 'zh-hant': 'tw', 'th': 'th', 'id': 'id', 'he': 'il',
-    'lv': 'lv',
+    'lv': 'lv', 'eu': 'basque',
 }
 
 

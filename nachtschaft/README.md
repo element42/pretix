@@ -34,6 +34,11 @@ can conflict with the fork.
 
 Everything else is pretix's own code, unchanged.
 
+The shop's stylesheet is built, not checked in: a pretix built from this
+source without the flake runs, before `collectstatic`,
+`tailwindcss --input src/pretix/presale/styles/shop.css --output src/pretix/static/pretixpresale/shop/shop.build.css --minify`
+(Tailwind 4). Without it every redesigned page fails to find the stylesheet.
+
 ## Tools
 
 - `nachtschaft/preview.sh start|stop|restart|manage …`: the preview at

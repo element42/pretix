@@ -7,7 +7,8 @@
     goes through pretix's locale.set view and back to this page.
 {% endcomment %}
 <details class="language-menu">
-    <summary aria-label="{% trans "select language" %}">
+    <summary>
+        <span class="sr-only">{% trans "select language" %}</span>
         {% with flag=request.LANGUAGE_CODE|language_flag %}
             {% if flag %}<img src="{% static flag %}" alt="" width="20" height="15">{% endif %}
         {% endwith %}
