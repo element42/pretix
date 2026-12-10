@@ -28,11 +28,13 @@ Everything else is pretix's own code, unchanged.
 
 ## Tools
 
-- `nachtschaft/preview.sh start|stop|restart`: the preview at
+- `nachtschaft/preview.sh start|stop|restart|manage …`: the preview at
   `http://10.1.2.10:$PREVIEW_PORT/nachtschaft/` (default port 8095; the
   redesign uses 8097). It runs the plugin's demo (`nachtschaft_demo`: the
   events before, headstart and open), and pretix is built from this checkout.
-  `PLUGIN_REF=<branch>` builds the plugin from that branch. Admin:
+  `PLUGIN_REF=<branch>` builds the plugin from that branch. Until the
+  plugin's `feat/modern-redesign` carries `nachtschaft_demo`, start it with
+  `PLUGIN_REF=chore/shop-preview`. Admin:
   `demo@nachtschaft.test` / `demo`.
 - `nachtschaft/test.sh [pytest arguments]`: pretix's tests from this checkout
   against its built pretix, under eos's memory cap. By default it runs

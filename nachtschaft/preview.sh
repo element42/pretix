@@ -47,7 +47,9 @@ build() {
     [[ $PLUGIN_REF =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "PLUGIN_REF: a branch name" >&2; exit 2; }
     override="--override-input plugin 'git+ssh://git@code.e42.nl:2222/nachtschaft/pretix-plugin.git?ref=$PLUGIN_REF'"
   fi
-  (cd "$here" && sg e42 -c "e42 heavy --mem 3G --timeout 40m -- nix build $override --out-link $state/pretix .#preview && nix build $override --out-link $state/plugin .#plugin")
+  mkdir -p "$state"
+  # Each build in its own capped slot: after `&&` a build would run outside it.
+  (cd "$here" && sg e42 -c "e42 heavy --mem 3G --timeout 40m -- nix build $override --out-link $state/pretix .#preview && e42 heavy --mem 3G --timeout 20m -- nix build $override --out-link $state/plugin .#plugin")
 }
 
 configure() {
@@ -109,7 +111,6 @@ stop() {
 case ${1:-} in
 start)
   alive && { echo "already running" >&2; exit 1; }
-  mkdir -p "$state"
   build
   configure
   rm -f "$data/db.sqlite3"
