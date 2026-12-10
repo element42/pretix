@@ -90,6 +90,16 @@ class BasketTest(EventTestMixin, TestCase):
             payments = basket.select_one('.payments').get_text(' ', strip=True)
             assert 'Gift card' in payments and '5.00' in payments
 
+    def test_widget_may_frame_the_basket_and_the_voucher_page(self):
+        with scopes_disabled():
+            Voucher.objects.create(event=self.event, code='FRIEND', item=self.ticket)
+        widget = self.url + 'w/aaaaaaaaaaaaaaaa/'
+        assert 'X-Frame-Options' not in self.client.get(widget + 'cart/')
+        response = self.client.get(widget + 'redeem?voucher=FRIEND&iframe=1', follow=True)
+        assert response.status_code == 200
+        assert 'X-Frame-Options' not in response
+        assert self.client.session.get('iframe_session') is True
+
     def test_basket_shows_event_image_and_date(self):
         path = default_storage.save('logo.png', ContentFile(b'\x89PNG'))
         self.event.settings.set('logo_image', 'file://' + path)
@@ -156,6 +166,23 @@ class BasketTest(EventTestMixin, TestCase):
         time = link.select_one('time[data-expires]')
         assert 25 * 60 < int(time['data-expires']) <= 30 * 60
         assert time.get_text(strip=True) in ('30:00', '29:59', '29:58')
+
+    def test_free_price_line_keeps_its_amount_and_mixed_amounts_only_remove(self):
+        with scopes_disabled():
+            self.ticket.free_price = True
+            self.ticket.save()
+        pk = self.ticket.pk
+        self.add_to_cart({'item_%d' % pk: '2', 'price_%d' % pk: '15.00'})
+        line = self.line(self.get('cart/'), 'Early bird')
+        assert line.select_one('input[name="price_%d"]' % pk)['value'] == '15.00'
+        assert [b['value'] for b in line.select('button')] == ['1', '3']
+        # pretix's cart/add (the widget, series and seating pages) can add the
+        # same product at another amount; event.cart.set would reprice them all.
+        self.add_to_cart({'item_%d' % pk: '1', 'price_%d' % pk: '20.00'})
+        line = self.line(self.get('cart/'), 'Early bird')
+        assert [b['value'] for b in line.select('button')] == ['0']
+        assert line.select_one('output').get_text(strip=True) == '3'
+        assert '50.00' in line.select_one('.price').get_text()
 
     def test_header_without_cart_shows_no_timer(self):
         doc = self.get()

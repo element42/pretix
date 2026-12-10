@@ -736,8 +736,6 @@ class CartSet(CartAdd):
 
 
 @method_decorator(allow_frame_if_namespaced, 'dispatch')
-@method_decorator(iframe_entry_view_wrapper, 'dispatch')
-@method_decorator(allow_frame_if_namespaced, 'dispatch')
 class CartPage(NoSearchIndexViewMixin, EventViewMixin, CartMixin, TemplateView):
     """The basket's page: what the header's basket link leads to without scripts."""
     template_name = "pretixpresale/event/cart.html"
@@ -750,6 +748,8 @@ class CartPage(NoSearchIndexViewMixin, EventViewMixin, CartMixin, TemplateView):
         return context
 
 
+@method_decorator(allow_frame_if_namespaced, 'dispatch')
+@method_decorator(iframe_entry_view_wrapper, 'dispatch')
 class RedeemView(NoSearchIndexViewMixin, EventViewMixin, CartMixin, TemplateView):
     template_name = "pretixpresale/event/voucher.html"
 

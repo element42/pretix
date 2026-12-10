@@ -52,6 +52,9 @@ class BasketLine:
     max: int = sys.maxsize
     remove_ids: List[int] = dataclasses.field(default_factory=list)  # a seat's positions, removed by event.cart.remove
     sub: bool = False  # an add-on or a bundled product
+    # Free-price groups with different amounts: event.cart.set would give
+    # them all one amount, so the line can only be removed.
+    mixed_price: bool = False
 
     @property
     def less(self) -> int:
@@ -121,6 +124,7 @@ def shop_basket(request, cart) -> Optional[Basket]:
             line = settable[key]
             line.count += pos.count
             line.total += total
+            line.mixed_price = line.mixed_price or line.price_input != pos.custom_price_input
             continue
         suffix = '%d_%d' % (pos.item_id, pos.variation_id) if pos.variation_id else '%d' % pos.item_id
         line = BasketLine(

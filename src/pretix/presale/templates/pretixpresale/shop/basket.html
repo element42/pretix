@@ -44,12 +44,14 @@
                     <input type="hidden" name="subevent" value="{{ line.subevent.pk|default_if_none:""|unlocalize }}">
                     {% if line.voucher_code %}<input type="hidden" name="_voucher_code" value="{{ line.voucher_code }}">{% endif %}
                     {% if line.price_field %}<input type="hidden" name="{{ line.price_field }}" value="{{ line.price_input|money_numberfield:event.currency }}">{% endif %}
-                    {% if line.count > 1 %}
+                    {% if line.count > 1 and not line.mixed_price %}
                         <button type="submit" name="{{ line.field }}" value="{{ line.less|unlocalize }}" aria-label="{% trans "Decrease quantity" %}"><i class="fa-solid fa-minus" aria-hidden="true"></i></button>
                     {% else %}
                         <button type="submit" class="trash" name="{{ line.field }}" value="0" aria-label="{% blocktrans trimmed with item=line.name %}Remove {{ item }} from your cart{% endblocktrans %}"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button>
                     {% endif %}
-                    {% if line.max > 1 %}
+                    {% if line.mixed_price %}
+                        <output>{{ line.count|unlocalize }}</output>
+                    {% elif line.max > 1 %}
                         <output>{{ line.count|unlocalize }}</output>
                         <button type="submit" class="plus" name="{{ line.field }}" value="{{ line.more|unlocalize }}" aria-label="{% trans "Increase quantity" %}"{% if not line.can_add %} disabled{% endif %}><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
                     {% endif %}
