@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
-# The resale preview on eos: the fork's pretix built from this checkout
-# (flake.nix, .#preview) with the shop's plugin, running a sold-out
-# DAGSCHAFT '27 (resale_demo) at http://10.1.2.10:8095/.
+# The shop's preview on eos: the fork's pretix built from this checkout
+# (flake.nix, .#preview) with the shop's plugin, running the plugin's demo
+# (nachtschaft_demo: the events before, headstart and open) at
+# http://10.1.2.10:$PREVIEW_PORT/ (default 8095).
+#
+# PLUGIN_REF=<branch> builds the plugin from that branch instead of the
+# flake's pinned input.
 #
 #   nachtschaft/preview.sh start     build, migrate, make the demo, serve
 #   nachtschaft/preview.sh restart   build the checkout's current code, serve it, same data
@@ -18,7 +22,7 @@ if ! [[ $port =~ ^[1-9][0-9]*$ ]] || ((port < 8080 || port > 8100 || port == 809
   echo "PREVIEW_PORT must be 8080 to 8100, not 8090 (OPS-19)" >&2
   exit 2
 fi
-state=${XDG_STATE_HOME:-$HOME/.local/state}/pretix-resale-preview-$port
+state=${XDG_STATE_HOME:-$HOME/.local/state}/pretix-preview-$port
 data=$state/data
 listen=10.1.2.10:$port
 pid_file=$state/server.pid
@@ -38,17 +42,19 @@ alive() {
 
 # Nix sees the files git tracks: `git add -N` a new one first.
 build() {
-  (cd "$here" && sg e42 -c "e42 heavy --mem 3G --timeout 40m -- nix build --out-link $state/pretix .#preview && nix build --out-link $state/plugin .#plugin")
+  local override=""
+  if [[ -n ${PLUGIN_REF:-} ]]; then
+    [[ $PLUGIN_REF =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "PLUGIN_REF: a branch name" >&2; exit 2; }
+    override="--override-input plugin 'git+ssh://git@code.e42.nl:2222/nachtschaft/pretix-plugin.git?ref=$PLUGIN_REF'"
+  fi
+  (cd "$here" && sg e42 -c "e42 heavy --mem 3G --timeout 40m -- nix build $override --out-link $state/pretix .#preview && nix build $override --out-link $state/plugin .#plugin")
 }
 
 configure() {
   mkdir -p "$data" "$state/python"
-  local overrides
-  overrides=$(echo "$state"/plugin/lib/python3*/site-packages/pretix_nachtschaft/overrides)
-  [[ -d $overrides ]] && ln -sfn "$overrides" "$data/templates"
   cat >"$state/pretix.cfg" <<EOF
 [pretix]
-instance_name=Nachtschaft resale preview
+instance_name=Nachtschaft shop preview
 url=http://$listen
 datadir=$data
 currency=EUR
@@ -82,7 +88,7 @@ serve() {
     </dev/null >>"$state/server.log" 2>&1 &
   echo $! >"$pid_file"
   for _ in $(seq 120); do
-    curl -fs -o /dev/null "http://$listen/" && { echo "preview: http://$listen/nachtschaft/dagschaft-2027/"; return 0; }
+    curl -fs -o /dev/null "http://$listen/" && { echo "preview: http://$listen/nachtschaft/ (events before, headstart, open)"; return 0; }
     alive || break
     sleep 0.5
   done
@@ -108,7 +114,7 @@ start)
   configure
   rm -f "$data/db.sqlite3"
   manage migrate --noinput >>"$state/server.log" 2>&1
-  manage resale_demo
+  manage nachtschaft_demo --preview
   serve
   ;;
 restart)
