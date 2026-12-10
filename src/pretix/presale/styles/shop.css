@@ -227,8 +227,13 @@
     .control-label {
         @apply text-sm font-medium;
     }
+    /*
+     * pretix names a required field in its label. The approved pages show
+     * no mark (the field's required attribute and the muted button say it),
+     * so the word is for screen readers only.
+     */
     .label-required {
-        @apply ml-1 text-xs text-muted not-italic;
+        @apply sr-only;
     }
     .form-control {
         @apply w-full rounded-xl border border-panel-border bg-black/30 px-3 py-2.5 text-white placeholder:text-white/40 focus:border-white/60 focus:outline-none;

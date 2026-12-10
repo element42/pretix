@@ -65,6 +65,12 @@ async function checkForm(page) {
     };
     const isWhite = (c) => c.r > 240 && c.g > 240 && c.b > 240;
 
+    // A required field's mark is for screen readers: the page shows none.
+    const mark = page.locator(".form-group .control-label .label-required");
+    assert.equal((await mark.innerText()).trim().length > 0, true, "the label names the field required");
+    const markBox = await mark.boundingBox();
+    assert.ok(markBox.width <= 1 && markBox.height <= 1, `the required mark is hidden from sight (${markBox.width}x${markBox.height})`);
+
     // Dark while the address is missing, under the pointer too.
     assert.ok((await background()).a <= 0.15, "the button is dark while the form misses something");
     assert.ok((await background(true)).a <= 0.2, "the button stays dark under the pointer");

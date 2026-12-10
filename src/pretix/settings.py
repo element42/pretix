@@ -812,6 +812,7 @@ BOOTSTRAP3 = {
         'bulkedit': 'pretix.control.forms.renderers.BulkEditFieldRenderer',
         'bulkedit_inline': 'pretix.control.forms.renderers.InlineBulkEditFieldRenderer',
         'checkout': 'pretix.presale.forms.renderers.CheckoutFieldRenderer',
+        'shop': 'pretix.presale.forms.renderers.ShopFieldRenderer',
     },
     'set_placeholder': False,
 }

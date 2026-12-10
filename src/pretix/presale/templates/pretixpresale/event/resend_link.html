@@ -18,7 +18,7 @@
         </p>
         <form method="post" class="mt-4 flex flex-col gap-4">
             {% csrf_token %}
-            {% bootstrap_form form layout="checkout" %}
+            {% bootstrap_form form layout="shop" %}
             <button class="btn-main" type="submit">{% trans "Send links" %}</button>
         </form>
     </section>

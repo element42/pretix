@@ -195,3 +195,44 @@ class CheckoutFieldRenderer(FieldRenderer):
                 css_class += " disabled"
             html = f'<div class="{css_class}">{html}</div>'
         return html
+
+
+class ShopFieldRenderer(CheckoutFieldRenderer):
+    """
+    The redesigned shop's fields (``layout="shop"``): one under the other,
+    without Bootstrap's grid. It keeps pretix's classes (form-group,
+    control-label, form-control, has-error, help-block, checkbox, radio),
+    which the shop's stylesheet and form script work on, and pretix's
+    required marks. Help is a help-block named by aria-describedby, never a
+    browser tooltip.
+    """
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.layout = 'shop'
+
+    def get_form_group_class(self):
+        return add_css_class(super().get_form_group_class(), 'shop-field')
+
+    def add_help_attrs(self, widget=None):
+        super().add_help_attrs(widget)
+        (widget or self.widget).attrs.pop('title', None)
+
+    def add_label(self, html):
+        # A checkbox carries its own label after the box.
+        if isinstance(self.widget, CheckboxInput):
+            return html
+        return super().add_label(html)
+
+    def put_inside_label(self, html):
+        if hasattr(self.field.field, '_show_required'):
+            required = self.field.field._show_required
+        elif hasattr(self.field.field, '_required'):
+            required = self.field.field._required
+        else:
+            required = self.field.field.required
+        return render_label(
+            content=format_html('{}<span>{}</span>', html, self.label),
+            label_for=self.field.id_for_label,
+            optional=not required,
+        )
