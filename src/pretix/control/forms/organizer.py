@@ -625,6 +625,8 @@ class OrganizerSettingsForm(SettingsForm):
         'theme_color_background',
         'theme_round_borders',
         'primary_font',
+        'shop_background_image',
+        'shop_background_style',
         'privacy_url',
         'accessibility_url',
         'accessibility_title',

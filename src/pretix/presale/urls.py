@@ -182,6 +182,7 @@ event_patterns = [
             name='event.widget.productlist'),
 
     re_path(r'^theme.css$', pretix.presale.views.theme.theme_css, name='event.theme.css'),
+    re_path(r'^shop-theme.css$', pretix.presale.views.theme.shop_theme_css, name='event.shop.theme.css'),
 
     re_path(r'timemachine/$', pretix.presale.views.event.EventTimeMachine.as_view(), name='event.timemachine'),
 
@@ -203,6 +204,7 @@ organizer_patterns = [
     path('widget/v<int:version>.css', pretix.presale.views.widget.widget_css, name='organizer.widget.css'),
 
     re_path(r'^theme.css$', pretix.presale.views.theme.theme_css, name='organizer.theme.css'),
+    re_path(r'^shop-theme.css$', pretix.presale.views.theme.shop_theme_css, name='organizer.shop.theme.css'),
     re_path(r'^accessibility$', pretix.presale.views.organizer.AccessibilityView.as_view(), name='organizer.accessibility'),
 
     re_path(r'^account/login/(?P<provider>[0-9]+)/$', pretix.presale.views.customer.SSOLoginView.as_view(), name='organizer.customer.login'),

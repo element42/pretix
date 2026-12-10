@@ -183,7 +183,10 @@ class DecoupleMixin:
             if f not in form.fields:
                 continue
             if f not in self.request.event.settings._cache():
-                self.request.event.settings.set(f, self.request.event.settings.get(f))
+                value = self.request.event.settings.get(f)
+                # Nothing to copy from the organizer (an image it has not set): the event has no value of its own either.
+                if value is not None:
+                    self.request.event.settings.set(f, value)
 
 
 class EventUpdate(DecoupleMixin, EventSettingsViewMixin, EventPermissionRequiredMixin, MetaDataEditorMixin, UpdateView):

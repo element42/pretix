@@ -12,8 +12,9 @@
 @source "../templates/pretixpresale";
 
 /*
- * The theme. The --shop-* variables are the event's theme (set per event
- * on the page, redesign Task 4); without them the shop is near-black.
+ * The theme. The --shop-* variables are the event's or organiser's theme,
+ * from shop-theme.css (pretix.presale.shop_theme); without them the shop is
+ * near-black.
  */
 @theme inline {
     --color-page: var(--shop-bg, #0a0a0a);
@@ -34,6 +35,30 @@
     }
     body.shop-page :focus-visible {
         @apply outline-2 outline-offset-2 outline-white;
+    }
+}
+
+/*
+ * The background image (--shop-bg-image), behind every page, under a dark
+ * veil that keeps white text readable. The page's class picks the style:
+ * shop-bg-darkened shows the image as it is, shop-bg-blurred blurs it into
+ * the page.
+ */
+@layer components {
+    .shop-backdrop {
+        @apply pointer-events-none fixed inset-0 -z-10 bg-cover bg-center;
+        background-image: var(--shop-bg-image);
+    }
+    .shop-backdrop::after {
+        content: "";
+        @apply absolute inset-0;
+        background: linear-gradient(to bottom, rgb(10 10 10 / 0.55), rgb(10 10 10 / 0.85) 60%, rgb(10 10 10 / 0.95));
+    }
+    .shop-bg-blurred .shop-backdrop {
+        @apply scale-125 opacity-70 blur-3xl saturate-150;
+    }
+    .shop-bg-blurred .shop-backdrop::after {
+        background: rgb(10 10 10 / 0.45);
     }
 }
 

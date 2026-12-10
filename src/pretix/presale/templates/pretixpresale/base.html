@@ -22,6 +22,8 @@
     <link rel="stylesheet" href="{% static "pretixpresale/shop/vendor/fontawesome/css/fontawesome.min.css" %}">
     <link rel="stylesheet" href="{% static "pretixpresale/shop/vendor/fontawesome/css/solid.min.css" %}">
     <link rel="stylesheet" href="{% static "pretixpresale/shop/shop.build.css" %}">
+    {# The event's or organiser's colours, font and background (pretix.presale.shop_theme). #}
+    {% if shop_theme %}<link rel="stylesheet" href="{{ shop_theme.css_url }}">{% endif %}
     <script type="module" src="{% static "pretixpresale/shop/js/forms.js" %}"></script>
     <script type="module" src="{% static "pretixpresale/shop/js/menus.js" %}"></script>
     {% block theme %}{% endblock %}
@@ -44,10 +46,11 @@
     <meta name="theme-color" content="#0a0a0a">
 </head>
 {# The words forms.js shows under a field, in the shop's language. #}
-<body class="shop-page" data-locale="{{ request.LANGUAGE_CODE }}"
+<body class="shop-page shop-bg-{{ shop_theme.background_style|default:"darkened" }}" data-locale="{{ request.LANGUAGE_CODE }}"
       data-message-required="{% trans "This field is required." %}"
       data-message-email="{% trans "Enter a valid email address." %}"
       data-message-invalid="{% trans "Enter a valid value." %}">
+{% if shop_theme.background_image %}<div class="shop-backdrop" aria-hidden="true"></div>{% endif %}
 {{ html_page_header|safe }}
 <a href="#content" class="skip-link">{% trans "Skip to main content" %}</a>
 <div class="shop-column">
