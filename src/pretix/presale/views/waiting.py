@@ -45,6 +45,11 @@ from ..signals import waitinglist_info
 from . import allow_frame_if_namespaced
 
 
+def _is_id(value):
+    """Whether a query value is a primary key: ASCII digits only, as str.isdigit also takes '²'."""
+    return value.isascii() and value.isdigit()
+
+
 @method_decorator(allow_frame_if_namespaced, 'dispatch')
 @method_decorator(iframe_entry_view_wrapper, 'dispatch')
 class WaitingView(EventViewMixin, FormView):
@@ -117,8 +122,8 @@ class WaitingView(EventViewMixin, FormView):
     def chosen_item(self):
         """The item and variation the page was opened for (``item``, ``var``), or ``None``."""
         item_id, var_id = self.request.GET.get('item', ''), self.request.GET.get('var', '')
-        item = self.request.event.items.filter(pk=item_id).first() if item_id.isdigit() else None
-        variation = item.variations.filter(pk=var_id).first() if item and var_id.isdigit() else None
+        item = self.request.event.items.filter(pk=item_id).first() if _is_id(item_id) else None
+        variation = item.variations.filter(pk=var_id).first() if item and _is_id(var_id) else None
         return item, variation
 
     def waitinglist_info(self):

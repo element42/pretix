@@ -223,6 +223,13 @@ def listing_2_price(sender, request=None, item=None, variation=None, **kwargs):
         return {'show_price': False}
 
 
+@receiver(item_listing_overrides, dispatch_uid="dummy_item_listing_text")
+def listing_3_text(sender, request=None, item=None, variation=None, **kwargs):
+    # A receiver that answers with something other than a dictionary.
+    if sender.settings.get('testdummy_listing_text', as_type=bool, default=False):
+        return 'Soon'
+
+
 @receiver(waitinglist_info, dispatch_uid="dummy_waitinglist_info")
 def waiting_info(sender, request=None, item=None, variation=None, **kwargs):
     if sender.settings.get('testdummy_waitinglist_info', as_type=bool, default=False):

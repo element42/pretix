@@ -89,6 +89,12 @@ class ShopSignalsTest(EventTestMixin, TestCase):
         assert items[self.ticket.pk].listing == {'state': 'Soon', 'show_price': False}
         assert items[self.shirt.pk].available_variations[0].listing == {'state': 'Soon', 'show_price': False}
 
+    def test_listing_ignores_an_answer_that_is_no_dictionary(self):
+        self.event.settings.set('testdummy_listing', True)
+        self.event.settings.set('testdummy_listing_text', True)
+        items = self.listed()
+        assert items[self.ticket.pk].listing == {'state': 'Soon', 'show_price': False}
+
     def test_waitinglist_info_replaces_explanation(self):
         self.event.settings.set('testdummy_waitinglist_info', True)
         context = self.waiting_list('item=%d' % self.sold_out.pk)
@@ -97,6 +103,13 @@ class ShopSignalsTest(EventTestMixin, TestCase):
     def test_waitinglist_info_without_a_chosen_item(self):
         self.event.settings.set('testdummy_waitinglist_info', True)
         assert self.waiting_list('')['waitinglist_info'] == ['Waiting for any product']
+
+    def test_waitinglist_info_with_a_malformed_query(self):
+        # A superscript two is a digit to str.isdigit, but no number to int.
+        self.event.settings.set('testdummy_waitinglist_info', True)
+        assert self.waiting_list('item=%C2%B2')['waitinglist_info'] == ['Waiting for any product']
+        context = self.waiting_list('item=%d&var=%%C2%%B2' % self.sold_out.pk)
+        assert context['waitinglist_info'] == ['Waiting for Late ticket']
 
     def test_no_receivers_change_nothing(self):
         items = self.listed()

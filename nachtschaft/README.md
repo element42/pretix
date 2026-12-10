@@ -43,7 +43,7 @@ can conflict with the fork.
 | `src/tests/presale/test_redesign_cart_set.py` | tests for setting the basket's quantities | |
 | `src/tests/presale/test_redesign_checkout.py` | tests for placing the order from the payment step | |
 | `src/tests/presale/test_redesign_signals.py` | tests for the three shop signals | |
-| `src/tests/testdummy/` | the test provider can redirect before the order (`testdummy_redirect_prepare`); a checkout step after payment (`testdummy_extra_step`) and a confirm page notice (`testdummy_confirm_content`), each only with its setting; a receiver for each shop signal (`testdummy_price_note`, `testdummy_listing`, `testdummy_waitinglist_info`) | for the payment step's and the shop signals' tests |
+| `src/tests/testdummy/` | the test provider can redirect before the order (`testdummy_redirect_prepare`); a checkout step after payment (`testdummy_extra_step`) and a confirm page notice (`testdummy_confirm_content`), each only with its setting; a receiver for each shop signal (`testdummy_price_note`, `testdummy_listing`, `testdummy_listing_text` for an answer that is no dictionary, `testdummy_waitinglist_info`) | for the payment step's and the shop signals' tests |
 
 Everything else is pretix's own code, unchanged.
 

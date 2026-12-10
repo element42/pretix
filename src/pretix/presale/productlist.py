@@ -54,7 +54,7 @@ def _listing_from_plugins(request, item, variation):
     for receiver, response in item_listing_overrides.send(
         sender=request.event, request=request, item=item, variation=variation
     ):
-        if response:
+        if isinstance(response, dict):
             listing.update(response)
     return notes, listing
 
