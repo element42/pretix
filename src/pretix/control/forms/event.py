@@ -669,6 +669,8 @@ class EventSettingsForm(EventSettingsValidationMixin, FormPlaceholderMixin, Sett
         'logo_image_large',
         'logo_show_title',
         'og_image',
+        'shop_background_image',
+        'shop_background_style',
     ]
 
     base_context = {

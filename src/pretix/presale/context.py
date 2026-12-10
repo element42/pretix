@@ -49,6 +49,7 @@ from ..base.i18n import get_language_without_region
 from ..base.services.placeholders import PlaceholderContext
 from ..multidomain.urlreverse import eventreverse
 from .cookies import get_cookie_providers
+from .shop_theme import shop_theme_context
 from .signals import (
     footer_link, global_footer_link, global_html_footer, global_html_head,
     global_html_page_header, html_footer, html_head, html_page_header,
@@ -87,6 +88,7 @@ def _default_context(request):
                              f'{request.organizer.cache.get_or_set("css_version", default=lambda: int(time.time()))}-'
                              f'{request.event.cache.get_or_set("css_version", default=lambda: int(time.time()))}')
         ctx['css_theme'] = eventreverse(request.event, "presale:event.theme.css") + "?version=" + theme_css_version
+        ctx['shop_theme'] = shop_theme_context(request.event)
 
         templating_context = PlaceholderContext(event=request.event)
         ctx['event_texts'] = {
@@ -100,6 +102,7 @@ def _default_context(request):
         # This makes sure a new version of the theme is loaded whenever settings or the source files have changed
         theme_css_version = f'{_get_source_cache_key()}-{request.organizer.cache.get_or_set("css_version", default=lambda: int(time.time()))}'
         ctx['css_theme'] = eventreverse(request.organizer, "presale:organizer.theme.css") + "?version=" + theme_css_version
+        ctx['shop_theme'] = shop_theme_context(request.organizer)
     else:
         pretix_settings = GlobalSettingsObject().settings
         ctx['css_theme'] = None

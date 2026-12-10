@@ -227,6 +227,10 @@
                         {% bootstrap_field sform.theme_round_borders layout="control" %}
                         {% bootstrap_field sform.primary_font layout="control" %}
                     {% endpropagated %}
+                    {% propagated request.event org_url_tab "shop_background_image" "shop_background_style" %}
+                        {% bootstrap_field sform.shop_background_image layout="control" %}
+                        {% bootstrap_field sform.shop_background_style layout="control" %}
+                    {% endpropagated %}
                 {% endwith %}
             </fieldset>
             <fieldset>

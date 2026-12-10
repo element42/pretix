@@ -28,6 +28,7 @@ from django.utils.http import http_date
 from django.views.decorators.gzip import gzip_page
 from django.views.decorators.http import condition
 
+from pretix.presale import shop_theme
 from pretix.presale.style import get_theme_vars_css
 
 # we never change static source without restart, so we can cache this thread-wise
@@ -51,4 +52,13 @@ def theme_css(request, **kwargs):
     resp["Access-Control-Allow-Origin"] = "*"
     if "version" in request.GET:
         resp["Expires"] = http_date(time.time() + 3600 * 24 * 30)
+    return resp
+
+
+@gzip_page
+def shop_theme_css(request, **kwargs):
+    """The redesigned shop's theme (pretix.presale.shop_theme); the address carries a version."""
+    obj = getattr(request, "event", None) or request.organizer
+    resp = HttpResponse(shop_theme.shop_theme_css(obj), content_type="text/css")
+    resp["Cache-Control"] = "public, max-age=3600"
     return resp

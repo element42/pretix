@@ -3308,6 +3308,47 @@ Your {organizer} team"""))  # noqa: W291
             help_text=_('We recommend to upload a picture at least 1170 pixels wide.'),
         )
     },
+    'shop_background_image': {
+        'default': None,
+        'type': File,
+        'form_class': ExtFileField,
+        'form_kwargs': dict(
+            label=_('Background image'),
+            ext_whitelist=settings.FILE_UPLOAD_EXTENSIONS_IMAGE,
+            max_size=settings.FILE_UPLOAD_MAX_SIZE_IMAGE,
+            help_text=_('Shown behind the pages of the shop. An event uses the organizer\'s image unless it has '
+                        'its own. We recommend a picture at least 1920 pixels wide, without small details. '
+                        'Without an image, the page is near-black.')
+        ),
+        'serializer_class': UploadedFileField,
+        'serializer_kwargs': dict(
+            allowed_types=[
+                'image/png', 'image/jpeg', 'image/gif'
+            ],
+            max_size=settings.FILE_UPLOAD_MAX_SIZE_IMAGE,
+        )
+    },
+    'shop_background_style': {
+        'default': 'darkened',
+        'type': str,
+        'form_class': forms.ChoiceField,
+        'serializer_class': serializers.ChoiceField,
+        'serializer_kwargs': dict(
+            choices=(
+                ('darkened', 'darkened'),
+                ('blurred', 'blurred'),
+            ),
+        ),
+        'form_kwargs': dict(
+            label=_('Background style'),
+            required=True,
+            widget=forms.RadioSelect,
+            choices=(
+                ('darkened', _('The image as it is, darkened')),
+                ('blurred', _('The image blurred into the page')),
+            ),
+        ),
+    },
     'organizer_logo_image_inherit': {
         'default': 'False',
         'type': bool,
