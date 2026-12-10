@@ -31,13 +31,13 @@ import re
 from decimal import Decimal
 from pathlib import Path
 
-import pretix
 from bs4 import BeautifulSoup
 from django.test import TestCase
 from django.utils.timezone import now
 from django_scopes import scopes_disabled
 from tests.presale.test_event import EventTestMixin
 
+import pretix
 from pretix.base.models import (
     Event, Item, ItemVariation, Order, OrderPosition, Organizer, Quota,
 )
@@ -300,6 +300,27 @@ class ShopFrameTest(EventTestMixin, TestCase):
         assert any("pretixpresale/shop/js/menus.js" in m for m in modules)
         # No script runs inline: pretix's Content-Security-Policy forbids it.
         assert [sc for sc in doc.select("script:not([src])") if sc.get("type") != "text/plain"] == []
+
+    def test_frame_names_its_files_by_their_contents(self):
+        # The files keep their names from release to release; a version from
+        # their contents makes a browser fetch a changed file again.
+        import hashlib
+
+        from django.contrib.staticfiles import finders
+
+        doc = BeautifulSoup(self.client.get(self.resend_url()).content, "lxml")
+        urls = [link["href"] for link in doc.select('link[rel="stylesheet"]')]
+        urls += [sc["src"] for sc in doc.select('script[type="module"][src]')]
+        for path in (
+            "pretixpresale/shop/vendor/fontawesome/css/fontawesome.min.css",
+            "pretixpresale/shop/vendor/fontawesome/css/solid.min.css",
+            "pretixpresale/shop/shop.build.css",
+            "pretixpresale/shop/js/forms.js",
+            "pretixpresale/shop/js/menus.js",
+        ):
+            with open(finders.find(path), "rb") as f:
+                version = hashlib.sha256(f.read()).hexdigest()[:16]
+            assert [u for u in urls if path in u] == [f"/static/{path}?v={version}"], path
 
     def test_frame_gives_the_form_script_its_words_in_the_shops_language(self):
         self.event.settings.locales = ["nl"]
