@@ -7,8 +7,9 @@
  * sentence is announced. While the buyer types, the sentence follows the
  * field and goes once the field is right.
  *
- * Errors the server returns (pretix renders them as .has-error and
- * .help-block) stay as they are: this script adds and removes only its own.
+ * An error the server returned (the shop renderer gives it as a .field-error
+ * the field names in aria-describedby) stays until the buyer sends the form
+ * again: then this script takes that sentence over, so a field never has two.
  * The pattern follows the FormControl component of the XYZA framework.
  */
 
@@ -36,6 +37,12 @@ function errorOf(field) {
     return id ? document.getElementById(id) : null;
 }
 
+/* The sentence the server gave the field, if it has one. */
+function serverErrorOf(field) {
+    const ids = (field.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
+    return ids.map((id) => document.getElementById(id)).find((e) => e && e.classList.contains("field-error")) || null;
+}
+
 function describedBy(field, id, present) {
     const ids = (field.getAttribute("aria-describedby") || "").split(/\s+/).filter((t) => t && t !== id);
     if (present) ids.push(id);
@@ -50,7 +57,7 @@ function show(field) {
         const group = field.type === "radio" && field.form && field.name
             ? Array.from(field.form.elements).filter((f) => f.type === "radio" && f.name === field.name)
             : [field];
-        error = group.map(errorOf).find(Boolean);
+        error = group.map(errorOf).find(Boolean) || group.map(serverErrorOf).find(Boolean);
         if (!error) {
             error = document.createElement("div");
             error.className = "field-error";
@@ -68,11 +75,7 @@ function show(field) {
     error.lastElementChild.textContent = messageFor(field);
     field.setAttribute("aria-invalid", "true");
     describedBy(field, error.id, true);
-    const formGroup = field.closest(".form-group");
-    if (formGroup && !formGroup.classList.contains("has-error")) {
-        formGroup.classList.add("has-error");
-        formGroup.dataset.fieldErrorClass = "";
-    }
+    field.closest(".form-group")?.classList.add("has-error");
     return error;
 }
 
@@ -86,10 +89,10 @@ function clear(field) {
         describedBy(f, error.id, false);
     }
     error.remove();
+    // The group stays in error while another of its fields misses something.
     const formGroup = field.closest(".form-group");
-    if (formGroup && "fieldErrorClass" in formGroup.dataset) {
+    if (formGroup && !formGroup.querySelector('[aria-invalid="true"]')) {
         formGroup.classList.remove("has-error");
-        delete formGroup.dataset.fieldErrorClass;
     }
 }
 

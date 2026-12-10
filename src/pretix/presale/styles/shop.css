@@ -244,12 +244,18 @@
     .help-block {
         @apply text-sm text-muted;
     }
-    /* A field that misses something gets a dimmed red border. */
-    .has-error .form-control,
+    .help-block.field-error {
+        @apply text-red-300;
+    }
+    /*
+     * A field that misses something gets a dimmed red border: the renderer
+     * marks a field the server refused aria-invalid, as forms.js does, so in
+     * a group of two only the wrong one is red. The reason is a .field-error;
+     * a hint beside it keeps the hint's look.
+     */
     .form-control[aria-invalid="true"] {
         @apply border-red-400/55 focus:border-red-400/80;
     }
-    .has-error .help-block,
     .has-error .control-label {
         @apply text-red-300;
     }

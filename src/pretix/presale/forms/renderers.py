@@ -216,7 +216,35 @@ class ShopFieldRenderer(CheckoutFieldRenderer):
 
     def add_help_attrs(self, widget=None):
         super().add_help_attrs(widget)
-        (widget or self.widget).attrs.pop('title', None)
+        widget = widget or self.widget
+        widget.attrs.pop('title', None)
+        # Marked as forms.js marks a field that misses something.
+        if self.field.errors:
+            widget.attrs['aria-invalid'] = 'true'
+
+    def append_to_field(self, html):
+        """
+        The errors, then the help, each a help-block the widget names in
+        aria-describedby (ids as CheckoutFieldRenderer gives them). An error
+        is a field-error, an icon and the reason, as forms.js writes its own,
+        which then takes it over when the buyer sends the form again.
+        """
+        for idx, text in enumerate(self.field_errors):
+            tag = 'div' if text.lower().startswith('<p') else 'p'
+            html += format_html(
+                '<{tag} class="help-block field-error" id="help-for-{id}-{idx}">'
+                '<i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>'
+                '<span>{text}</span></{tag}>',
+                tag=tag, id=self.field.id_for_label, idx=idx, text=mark_safe(text),
+            )
+        if self.field_help:
+            idx = len(self.field_errors)
+            tag = 'div' if self.field_help.lower().startswith('<p') else 'p'
+            html += format_html(
+                '<{tag} class="help-block" id="help-for-{id}-{idx}">{text}</{tag}>',
+                tag=tag, id=self.field.id_for_label, idx=idx, text=mark_safe(self.field_help),
+            )
+        return html
 
     def add_label(self, html):
         # A checkbox carries its own label after the box.

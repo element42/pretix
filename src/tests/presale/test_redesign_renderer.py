@@ -130,3 +130,36 @@ class ShopRendererPageTest(EventTestMixin, TestCase):
         assert group is not None
         assert group.select_one('input[name="email"]') is not None
         assert "col-md" not in r.content.decode()
+
+
+class CodeForm(forms.Form):
+    code = forms.CharField(label="Code", required=True, help_text="From your e-mail.")
+
+
+def test_server_error_is_a_field_error_and_the_hint_stays_a_hint():
+    html, doc = field("code", CodeForm(data={"code": ""}))
+    error, hint = doc.select(".help-block")
+    # The error reads as forms.js's sentences do: an icon, then the reason.
+    assert "field-error" in error["class"]
+    icon = error.select_one("i.fa-circle-exclamation")
+    assert icon is not None and icon["aria-hidden"] == "true"
+    assert error.select_one("span").text.strip() == "This field is required."
+    # The hint keeps its own look, so the two are told apart.
+    assert "field-error" not in hint["class"] and hint.text.strip() == "From your e-mail."
+    widget = doc.select_one('input[name="code"]')
+    assert widget["aria-describedby"] == f"{error['id']} {hint['id']}"
+    assert widget["aria-invalid"] == "true"
+
+
+def test_valid_or_unsent_field_is_not_marked_invalid():
+    for form in (CodeForm(), CodeForm(data={"code": "x"})):
+        _, doc = field("code", form)
+        assert "aria-invalid" not in doc.select_one('input[name="code"]').attrs
+        assert doc.select(".field-error") == []
+
+
+def test_radio_choices_with_an_error_are_each_marked_invalid():
+    _, doc = field("size", ExampleForm(data={}))
+    radios = doc.select('input[type="radio"]')
+    assert len(radios) == 2 and all(r["aria-invalid"] == "true" for r in radios)
+    assert doc.select_one(".field-error span").text.strip() == "This field is required."
