@@ -1,0 +1,41 @@
+# Nachtschaft's fork of pretix
+
+pretix as released, with the shop's pages redesigned for Nachtschaft's shop:
+one Tailwind CSS frame without Bootstrap or jQuery, a basket that holds what
+the buyer chose, and the payment step that places the order. The design is in
+mono/apps, `docs/plans/modern-redesign.md`, and the build plan beside it. The
+licence is pretix's (GNU AGPL v3 with pretix's additional terms, `LICENSE`).
+
+## Branches
+
+- `main`: the pretix release the fork is based on (v2026.9.3).
+- `feat/modern-redesign`: the shop's redesign, merged into `main` when done.
+- `develop`: ticket resale (`docs/plans/pretix-resale.md`), which takes the
+  redesign from `main`.
+
+A new pretix release comes in by merging its tag, never by rebasing.
+
+## What the fork changes in pretix's own code
+
+A merge looks here first: these are the only places where a pretix release
+can conflict with the fork.
+
+| File | Change | Why |
+| --- | --- | --- |
+| `nachtschaft/` | the preview, the test runner and this file | tools for the fork, not part of pretix |
+
+Everything else is pretix's own code, unchanged.
+
+## Tools
+
+- `nachtschaft/preview.sh start|stop|restart|manage …`: the preview at
+  `http://10.1.2.10:$PREVIEW_PORT/nachtschaft/` (default port 8095; the
+  redesign uses 8097). It runs the plugin's demo (`nachtschaft_demo`: the
+  events before, headstart and open), and pretix is built from this checkout.
+  `PLUGIN_REF=<branch>` builds the plugin from that branch. Until the
+  plugin's `feat/modern-redesign` carries `nachtschaft_demo`, start it with
+  `PLUGIN_REF=chore/shop-preview`. Admin:
+  `demo@nachtschaft.test` / `demo`.
+- `nachtschaft/test.sh [pytest arguments]`: pretix's tests from this checkout
+  against its built pretix, under eos's memory cap. By default it runs
+  pretix's shop tests (`tests/presale`).
