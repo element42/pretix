@@ -1,0 +1,205 @@
+#
+# This file is part of pretix (Community Edition).
+#
+# Copyright (C) 2014-2020 Raphael Michel and contributors
+# Copyright (C) 2020-today pretix GmbH and contributors
+#
+# This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General
+# Public License as published by the Free Software Foundation in version 3 of the License.
+#
+# ADDITIONAL TERMS APPLY: Pursuant to Section 7 of the GNU Affero General Public License, additional terms are
+# applicable granting you additional permissions and placing additional restrictions on your usage of this software.
+# Please refer to the pretix LICENSE file to obtain the full terms applicable to this work. If you did not receive
+# this file, see <https://pretix.eu/about/en/license>.
+#
+# This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+# warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for more
+# details.
+#
+# You should have received a copy of the GNU Affero General Public License along with this program. If not, see
+# <https://www.gnu.org/licenses/>.
+#
+"""
+Setting the basket's quantities (``cart/set``): the basket's steppers post the
+quantity each product should have, and the cart is brought to it. Lines are
+matched by product, variation and voucher; pretix's checks apply as for adding.
+"""
+from datetime import timedelta
+from decimal import Decimal
+
+from django.test import TestCase
+from django.utils.timezone import now
+from django_scopes import scopes_disabled
+from tests.presale.test_cart import CartTestMixin
+
+from pretix.base.models import CartPosition, Voucher
+
+
+class CartSetTest(CartTestMixin, TestCase):
+    def url(self):
+        return '/%s/%s/cart/set' % (self.orga.slug, self.event.slug)
+
+    def post(self, data):
+        return self.client.post(self.url(), data, follow=True)
+
+    def position(self, item=None, minutes_ago=0, expires_in=10, price=23, **kwargs):
+        with scopes_disabled():
+            return CartPosition.objects.create(
+                event=self.event, cart_id=self.session_key, item=item or self.ticket, price=price,
+                expires=now() + timedelta(minutes=expires_in),
+                max_extend=now() + 10 * self.cart_reservation_time,
+                datetime=now() - timedelta(minutes=minutes_ago), **kwargs
+            )
+
+    def lines(self, **filters):
+        with scopes_disabled():
+            return list(CartPosition.objects.filter(
+                cart_id=self.session_key, event=self.event, **filters
+            ).order_by('datetime', 'pk'))
+
+    def assertBackOnEventPage(self, response):
+        self.assertRedirects(response, '/%s/%s/?require_cookie=true' % (self.orga.slug, self.event.slug),
+                             target_status_code=200)
+
+    def test_set_more_adds_the_difference(self):
+        first = self.position()
+        response = self.post({'item_%d' % self.ticket.id: '3'})
+        self.assertBackOnEventPage(response)
+        lines = self.lines(item=self.ticket)
+        assert len(lines) == 3
+        assert lines[0].pk == first.pk
+
+    def test_set_fewer_removes_newest(self):
+        oldest = self.position(minutes_ago=3)
+        self.position(minutes_ago=2)
+        self.position(minutes_ago=1)
+        self.post({'item_%d' % self.ticket.id: '1'})
+        assert [p.pk for p in self.lines()] == [oldest.pk]
+
+    def test_set_zero_empties_that_product_only(self):
+        self.position()
+        shirt = self.position(item=self.shirt, variation=self.shirt_red, price=14)
+        self.post({'item_%d' % self.ticket.id: '0'})
+        assert [p.pk for p in self.lines()] == [shirt.pk]
+
+    def test_set_variation_counts_that_variation(self):
+        red = self.position(item=self.shirt, variation=self.shirt_red, price=14)
+        self.post({'variation_%d_%d' % (self.shirt.id, self.shirt_blue.id): '1'})
+        lines = self.lines(item=self.shirt)
+        assert len(lines) == 2 and lines[0].pk == red.pk and lines[1].variation == self.shirt_blue
+
+    def test_set_over_quota_keeps_what_fits_with_message(self):
+        self.position()
+        response = self.post({'item_%d' % self.ticket.id: '7'})
+        assert len(self.lines(item=self.ticket)) == 5
+        assert 'alert-danger' in response.rendered_content
+        assert 'quantity you selected' in response.rendered_content
+
+    def test_set_over_max_per_order_is_refused(self):
+        self.ticket.max_per_order = 2
+        self.ticket.save()
+        first = self.position()
+        response = self.post({'item_%d' % self.ticket.id: '3'})
+        assert [p.pk for p in self.lines()] == [first.pk]
+        assert 'more than 2 items' in response.rendered_content
+
+    def test_set_lowering_below_max_per_order_is_allowed(self):
+        self.ticket.max_per_order = 2
+        self.ticket.save()
+        self.position(minutes_ago=2)
+        self.position(minutes_ago=1)
+        self.post({'item_%d' % self.ticket.id: '1'})
+        assert len(self.lines()) == 1
+
+    def test_set_with_voucher_sets_only_voucher_lines(self):
+        with scopes_disabled():
+            v = Voucher.objects.create(item=self.ticket, event=self.event, max_usages=10)
+        plain = self.position(minutes_ago=2)
+        self.position(minutes_ago=1, voucher=v)
+        self.post({'item_%d' % self.ticket.id: '3', '_voucher_code': v.code})
+        assert len(self.lines(voucher=v)) == 3
+        assert [p.pk for p in self.lines(voucher__isnull=True)] == [plain.pk]
+
+    def test_set_with_voucher_code_in_other_case_matches(self):
+        with scopes_disabled():
+            v = Voucher.objects.create(item=self.ticket, event=self.event, max_usages=10, code='HEADSTART1')
+        self.position(voucher=v)
+        self.post({'item_%d' % self.ticket.id: '2', '_voucher_code': 'headstart1'})
+        assert len(self.lines(voucher=v)) == 2
+
+    def test_set_from_event_page_leaves_voucher_lines(self):
+        with scopes_disabled():
+            v = Voucher.objects.create(item=self.ticket, event=self.event, max_usages=10)
+        self.position(minutes_ago=2)
+        voucher_line = self.position(minutes_ago=1, voucher=v)
+        self.post({'item_%d' % self.ticket.id: '0'})
+        assert [p.pk for p in self.lines()] == [voucher_line.pk]
+
+    def test_set_with_blocking_voucher_link_reserves(self):
+        self.quota_tickets.size = 1
+        self.quota_tickets.save()
+        with scopes_disabled():
+            v = Voucher.objects.create(item=self.ticket, event=self.event, block_quota=True, max_usages=1)
+        # The voucher holds the quota's only ticket: without it, there is none.
+        response = self.post({'item_%d' % self.ticket.id: '1'})
+        assert self.lines() == [] and 'alert-danger' in response.rendered_content
+        self.post({'item_%d' % self.ticket.id: '1', '_voucher_code': v.code})
+        assert len(self.lines(voucher=v)) == 1
+
+    def test_set_with_nonblocking_voucher_link_follows_quota(self):
+        self.quota_tickets.size = 0
+        self.quota_tickets.save()
+        with scopes_disabled():
+            v = Voucher.objects.create(item=self.ticket, event=self.event, max_usages=1)
+        response = self.post({'item_%d' % self.ticket.id: '1', '_voucher_code': v.code})
+        assert self.lines() == [] and 'alert-danger' in response.rendered_content
+
+    def test_set_free_price_new_amount_replaces_lines(self):
+        self.ticket.free_price = True
+        self.ticket.save()
+        self.post({'item_%d' % self.ticket.id: '2', 'price_%d' % self.ticket.id: '24.00'})
+        before = self.lines()
+        assert [p.price for p in before] == [Decimal('24.00')] * 2
+        self.post({'item_%d' % self.ticket.id: '2', 'price_%d' % self.ticket.id: '30.00'})
+        after = self.lines()
+        assert [p.price for p in after] == [Decimal('30.00')] * 2
+        assert not {p.pk for p in before} & {p.pk for p in after}
+
+    def test_set_free_price_same_amount_keeps_lines(self):
+        self.ticket.free_price = True
+        self.ticket.save()
+        self.post({'item_%d' % self.ticket.id: '1', 'price_%d' % self.ticket.id: '24.00'})
+        before = [p.pk for p in self.lines()]
+        self.post({'item_%d' % self.ticket.id: '2', 'price_%d' % self.ticket.id: '24'})
+        after = self.lines()
+        assert after[0].pk == before[0] and [p.price for p in after] == [Decimal('24.00')] * 2
+
+    def test_set_after_expiry_reserves_again_without_doubling(self):
+        self.position(minutes_ago=2, expires_in=-5)
+        self.position(minutes_ago=1, expires_in=-5)
+        self.post({'item_%d' % self.ticket.id: '2'})
+        lines = self.lines()
+        assert len(lines) == 2 and all(p.expires > now() for p in lines)
+        self.post({'item_%d' % self.ticket.id: '3'})
+        assert len(self.lines()) == 3
+
+    def test_set_nothing_in_empty_cart_returns_with_error(self):
+        for data in ({}, {'item_%d' % self.ticket.id: '0'}):
+            response = self.post(data)
+            self.assertBackOnEventPage(response)
+            assert 'You did not select any products.' in response.rendered_content
+            assert self.lines() == []
+
+    def test_set_twice_same_post_changes_nothing(self):
+        data = {'item_%d' % self.ticket.id: '2', 'variation_%d_%d' % (self.shirt.id, self.shirt_red.id): '1'}
+        self.post(data)
+        before = [(p.pk, p.price, p.item_id, p.variation_id) for p in self.lines()]
+        assert len(before) == 3
+        self.post(data)
+        assert [(p.pk, p.price, p.item_id, p.variation_id) for p in self.lines()] == before
+
+    def test_set_rejects_negative_numbers(self):
+        self.position()
+        response = self.post({'item_%d' % self.ticket.id: '-1'})
+        assert 'positive numbers' in response.rendered_content
+        assert len(self.lines()) == 1

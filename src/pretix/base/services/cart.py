@@ -914,20 +914,7 @@ class CartManager:
                 price_after_voucher = listed_price
             custom_price = None
             if item.free_price and i.get('price'):
-                custom_price = re.sub('[^0-9.,]', '', str(i.get('price')))
-                if not custom_price:
-                    raise CartError(error_messages['price_not_a_number'])
-                try:
-                    custom_price = forms.DecimalField(localize=True).to_python(custom_price)
-                except:
-                    try:
-                        custom_price = Decimal(custom_price)
-                    except:
-                        raise CartError(error_messages['price_not_a_number'])
-                if custom_price > 99_999_999_999:
-                    raise CartError(error_messages['price_too_high'])
-
-                custom_price = round_decimal(custom_price, currency=self.event.currency)
+                custom_price = self._custom_price(i.get('price'))
 
             op = self.AddOperation(
                 count=i['count'],
@@ -951,6 +938,69 @@ class CartManager:
         self._quota_diff.update(quota_diff)
         self._voucher_use_diff += voucher_use_diff
         self._operations += operations
+
+    def _custom_price(self, value) -> Decimal:
+        """A free price as the buyer entered it, rounded to the event's currency."""
+        custom_price = re.sub('[^0-9.,]', '', str(value))
+        if not custom_price:
+            raise CartError(error_messages['price_not_a_number'])
+        try:
+            custom_price = forms.DecimalField(localize=True).to_python(custom_price)
+        except:
+            try:
+                custom_price = Decimal(custom_price)
+            except:
+                raise CartError(error_messages['price_not_a_number'])
+        if custom_price > 99_999_999_999:
+            raise CartError(error_messages['price_too_high'])
+
+        return round_decimal(custom_price, currency=self.event.currency)
+
+    def _quantity_key(self, item, variation, voucher_code, subevent):
+        return (
+            int(item),
+            int(variation) if variation else None,
+            voucher_code.strip().lower() if voucher_code else None,
+            int(subevent) if subevent and self.event.has_subevents else None,
+        )
+
+    def set_quantities(self, items: List[dict]):
+        """
+        Brings the cart to the quantities given. Each dict has the keys ``add_new_items`` takes, with
+        ``count`` as the number of lines the cart should hold of that product, variation, voucher and
+        date. Only lines of their own count: add-ons, bundled products and seats are left alone.
+        Lines above the count are removed, the newest first; the difference is added. A free price
+        that differs from the lines' price replaces them all. A product given twice keeps its last
+        count. The caller commits.
+        """
+        wanted = {}
+        for i in items:
+            wanted[self._quantity_key(i['item'], i.get('variation'), i.get('voucher'), i.get('subevent'))] = i
+        self._update_items_cache([key[0] for key in wanted], [key[1] for key in wanted])
+
+        lines = defaultdict(list)
+        own_lines = self.positions.filter(
+            addon_to__isnull=True, is_bundled=False, seat__isnull=True,
+        ).select_related('voucher').order_by('datetime', 'pk')
+        for p in own_lines:
+            key = self._quantity_key(p.item_id, p.variation_id, p.voucher.code if p.voucher else None, p.subevent_id)
+            lines[key].append(p)
+
+        additions = []
+        for key, i in wanted.items():
+            current = lines[key]
+            keep = current[:i['count']]
+            item = self._items_cache.get(key[0])
+            if current and item and item.free_price and i.get('price'):
+                price = self._custom_price(i['price'])
+                if any(p.custom_price_input != price for p in current):
+                    keep = []
+            for p in current[len(keep):]:
+                self.remove_item(p.pk)
+            if i['count'] > len(keep):
+                additions.append(dict(i, count=i['count'] - len(keep)))
+        if additions:
+            self.add_new_items(additions)
 
     def remove_item(self, pos_id: int):
         # TODO: We could calculate quotadiffs and voucherdiffs here, which would lead to more
@@ -1739,6 +1789,43 @@ def add_items_to_cart(self, event: int, items: List[dict], cart_id: str=None, lo
                 cm = CartManager(event=event, cart_id=cart_id, invoice_address=ia, widget_data=widget_data,
                                  sales_channel=sales_channel)
                 cm.add_new_items(items)
+                cm.commit()
+            except LockTimeoutException:
+                self.retry()
+        except (MaxRetriesExceededError, LockTimeoutException):
+            raise CartError(error_messages['busy'])
+
+
+@app.task(base=ProfiledEventTask, bind=True, max_retries=5, default_retry_delay=1, throws=(CartError,))
+def set_cart_quantities(self, event: int, items: List[dict], cart_id: str=None, locale='en',
+                        invoice_address: int=None, widget_data=None, sales_channel='web',
+                        override_now_dt: datetime=None) -> None:
+    """
+    Sets the quantities of a user's cart, as ``CartManager.set_quantities`` describes.
+    :param event: The event ID in question
+    :param items: A list of dicts with the keys item, variation, count, price, voucher, subevent
+    :param cart_id: Session ID of a guest
+    :raises CartError: On any error that occurred
+    """
+    with language(locale), time_machine_now_assigned(override_now_dt):
+        ia = False
+        if invoice_address:
+            try:
+                with scopes_disabled():
+                    ia = InvoiceAddress.objects.get(pk=invoice_address)
+            except InvoiceAddress.DoesNotExist:
+                pass
+
+        try:
+            sales_channel = event.organizer.sales_channels.get(identifier=sales_channel)
+        except SalesChannel.DoesNotExist:
+            raise CartError("Invalid sales channel.")
+
+        try:
+            try:
+                cm = CartManager(event=event, cart_id=cart_id, invoice_address=ia, widget_data=widget_data,
+                                 sales_channel=sales_channel)
+                cm.set_quantities(items)
                 cm.commit()
             except LockTimeoutException:
                 self.retry()

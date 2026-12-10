@@ -32,7 +32,11 @@ can conflict with the fork.
 | `src/pretix/base/templatetags/locale.py` | a `language_flag` filter: the path of a language's flag-icons SVG, or nothing | the footer's language menu |
 | `src/pretix/static/pretixpresale/shop/vendor/` | Font Awesome Free 7.1.0 (solid icons; from XYZA's copy, with the owner's permission) and 34 flags of flag-icons 7.6.0 (MIT), each with its licence | the new frame's icons and the language menu's flags, served as files |
 | `src/pretix/static/pretixpresale/shop/js/` | `forms.js` (a form's messages under the field instead of the browser's bubble) and `menus.js` (Escape, a press outside and one open menu at a time) | the new frame's scripts, loaded as modules |
+| `src/pretix/base/services/cart.py` | `CartManager.set_quantities` and the task `set_cart_quantities`; the free price's parsing moves into `CartManager._custom_price`, which adding uses as before | the basket sets each product's quantity in one step |
+| `src/pretix/presale/views/cart.py` | `CartSet`, `CartAdd` with its posted items read through `_items_from_post`, and `_quantities_from_post_data` | the basket's steppers post the quantity they show |
+| `src/pretix/presale/urls.py` | `cart/set` beside each `cart/add`, named `event.cart.set` | |
 | `src/tests/presale/test_redesign_frames.py` | tests for which frame each page uses, and for the new frame | |
+| `src/tests/presale/test_redesign_cart_set.py` | tests for setting the basket's quantities | |
 
 Everything else is pretix's own code, unchanged.
 
