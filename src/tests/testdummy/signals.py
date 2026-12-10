@@ -35,6 +35,7 @@ from pretix.base.signals import (
 )
 from pretix.presale.signals import (
     checkout_confirm_page_content, checkout_flow_steps, html_head,
+    item_listing_overrides, item_price_note, waitinglist_info,
 )
 
 
@@ -198,3 +199,31 @@ def register_checkout_step(sender, **kwargs):
 def confirm_page_content(sender, request=None, **kwargs):
     if sender.settings.get('testdummy_confirm_content', as_type=bool, default=False):
         return 'Test dummy notice'
+
+
+def _named(item, variation):
+    return '%s – %s' % (item.name, variation.value) if variation else str(item.name)
+
+
+@receiver(item_price_note, dispatch_uid="dummy_item_price_note")
+def price_note(sender, request=None, item=None, variation=None, **kwargs):
+    if sender.settings.get('testdummy_price_note', as_type=bool, default=False):
+        return 'Fee for %s' % _named(item, variation)
+
+
+@receiver(item_listing_overrides, dispatch_uid="dummy_item_listing_state")
+def listing_1_state(sender, request=None, item=None, variation=None, **kwargs):
+    if sender.settings.get('testdummy_listing', as_type=bool, default=False):
+        return {'state': 'Soon', 'show_price': True}
+
+
+@receiver(item_listing_overrides, dispatch_uid="dummy_item_listing_price")
+def listing_2_price(sender, request=None, item=None, variation=None, **kwargs):
+    if sender.settings.get('testdummy_listing', as_type=bool, default=False):
+        return {'show_price': False}
+
+
+@receiver(waitinglist_info, dispatch_uid="dummy_waitinglist_info")
+def waiting_info(sender, request=None, item=None, variation=None, **kwargs):
+    if sender.settings.get('testdummy_waitinglist_info', as_type=bool, default=False):
+        return 'Waiting for %s' % (_named(item, variation) if item else 'any product')

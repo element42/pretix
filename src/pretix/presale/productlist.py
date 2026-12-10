@@ -37,7 +37,39 @@ from pretix.base.models.items import (
 )
 from pretix.base.services.quotas import QuotaAvailability
 from pretix.base.timemachine import time_machine_now
-from pretix.presale.signals import item_description
+from pretix.presale.signals import (
+    item_description, item_listing_overrides, item_price_note,
+)
+
+
+def _listing_from_plugins(request, item, variation):
+    notes = [
+        str(response)
+        for receiver, response in item_price_note.send(
+            sender=request.event, request=request, item=item, variation=variation
+        )
+        if response
+    ]
+    listing = {}
+    for receiver, response in item_listing_overrides.send(
+        sender=request.event, request=request, item=item, variation=variation
+    ):
+        if response:
+            listing.update(response)
+    return notes, listing
+
+
+def annotate_listing(request, items):
+    """
+    Gives each listed item and variation the price notes and listing overrides
+    plugins return (``item_price_note``, ``item_listing_overrides``), as
+    ``price_notes`` and ``listing``.
+    """
+    for item in items:
+        item.price_notes, item.listing = _listing_from_plugins(request, item, None)
+        if item.has_variations:
+            for var in item.available_variations:
+                var.price_notes, var.listing = _listing_from_plugins(request, item, var)
 
 
 def item_group_by_category(items):

@@ -70,7 +70,8 @@ from pretix.helpers.http import redirect_to_url
 from pretix.helpers.safedownload import check_token
 from pretix.multidomain.urlreverse import eventreverse
 from pretix.presale.productlist import (
-    get_item_option_count, item_group_by_category, prepare_item_list_for_shop,
+    annotate_listing, get_item_option_count, item_group_by_category,
+    prepare_item_list_for_shop,
 )
 from pretix.presale.views import (
     CartMixin, EventViewMixin, allow_cors_if_namespaced,
@@ -757,6 +758,8 @@ class RedeemView(NoSearchIndexViewMixin, EventViewMixin, CartMixin, TemplateView
                 ) if getattr(self.request, 'customer', None) else None
             ),
         )
+
+        annotate_listing(self.request, items)
 
         # Calculate how many options the user still has. If there is only one option, we can
         # check the box right away ;)
