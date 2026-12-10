@@ -1,0 +1,241 @@
+#
+# This file is part of pretix (Community Edition).
+#
+# Copyright (C) 2014-2020 Raphael Michel and contributors
+# Copyright (C) 2020-today pretix GmbH and contributors
+#
+# This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General
+# Public License as published by the Free Software Foundation in version 3 of the License.
+#
+# ADDITIONAL TERMS APPLY: Pursuant to Section 7 of the GNU Affero General Public License, additional terms are
+# applicable granting you additional permissions and placing additional restrictions on your usage of this software.
+# Please refer to the pretix LICENSE file to obtain the full terms applicable to this work. If you did not receive
+# this file, see <https://pretix.eu/about/en/license>.
+#
+# This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+# warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for more
+# details.
+#
+# You should have received a copy of the GNU Affero General Public License along with this program. If not, see
+# <https://www.gnu.org/licenses/>.
+#
+"""
+The shop has two frames while it is being redesigned: the new Tailwind frame
+(``pretixpresale/base.html``, ``data-frame="shop"``) and pretix's Bootstrap
+frame, kept as ``pretixpresale/legacy/``. Every shop template is listed in
+exactly one of ``REDESIGNED`` and ``LEGACY``; a page task moves its templates
+from the second list to the first.
+"""
+import datetime
+import re
+from decimal import Decimal
+from pathlib import Path
+
+import pretix
+from bs4 import BeautifulSoup
+from django.test import TestCase
+from django.utils.timezone import now
+from django_scopes import scopes_disabled
+from tests.presale.test_event import EventTestMixin
+
+from pretix.base.models import (
+    Event, Item, ItemVariation, Order, OrderPosition, Organizer, Quota,
+)
+
+NEW_FRAMES = {
+    "pretixpresale/base.html",
+    "pretixpresale/event/base.html",
+    "pretixpresale/organizers/base.html",
+}
+LEGACY_FRAMES = {
+    "pretixpresale/legacy/base.html",
+    "pretixpresale/legacy/event_base.html",
+    "pretixpresale/legacy/organizer_base.html",
+}
+
+REDESIGNED = {
+    "pretixpresale/event/resend_link.html",
+}
+
+LEGACY = {
+    # Payment providers' own pages
+    "pretixplugins/paypal2/pay.html",
+    "pretixplugins/stripe/sca.html",
+    "pretixplugins/stripe/sca_return.html",
+    # Event pages
+    "pretixpresale/event/checkout_addons.html",
+    "pretixpresale/event/checkout_base.html",
+    "pretixpresale/event/checkout_confirm.html",
+    "pretixpresale/event/checkout_customer.html",
+    "pretixpresale/event/checkout_membership.html",
+    "pretixpresale/event/checkout_payment.html",
+    "pretixpresale/event/checkout_questions.html",
+    "pretixpresale/event/index.html",
+    "pretixpresale/event/order.html",
+    "pretixpresale/event/order_cancel.html",
+    "pretixpresale/event/order_change.html",
+    "pretixpresale/event/order_change_confirm.html",
+    "pretixpresale/event/order_giftcard.html",
+    "pretixpresale/event/order_modify.html",
+    "pretixpresale/event/order_pay.html",
+    "pretixpresale/event/order_pay_change.html",
+    "pretixpresale/event/order_pay_confirm.html",
+    "pretixpresale/event/position.html",
+    "pretixpresale/event/position_change.html",
+    "pretixpresale/event/position_change_confirm.html",
+    "pretixpresale/event/position_giftcard.html",
+    "pretixpresale/event/position_modify.html",
+    "pretixpresale/event/timemachine.html",
+    "pretixpresale/event/voucher.html",
+    "pretixpresale/event/voucher_form.html",
+    "pretixpresale/event/waitinglist.html",
+    "pretixpresale/event/waitinglist_remove.html",
+    # Organiser pages
+    "pretixpresale/organizers/accessibility.html",
+    "pretixpresale/organizers/calendar.html",
+    "pretixpresale/organizers/calendar_day.html",
+    "pretixpresale/organizers/calendar_week.html",
+    "pretixpresale/organizers/customer_address_delete.html",
+    "pretixpresale/organizers/customer_addresses.html",
+    "pretixpresale/organizers/customer_base.html",
+    "pretixpresale/organizers/customer_giftcards.html",
+    "pretixpresale/organizers/customer_info.html",
+    "pretixpresale/organizers/customer_login.html",
+    "pretixpresale/organizers/customer_membership.html",
+    "pretixpresale/organizers/customer_memberships.html",
+    "pretixpresale/organizers/customer_orders.html",
+    "pretixpresale/organizers/customer_password.html",
+    "pretixpresale/organizers/customer_profile_delete.html",
+    "pretixpresale/organizers/customer_profiles.html",
+    "pretixpresale/organizers/customer_registration.html",
+    "pretixpresale/organizers/customer_resetpw.html",
+    "pretixpresale/organizers/customer_setpassword.html",
+    "pretixpresale/organizers/index.html",
+}
+
+EXTENDS = re.compile(r"""{%\s*extends\s+["']([^"']+)["']""")
+
+
+def _extends_map():
+    """Every template in the installed pretix package that extends another, by template name."""
+    extends = {}
+    for path in Path(pretix.__file__).parent.rglob("templates/**/*.html"):
+        parts = path.parts
+        at = len(parts) - 1 - parts[::-1].index("templates")
+        match = EXTENDS.search(path.read_text())
+        if match:
+            extends["/".join(parts[at + 1:])] = match.group(1)
+    return extends
+
+
+def _root(name, extends):
+    seen = set()
+    while name in extends and name not in seen:
+        seen.add(name)
+        name = extends[name]
+    return name
+
+
+def test_every_shop_template_names_its_frame():
+    extends = _extends_map()
+    frames = NEW_FRAMES | LEGACY_FRAMES
+    roots = {n: _root(n, extends) for n in extends if n not in frames}
+    shop = {n for n, r in roots.items() if r in ("pretixpresale/base.html", "pretixpresale/legacy/base.html")}
+
+    assert not REDESIGNED & LEGACY
+    assert shop == REDESIGNED | LEGACY, (
+        f"not listed: {sorted(shop - REDESIGNED - LEGACY)}, gone: {sorted((REDESIGNED | LEGACY) - shop)}"
+    )
+    assert {n for n in REDESIGNED if roots[n] != "pretixpresale/base.html"} == set()
+    assert {n for n in LEGACY if roots[n] != "pretixpresale/legacy/base.html"} == set()
+
+
+def test_language_flag_names_a_country_or_nothing():
+    from pretix.base.templatetags.locale import language_flag
+
+    assert language_flag("en") == "pretixbase/img/flags/gb.png"
+    assert language_flag("nl-informal") == "pretixbase/img/flags/nl.png"
+    assert language_flag("de-informal") == "pretixbase/img/flags/de.png"
+    assert language_flag("eu") == ""
+    assert language_flag("") == ""
+
+
+class ShopFrameTest(EventTestMixin, TestCase):
+    def resend_url(self):
+        return f"/{self.orga.slug}/{self.event.slug}/resend/"
+
+    def test_redesigned_page_has_new_frame_without_bootstrap(self):
+        r = self.client.get(self.resend_url())
+        assert r.status_code == 200
+        html = r.content.decode()
+        assert 'data-frame="shop"' in html
+        assert "pretixpresale/shop/shop.build.css" in html
+        assert "jquery" not in html.lower()
+        assert "bootstrap" not in html.lower()
+
+    def test_error_message_shows_in_new_frame(self):
+        # An address that is not one re-renders the page with pretix's error.
+        r = self.client.post(self.resend_url(), {"email": "not-an-email"}, follow=True)
+        doc = BeautifulSoup(r.content, "lxml")
+        alert = doc.select_one('[data-frame="shop"] .alert-danger[role="alert"]')
+        assert alert is not None
+        assert alert.get("id") == "error-message"
+        assert "difficulties processing your input" in alert.text
+
+    def test_footer_has_credit_and_language_menu(self):
+        self.event.settings.locales = ["en", "nl"]
+        r = self.client.get(self.resend_url())
+        doc = BeautifulSoup(r.content, "lxml")
+        footer = doc.select_one('[data-frame="shop"] footer')
+        assert footer.select_one('a[href*="pretix.eu"]') is not None
+        menu = footer.select_one("details.language-menu")
+        assert menu.select_one("summary img")["src"].endswith("pretixbase/img/flags/gb.png")
+        hrefs = [a["href"] for a in menu.select("a")]
+        assert f"/locale/set?locale=nl&next={self.resend_url()}" in hrefs
+
+    def test_footer_has_no_language_menu_for_one_language(self):
+        self.event.settings.locales = ["en"]
+        doc = BeautifulSoup(self.client.get(self.resend_url()).content, "lxml")
+        assert doc.select_one("footer details.language-menu") is None
+
+    def test_footer_has_the_organisers_links(self):
+        self.event.settings.contact_mail = "orga@example.org"
+        self.event.settings.privacy_url = "https://example.org/privacy"
+        self.event.settings.imprint_url = "https://example.org/imprint"
+        doc = BeautifulSoup(self.client.get(self.resend_url()).content, "lxml")
+        footer = doc.select_one('[data-frame="shop"] footer')
+        labels = {a.text.strip() for a in footer.select("a")}
+        assert {"Contact", "Privacy policy", "Imprint"} <= labels
+
+
+class LegacyFrameTest(TestCase):
+    @scopes_disabled()
+    def _order(self):
+        orga = Organizer.objects.create(name="CCC", slug="ccc")
+        event = Event.objects.create(
+            organizer=orga, name="30C3", slug="30c3",
+            date_from=datetime.datetime(now().year + 1, 12, 26, tzinfo=datetime.timezone.utc),
+            presale_end=now() + datetime.timedelta(days=5),
+            live=True,
+        )
+        event.settings.change_allow_user_variation = True
+        event.settings.change_allow_user_price = "any"
+        shirt = Item.objects.create(event=event, name="T-Shirt", default_price=12)
+        red = ItemVariation.objects.create(item=shirt, default_price=14, value="Red")
+        blue = ItemVariation.objects.create(item=shirt, value="Blue")
+        quota = Quota.objects.create(event=event, name="Shirts", size=2)
+        quota.items.add(shirt)
+        quota.variations.add(red, blue)
+        order = Order.objects.create(
+            status=Order.STATUS_PENDING, event=event, email="admin@localhost",
+            datetime=now(), expires=now() + datetime.timedelta(days=10), total=Decimal("14"),
+            sales_channel=orga.sales_channels.get(identifier="web"), locale="en",
+        )
+        OrderPosition.objects.create(order=order, item=shirt, variation=red, price=Decimal("14"))
+        return order
+
+    def test_legacy_page_keeps_bootstrap(self):
+        order = self._order()
+        r = self.client.get(f"/ccc/30c3/order/{order.code}/{order.secret}/change")
+        assert r.status_code == 200
+        assert 'data-frame="legacy"' in r.content.decode()

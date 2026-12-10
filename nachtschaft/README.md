@@ -22,7 +22,15 @@ can conflict with the fork.
 
 | File | Change | Why |
 | --- | --- | --- |
-| `nachtschaft/` | the preview, the test runner and this file | tools for the fork, not part of pretix |
+| `nachtschaft/` | the preview, the test runner, the package build (`flake.nix`: `packages.pretix`, `lib.withFork`, which compile `shop.css` with Tailwind) and this file | tools for the fork, not part of pretix |
+| `src/pretix/presale/templates/pretixpresale/legacy/` | pretix's three shop frames (`base.html`, `event/base.html`, `organizers/base.html`), moved here unchanged except for `data-frame="legacy"` and the paths they extend | pages not yet redesigned keep Bootstrap until their task moves them |
+| `src/pretix/presale/templates/pretixpresale/{base,event/base,organizers/base}.html` | new frames in the shop's look, without Bootstrap or jQuery, with pretix's block names | the redesign's frame (`data-frame="shop"`) |
+| `src/pretix/presale/templates/pretixpresale/shop/` | the new frame's partials: messages, footer, language menu | |
+| shop templates that extend a frame (presale, paypal2, stripe) | point at `legacy/…` until redesigned | a page changes frame only when its task redesigns it |
+| `src/pretix/presale/templates/pretixpresale/fragment_cookie_consent.html` | the cookie dialog, split out of `fragment_modals.html` | both frames include it |
+| `src/pretix/presale/styles/shop.css` | the Tailwind source, built into `static/pretixpresale/shop/shop.build.css` (not checked in) | the new frame's stylesheet; outside `static/`, where collectstatic would fail on its `@import` |
+| `src/pretix/base/templatetags/locale.py` | a `language_flag` filter: a language's flag image, or nothing | the footer's language menu |
+| `src/tests/presale/test_redesign_frames.py` | tests for which frame each page uses, and for the new frame | |
 
 Everything else is pretix's own code, unchanged.
 

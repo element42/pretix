@@ -1,0 +1,42 @@
+{% load i18n %}
+{% load safelink %}
+{% load eventurl %}
+{% load anonymize_email %}
+{% comment %}
+    The shop's footer: the organiser's links (settings is the event's, or the
+    organiser's on organiser pages), the footer_link and global_footer_link
+    signals' links, pretix's credit and the language menu.
+{% endcomment %}
+<nav class="shop-footer-links" aria-label="{% trans "Footer Navigation" %}">
+    <ul>
+        {% if settings.contact_url or settings.contact_mail %}
+            <li><a href="{% if settings.contact_url %}{% safelink settings.contact_url %}{% else %}{{ 'mailto:'|add:settings.contact_mail|anon_email }}{% endif %}" target="_blank" rel="noopener">{% trans "Contact" %}</a></li>
+        {% endif %}
+        {% if settings.privacy_url %}
+            <li><a href="{% safelink settings.privacy_url %}" target="_blank" rel="noopener">{% trans "Privacy policy" %}</a></li>
+        {% endif %}
+        {% if settings.accessibility_url %}
+            {% trans "Accessibility information" as accessibility_title %}
+            <li><a href="{% safelink settings.accessibility_url %}" target="_blank" rel="noopener">{{ settings.accessibility_title|default:accessibility_title }}</a></li>
+        {% elif settings.accessibility_text and request.organizer %}
+            {% trans "Accessibility information" as accessibility_title %}
+            <li><a href="{% abseventurl request.organizer "presale:organizer.accessibility" %}" target="_blank" rel="noopener">{{ settings.accessibility_title|default:accessibility_title }}</a></li>
+        {% endif %}
+        {% if settings.imprint_url %}
+            <li><a href="{% safelink settings.imprint_url %}" target="_blank" rel="noopener">{% trans "Imprint" %}</a></li>
+        {% endif %}
+        {% if footer_text %}
+            <li>{{ footer_text }}</li>
+        {% endif %}
+        {% for f in footer %}
+            <li><a href="{% safelink f.url %}" target="_blank" rel="noopener">{{ f.label }}</a></li>
+        {% endfor %}
+        {% include "pretixpresale/base_footer.html" %} {# removing or hiding this might be in violation of pretix' license #}
+    </ul>
+</nav>
+<div class="shop-footer-tools">
+    {% include "pretixpresale/fragment_login_status.html" %}
+    {% if languages|length > 1 %}
+        {% include "pretixpresale/shop/language_menu.html" %}
+    {% endif %}
+</div>

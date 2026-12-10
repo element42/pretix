@@ -30,3 +30,23 @@ def human_readable_locale(value):
     if not value:
         return ''
     return dict(settings.LANGUAGES).get(value, '')
+
+
+# The country whose flag stands for a language in the shop's language menu
+# (files in pretixbase/img/flags/). Basque, Catalan, Galician and Arabic have
+# no single country; the menu shows their code instead.
+LANGUAGE_FLAGS = {
+    'en': 'gb', 'de': 'de', 'nl': 'nl', 'fr': 'fr', 'es': 'es', 'it': 'it',
+    'pt-pt': 'pt', 'pt-br': 'br', 'da': 'dk', 'sv': 'se', 'nb-no': 'no',
+    'fi': 'fi', 'pl': 'pl', 'cs': 'cz', 'sk': 'sk', 'hr': 'hr', 'hu': 'hu',
+    'ro': 'ro', 'el': 'gr', 'ru': 'ru', 'uk': 'ua', 'tr': 'tr', 'ja': 'jp',
+    'zh-hans': 'cn', 'zh-hant': 'tw', 'th': 'th', 'id': 'id', 'he': 'il',
+    'lv': 'lv',
+}
+
+
+@register.filter
+def language_flag(code):
+    """The static path of the flag for a language code, or '' if it has none."""
+    country = LANGUAGE_FLAGS.get((code or '').removesuffix('-informal'))
+    return f'pretixbase/img/flags/{country}.png' if country else ''

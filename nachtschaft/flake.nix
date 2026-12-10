@@ -30,10 +30,23 @@
         src = ../.;
         filter = path: _: !(pkgs.lib.hasPrefix (toString ../. + "/nachtschaft") (toString path));
       };
-      fork = pkgs.pretix.overridePythonAttrs (_: {
-        src = source;
-        doCheck = false;
-      });
+      # A pretix package built from this source: its shop stylesheet is
+      # compiled from Tailwind (shop.css) before the package is built.
+      # nixos-config applies it to its own pretix through lib.withFork.
+      withFork =
+        pretixPackage:
+        pretixPackage.overridePythonAttrs (old: {
+          src = source;
+          # pretix's own suite runs in CI; the packages need the build.
+          doCheck = false;
+          nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ pkgs.tailwindcss_4 ];
+          preBuild = (old.preBuild or "") + ''
+
+            tailwindcss --input src/pretix/presale/styles/shop.css \
+              --output src/pretix/static/pretixpresale/shop/shop.build.css --minify
+          '';
+        });
+      fork = withFork pkgs.pretix;
       nachtschaft = (pkgs.pretix.python.pkgs.callPackage "${plugin}/default.nix" {
         inherit website;
         inherit (pkgs) tailwindcss_4 pretix;
@@ -62,19 +75,17 @@
             pypdfium2
           ])
         );
+        pretix = fork;
         plugin = nachtschaft;
-        preview =
-          (pkgs.pretix.override {
+        preview = withFork (
+          pkgs.pretix.override {
             plugins = [
               nachtschaft
               pkgs.pretix.plugins.servicefees
             ];
-          }).overridePythonAttrs
-            (_: {
-              src = source;
-              # pretix's own suite runs in CI; the preview needs the build.
-              doCheck = false;
-            });
+          }
+        );
       };
+      lib = { inherit withFork; };
     };
 }

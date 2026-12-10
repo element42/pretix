@@ -1,0 +1,29 @@
+{% load i18n %}
+{% load static %}
+{% load locale %}
+{% load urlreplace %}
+{% comment %}
+    The language menu: a <details> that works without JavaScript. Each link
+    goes through pretix's locale.set view and back to this page.
+{% endcomment %}
+<details class="language-menu">
+    <summary aria-label="{% trans "select language" %}">
+        {% with flag=request.LANGUAGE_CODE|language_flag %}
+            {% if flag %}<img src="{% static flag %}" alt="" width="20" height="15">{% endif %}
+        {% endwith %}
+        {% for l in languages %}{% if l.code == request.LANGUAGE_CODE %}<span>{{ l.name_local }}</span>{% endif %}{% endfor %}
+    </summary>
+    <ul>
+        {% for l in languages %}
+            <li>
+                <a href="{% url "presale:locale.set" %}?locale={{ l.code }}&next={{ request.path|urlencode }}{% if request.META.QUERY_STRING %}%3F{% url_replace request "locale" "" %}{% endif %}"
+                   rel="nofollow" lang="{{ l.code }}" hreflang="{{ l.code }}"{% if l.code == request.LANGUAGE_CODE %} aria-current="true"{% endif %}>
+                    {% with flag=l.code|language_flag %}
+                        {% if flag %}<img src="{% static flag %}" alt="" width="20" height="15">{% endif %}
+                    {% endwith %}
+                    {{ l.name_local }}
+                </a>
+            </li>
+        {% endfor %}
+    </ul>
+</details>
