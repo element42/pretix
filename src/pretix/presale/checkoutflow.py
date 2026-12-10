@@ -36,7 +36,8 @@ import inspect
 import uuid
 from collections import defaultdict
 from datetime import time
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
+from typing import List, Optional
 
 from django import forms
 from django.conf import settings
@@ -53,6 +54,7 @@ from django.shortcuts import redirect
 from django.utils import translation
 from django.utils.functional import cached_property
 from django.utils.html import conditional_escape
+from django.utils.safestring import mark_safe
 from django.utils.timezone import now
 from django.utils.translation import (
     get_language, gettext_lazy as _, pgettext_lazy,
@@ -92,9 +94,10 @@ from pretix.presale.forms.checkout import (
 from pretix.presale.forms.customer import AuthenticationForm, RegistrationForm
 from pretix.presale.productlist import prepare_item_list_for_shop
 from pretix.presale.signals import (
-    checkout_all_optional, checkout_confirm_messages, checkout_flow_steps,
-    contact_form_fields, contact_form_fields_overrides,
-    order_api_meta_from_request, order_meta_from_request, question_form_fields,
+    checkout_all_optional, checkout_confirm_messages,
+    checkout_confirm_page_content, checkout_flow_steps, contact_form_fields,
+    contact_form_fields_overrides, order_api_meta_from_request,
+    order_meta_from_request, question_form_fields,
     question_form_fields_overrides,
 )
 from pretix.presale.utils import customer_login
@@ -1301,7 +1304,115 @@ class QuestionsStep(CartQuestionsViewMixin, CartMixin, TemplateFlowStep):
         caches['default'].set(key + ':valid', True, timeout=12 * 3600)  # but recalculate after 12 hours
 
 
-class PaymentStep(CartMixin, TemplateFlowStep):
+class OrderPlacementMixin:
+    """
+    Placing the order from the cart session, as the confirmation step does.
+    The payment step uses it too, to place the order in the post that chooses
+    the payment method. Comes before ``AsyncAction`` in a step's bases.
+    """
+    task = perform_order
+    known_errortypes = ['OrderError']
+
+    @cached_property
+    def all_optional(self):
+        for recv, resp in checkout_all_optional.send(sender=self.request.event, request=self.request):
+            if resp:
+                return True
+        return False
+
+    @cached_property
+    def confirm_messages(self):
+        if self.all_optional:
+            return {}
+        msgs = {}
+        responses = checkout_confirm_messages.send(self.request.event)
+        for receiver, response in responses:
+            msgs.update(response)
+        return msgs
+
+    def missing_confirmations(self) -> List[str]:
+        """The confirm messages whose checkbox ``confirm_<key>`` was not checked."""
+        return [
+            key for key in self.confirm_messages
+            if self.request.POST.get('confirm_{}'.format(key)) != 'yes'
+        ]
+
+    def incomplete_step(self) -> Optional[BaseCheckoutFlowStep]:
+        """
+        The first step between this one and the confirmation step that applies
+        and is not completed. The checkout's dispatch checks the steps before.
+        """
+        flow = self.request._checkout_flow
+        for step in flow[flow.index(self) + 1:]:
+            if isinstance(step, ConfirmStep):
+                break
+            if step.is_applicable(self.request) and not step.is_completed(self.request, warn=True):
+                return step
+        return None
+
+    def place_order(self):
+        meta_info = {
+            'contact_form_data': self.cart_session.get('contact_form_data', {}),
+            'confirm_messages': [
+                conditional_escape(str(m)) for m in self.confirm_messages.values()
+            ]
+        }
+        api_meta = {}
+        unlock_hashes = self.request.session.get('pretix_unlock_hashes', [])
+        if unlock_hashes:
+            meta_info['unlock_hashes'] = unlock_hashes
+        for receiver, response in order_meta_from_request.send(sender=self.request.event, request=self.request):
+            meta_info.update(response)
+        for receiver, response in order_api_meta_from_request.send(sender=self.request.event, request=self.request):
+            api_meta.update(response)
+
+        return self.do(
+            self.request.event.id,
+            payments=self.cart_session.get('payments', []),
+            positions=[p.id for p in self.positions],
+            email=self.cart_session.get('email'),
+            locale=translation.get_language(),
+            address=self.invoice_address.pk,
+            meta_info=meta_info,
+            sales_channel=self.request.sales_channel.identifier,
+            shown_total=self.cart_session.get('shown_total'),
+            customer=self.cart_session.get('customer'),
+            override_now_dt=time_machine_now(default=None),
+            api_meta=api_meta,
+            cart_id=get_or_create_cart_id(self.request),
+        )
+
+    def get_success_message(self, value):
+        create_empty_cart_id(self.request)
+        if isinstance(value, dict):
+            for w in value.get('warnings', []):
+                messages.warning(self.request, w)
+        return None
+
+    def get_success_url(self, value):
+        if isinstance(value, dict):
+            value = value['order_id']
+        order = Order.objects.get(id=value)
+        return self.get_order_url(order)
+
+    def get_error_url(self):
+        return self.get_step_url(self.request)
+
+    def get_order_url(self, order):
+        payment = order.payments.filter(state=OrderPayment.PAYMENT_STATE_CREATED).first()
+        if not payment:
+            return eventreverse(self.request.event, 'presale:event.order', kwargs={
+                'order': order.code,
+                'secret': order.secret,
+            }) + '?thanks=1'
+        return eventreverse(self.request.event, 'presale:event.order.pay.complete', kwargs={
+            'order': order.code,
+            'secret': order.secret,
+            'payment': payment.pk
+        })
+
+
+class PaymentStep(CartMixin, OrderPlacementMixin, AsyncAction, TemplateFlowStep):
     priority = 200
     identifier = "payment"
     template_name = "pretixpresale/event/checkout_payment.html"
@@ -1416,6 +1527,8 @@ class PaymentStep(CartMixin, TemplateFlowStep):
                         cart = self.get_cart()
                         valid, remainder = self.current_payments_valid(cart['total'])
                         if valid:
+                            if request.POST.get('place_order') == '1':
+                                return self._confirm_and_place_order(request)
                             return redirect_to_url(self.get_next_url(request))
                         else:
                             # Show payment step again to select another method
@@ -1438,6 +1551,8 @@ class PaymentStep(CartMixin, TemplateFlowStep):
 
                         if isinstance(resp, str):
                             return redirect_to_url(resp)
+                        elif request.POST.get('place_order') == '1':
+                            return self._confirm_and_place_order(request)
                         else:
                             return redirect_to_url(self.get_next_url(request))
                 return self.render()
@@ -1449,9 +1564,43 @@ class PaymentStep(CartMixin, TemplateFlowStep):
         messages.error(self.request, _("Please select a payment method."))
         return self.render()
 
+    def _shown_total_is_current(self, shown_total):
+        try:
+            return Decimal(shown_total) == self._total_order_value
+        except (TypeError, InvalidOperation):
+            return False
+
+    def _confirm_and_place_order(self, request):
+        """
+        The payment is in the session: place the order if the buyer checked the
+        confirm texts, no later step waits and the total they saw is current.
+        """
+        if self.missing_confirmations():
+            messages.error(request, _('You need to check all checkboxes on the bottom of the page.'))
+            return self.render()
+        step = self.incomplete_step()
+        if step:
+            return redirect_to_url(step.get_step_url(request))
+        # The page shows the total before a method's fee, which differs by
+        # method; perform_order checks the total with the chosen method's fee.
+        if not self._shown_total_is_current(request.POST.get('shown_total')):
+            messages.error(request, _('While trying to place your order, we noticed that the order total has changed. '
+                                      'Either one of the prices changed just now, or a gift card you used has been '
+                                      'used in the meantime. Please check the prices below and try again.'))
+            return redirect_to_url(self.get_step_url(request))
+        self.cart_session['shown_total'] = str(self.get_cart()['total'])
+        return self.place_order()
+
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx['cart'] = self.get_cart()
+        ctx['confirm_messages'] = self.confirm_messages
+        ctx['confirm_page_content'] = mark_safe(''.join(
+            conditional_escape(response)
+            for receiver, response in checkout_confirm_page_content.send(self.request.event, request=self.request)
+            if response
+        ))
+        ctx['shown_total'] = str(self._total_order_value)
         ctx['current_payments'] = [
             p for p in self.current_selected_payments(
                 ctx['cart']['raw'], ctx['cart']['fees'], ctx['cart']['invoice_address'],
@@ -1570,16 +1719,17 @@ class PaymentStep(CartMixin, TemplateFlowStep):
         return True
 
     def get(self, request):
+        self.request = request
+        if 'async_id' in request.GET and settings.HAS_CELERY:
+            return self.get_result(request)
         self.request.pci_dss_payment_page = True
-        return super().get(request)
+        return TemplateFlowStep.get(self, request)
 
 
-class ConfirmStep(CartMixin, AsyncAction, TemplateFlowStep):
+class ConfirmStep(CartMixin, OrderPlacementMixin, AsyncAction, TemplateFlowStep):
     priority = 1001
     identifier = "confirm"
     template_name = "pretixpresale/event/checkout_confirm.html"
-    task = perform_order
-    known_errortypes = ['OrderError']
     label = pgettext_lazy('checkoutflow', 'Review order')
     icon = 'eye'
 
@@ -1645,16 +1795,6 @@ class ConfirmStep(CartMixin, AsyncAction, TemplateFlowStep):
         return ctx
 
     @cached_property
-    def confirm_messages(self):
-        if self.all_optional:
-            return {}
-        msgs = {}
-        responses = checkout_confirm_messages.send(self.request.event)
-        for receiver, response in responses:
-            msgs.update(response)
-        return msgs
-
-    @cached_property
     def payment_provider(self):
         if 'payment' not in self.cart_session:
             return None
@@ -1666,88 +1806,21 @@ class ConfirmStep(CartMixin, AsyncAction, TemplateFlowStep):
             return self.get_result(request)
         return TemplateFlowStep.get(self, request)
 
-    @cached_property
-    def all_optional(self):
-        for recv, resp in checkout_all_optional.send(sender=self.request.event, request=self.request):
-            if resp:
-                return True
-        return False
-
     def post(self, request):
         self.request = request
 
-        if self.confirm_messages and not self.all_optional:
-            for key, msg in self.confirm_messages.items():
-                if request.POST.get('confirm_{}'.format(key)) != 'yes':
-                    msg = str(_('You need to check all checkboxes on the bottom of the page.'))
-                    messages.error(self.request, msg)
-                    if "ajax" in self.request.POST or "ajax" in self.request.GET:
-                        return JsonResponse({
-                            'ready': True,
-                            'redirect': self.get_error_url(),
-                            'message': msg
-                        })
-                    return redirect_to_url(self.get_error_url())
+        if self.missing_confirmations():
+            msg = str(_('You need to check all checkboxes on the bottom of the page.'))
+            messages.error(self.request, msg)
+            if "ajax" in self.request.POST or "ajax" in self.request.GET:
+                return JsonResponse({
+                    'ready': True,
+                    'redirect': self.get_error_url(),
+                    'message': msg
+                })
+            return redirect_to_url(self.get_error_url())
 
-        meta_info = {
-            'contact_form_data': self.cart_session.get('contact_form_data', {}),
-            'confirm_messages': [
-                conditional_escape(str(m)) for m in self.confirm_messages.values()
-            ]
-        }
-        api_meta = {}
-        unlock_hashes = request.session.get('pretix_unlock_hashes', [])
-        if unlock_hashes:
-            meta_info['unlock_hashes'] = unlock_hashes
-        for receiver, response in order_meta_from_request.send(sender=request.event, request=request):
-            meta_info.update(response)
-        for receiver, response in order_api_meta_from_request.send(sender=request.event, request=request):
-            api_meta.update(response)
-
-        return self.do(
-            self.request.event.id,
-            payments=self.cart_session.get('payments', []),
-            positions=[p.id for p in self.positions],
-            email=self.cart_session.get('email'),
-            locale=translation.get_language(),
-            address=self.invoice_address.pk,
-            meta_info=meta_info,
-            sales_channel=request.sales_channel.identifier,
-            shown_total=self.cart_session.get('shown_total'),
-            customer=self.cart_session.get('customer'),
-            override_now_dt=time_machine_now(default=None),
-            api_meta=api_meta,
-            cart_id=get_or_create_cart_id(request),
-        )
-
-    def get_success_message(self, value):
-        create_empty_cart_id(self.request)
-        if isinstance(value, dict):
-            for w in value.get('warnings', []):
-                messages.warning(self.request, w)
-        return None
-
-    def get_success_url(self, value):
-        if isinstance(value, dict):
-            value = value['order_id']
-        order = Order.objects.get(id=value)
-        return self.get_order_url(order)
-
-    def get_error_url(self):
-        return self.get_step_url(self.request)
-
-    def get_order_url(self, order):
-        payment = order.payments.filter(state=OrderPayment.PAYMENT_STATE_CREATED).first()
-        if not payment:
-            return eventreverse(self.request.event, 'presale:event.order', kwargs={
-                'order': order.code,
-                'secret': order.secret,
-            }) + '?thanks=1'
-        return eventreverse(self.request.event, 'presale:event.order.pay.complete', kwargs={
-            'order': order.code,
-            'secret': order.secret,
-            'payment': payment.pk
-        })
+        return self.place_order()
 
 
 DEFAULT_FLOW = (

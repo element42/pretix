@@ -37,6 +37,12 @@ class DummyPaymentProvider(BasePaymentProvider):
     def payment_is_valid_session(self, request: HttpRequest) -> bool:
         return True
 
+    def checkout_prepare(self, request, cart):
+        # A provider that sends the buyer elsewhere before the order exists.
+        if self.event.settings.get('testdummy_redirect_prepare', as_type=bool, default=False):
+            return '/x/'
+        return super().checkout_prepare(request, cart)
+
     def checkout_confirm_render(self, request) -> str:
         pass
 

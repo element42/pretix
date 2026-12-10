@@ -33,7 +33,9 @@ from pretix.base.signals import (
     register_notification_types, register_payment_providers,
     register_sales_channel_types, register_ticket_outputs,
 )
-from pretix.presale.signals import html_head
+from pretix.presale.signals import (
+    checkout_confirm_page_content, checkout_flow_steps, html_head,
+)
 
 
 @receiver(register_ticket_outputs, dispatch_uid="output_dummy")
@@ -172,3 +174,27 @@ def testdummy_register_notification_types(sender, **kwargs):
     return (
         OrgLevelTestNotificationType(sender)
     )
+
+
+@receiver(checkout_flow_steps, dispatch_uid="dummy_checkout_step")
+def register_checkout_step(sender, **kwargs):
+    from pretix.presale.checkoutflow import BaseCheckoutFlowStep
+
+    class DummyExtraStep(BaseCheckoutFlowStep):
+        """A plugin's step between payment and confirmation that is never completed."""
+        identifier = 'testdummy_extra'
+        priority = 500
+
+        def is_applicable(self, request):
+            return request.event.settings.get('testdummy_extra_step', as_type=bool, default=False)
+
+        def is_completed(self, request, warn=False):
+            return False
+
+    return DummyExtraStep
+
+
+@receiver(checkout_confirm_page_content, dispatch_uid="dummy_confirm_page_content")
+def confirm_page_content(sender, request=None, **kwargs):
+    if sender.settings.get('testdummy_confirm_content', as_type=bool, default=False):
+        return 'Test dummy notice'
