@@ -34,8 +34,9 @@ from pretix.base.signals import (
     register_sales_channel_types, register_ticket_outputs,
 )
 from pretix.presale.signals import (
-    checkout_confirm_page_content, checkout_flow_steps, html_head,
-    item_listing_overrides, item_price_note, waitinglist_info,
+    checkout_confirm_page_content, checkout_flow_steps, front_page_bottom,
+    front_page_top, html_head, item_listing_overrides, item_price_note,
+    waitinglist_info,
 )
 
 
@@ -234,3 +235,15 @@ def listing_3_text(sender, request=None, item=None, variation=None, **kwargs):
 def waiting_info(sender, request=None, item=None, variation=None, **kwargs):
     if sender.settings.get('testdummy_waitinglist_info', as_type=bool, default=False):
         return 'Waiting for %s' % (_named(item, variation) if item else 'any product')
+
+
+@receiver(front_page_top, dispatch_uid="dummy_front_page_top")
+def front_top(sender, request=None, subevent=None, **kwargs):
+    if sender.settings.get('testdummy_front_page', as_type=bool, default=False):
+        return '<div class="testdummy-front-top"></div>'
+
+
+@receiver(front_page_bottom, dispatch_uid="dummy_front_page_bottom")
+def front_bottom(sender, request=None, subevent=None, **kwargs):
+    if sender.settings.get('testdummy_front_page', as_type=bool, default=False):
+        return '<div class="testdummy-front-bottom"></div>'
