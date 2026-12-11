@@ -30,7 +30,7 @@
         <div class="panel">{% include "pretixpresale/fragment_event_list_filter.html" with request=request %}</div>
     {% endif %}
     <section class="flex flex-col gap-3" aria-labelledby="event-list-title">
-        <h2 class="tickets-title" id="event-list-title">
+        <h2 class="tickets-title px-0" id="event-list-title">
             {% if "old" in request.GET %}{% trans "Past events" %}{% else %}{% trans "Upcoming events" %}{% endif %}
         </h2>
         {% for e in events %}{% eventurl e "presale:event.index" as url %}
