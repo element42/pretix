@@ -17,9 +17,9 @@
     {% elif "date" in request.GET or "old" in request.GET %}
         <meta name="robots" content="noindex, follow">
     {% endif %}
-    <meta property="og:type" content="website">
+    <meta property="og:type" content="website" />
     {% if social_image %}
-        <meta property="og:image" content="{{ social_image }}">
+        <meta property="og:image" content="{{ social_image }}" />
     {% endif %}
     {% if event.settings.google_site_verification %}
         <meta name="google-site-verification" content="{{ event.settings.google_site_verification }}">

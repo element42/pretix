@@ -28,6 +28,7 @@ from django.utils.safestring import SafeData
 from django.utils.timezone import now
 
 from pretix.base.models import Event, Organizer
+from pretix.base.templatetags.qr_svg import qr_svg
 from pretix.helpers.payment import generate_payment_qr_codes
 
 
@@ -99,8 +100,9 @@ def test_payment_qr_codes_euro_keeps_allowed_apostrophe_unescaped(env):
         'pretixpresale/event/payment_qr_codes.html',
         {'payment_qr_codes': codes},
     )
-    assert 'type="application/json"' in html
-    assert "\\nBits'nBugs\\n" in html
+    # The shop draws the code on the server (pretix's template hands the data
+    # to a script as JSON): the drawing is of the data as it is, unescaped.
+    assert qr_svg(qr_data) in html
     assert '&#x27;' not in html
 
 

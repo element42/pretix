@@ -16,9 +16,10 @@
 {% block title %}{% endblock %}
 {% block custom_header %}
     {{ block.super }}
-    <meta property="og:title" content="{{ ev.name }}">
-    <meta property="og:description" content="{{ ev.get_date_range_display }}">
-    <meta property="og:url" content="{% abseventurl request.event "presale:event.index" %}">
+    {# The Open Graph tags as pretix writes them (" />"): pretix's tests compare them byte for byte. #}
+    <meta property="og:title" content="{{ ev.name }}" />
+    <meta property="og:description" content="{{ ev.get_date_range_display }}" />
+    <meta property="og:url" content="{% abseventurl request.event "presale:event.index" %}" />
     {# Reloads once when the CSRF cookie is missing, so the form can post. #}
     <script src="{% static "pretixpresale/js/csrfcookieretry.js" %}"></script>
     <script type="module" src="{% versioned_static "pretixpresale/shop/js/stepper.js" %}"></script>
