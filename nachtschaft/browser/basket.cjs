@@ -28,6 +28,10 @@ async function shot(page, name) {
 async function open(context, address) {
     const page = await context.newPage();
     await page.addInitScript(() => {
+        // pretix reloads a page once when it sees no CSRF cookie, which the
+        // preview's plain http never shows (__Host-); the reload would take
+        // the page's messages. Mark it as done.
+        sessionStorage.setItem("csrfReloadPerformed", "1");
         window.__submits = 0;
         window.addEventListener("submit", (event) => {
             event.preventDefault();
@@ -118,15 +122,30 @@ async function checkDialog(context, field) {
 }
 
 // An empty basket: the event page's + reserves a ticket, and the header's
-// basket and its pop-up appear without a reload. Two quick presses post
-// once more, not twice; – back to 0 empties the basket again.
+// basket and its pop-up appear without a reload, the header keeping its
+// height. A message the page came with (here: pretix's error for a
+// basket post without products) goes once a ticket is reserved. Two quick
+// presses post once more, not twice; – back to 0 empties the basket again.
 async function checkStepper(context) {
+    const first = await context.newPage();
+    await first.goto(base);
+    const token = await first.locator("input[name=csrfmiddlewaretoken]").first().inputValue();
+    await first.close();
+    await context.request.post(new URL("cart/add", base).href, {
+        form: { csrfmiddlewaretoken: token }, headers: { Referer: base }, maxRedirects: 0,
+    });
     const page = await open(context, base);
     assert.equal(await page.locator("a.basket-status").count(), 0, "the basket starts empty");
+    assert.ok(await page.locator(".shop-messages .alert").count() > 0, "the page shows pretix's message");
+    // The header keeps its height, so the column does not move with it.
+    const height = () => page.locator(".shop-header").evaluate((h) => h.getBoundingClientRect().height);
+    const before = await height();
     const stepper = page.locator(".ticket .stepper").first();
     await stepper.locator("button.plus").click();
     await waitFor(page, () => document.querySelector("a.basket-status .count")?.textContent.trim() === "1");
     assert.equal(page.posts.length, 1, "one press posted once");
+    assert.equal(await height(), before, "the header keeps its height as its basket appears");
+    assert.equal(await page.locator(".shop-messages .alert").count(), 0, "the message goes once a ticket is reserved");
     await stepper.locator("button.plus").click();
     await stepper.locator("button.plus").click();
     await waitFor(page, () => document.querySelector("a.basket-status .count")?.textContent.trim() === "3");
@@ -141,6 +160,7 @@ async function checkStepper(context) {
     for (let i = 0; i < 3; i++) await stepper.locator("button.minus").click();
     await waitFor(page, () => document.querySelector("a.basket-status") === null);
     assert.equal(await page.locator("#cart-dialog").count(), 0, "an empty basket takes the pop-up away");
+    assert.equal(await height(), before, "the header keeps its height as its basket goes");
     assert.equal(await stepper.locator("input").inputValue(), "0", "the stepper stays at 0");
     assert.equal(await page.evaluate(() => window.__submits), 0, "no form was submitted");
     assert.deepEqual(page.navigations, [], "the event page never navigates");

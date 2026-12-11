@@ -13,7 +13,8 @@
  * but could not be taken in place, or a page that sends the buyer on (a
  * checkout step whose basket is now empty). Without scripts, or when the form
  * could not be sent here, it is sent the ordinary way. An opened fold in the
- * swapped-in page (the pay page's basket) stays open.
+ * swapped-in page (the pay page's basket) stays open, and the messages the
+ * page came with go, as they were about the basket as it was.
  *
  * The event page's form (data-live-basket) reserves as its steppers count:
  * shortly after the last change, the whole form is sent to cart.set in the
@@ -119,6 +120,9 @@ let syncing = false;
 // steppers unless `steppers` is false. Without a region, the pop-up is taken
 // as it comes.
 function take(doc, region, { steppers = true } = {}) {
+    // The page's messages were about the basket as it was.
+    const messages = document.querySelector(".shop-messages");
+    if (messages) messages.replaceChildren();
     const dialog = document.getElementById("cart-dialog");
     swap(document.querySelector(".shop-header > a.basket-status"),
         doc.querySelector(".shop-header > a.basket-status"),
