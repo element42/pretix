@@ -120,6 +120,7 @@
             <legend>{% trans "Tax settings" %}</legend>
             {% bootstrap_field form.tax_rounding layout="control" %}
             {% bootstrap_field form.display_net_prices layout="control" %}
+            {% bootstrap_field form.show_included_tax layout="control" %}
         </fieldset>
         {% if "event.settings.tax:write" in request.eventpermset %}
             <div class="form-group submit-group">

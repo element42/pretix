@@ -37632,6 +37632,12 @@ msgstr "Weiter zur Kasse"
 msgid "We've added you to the waiting list. We will send an email to {email} as soon as you can order."
 msgstr "Wir haben dich auf die Warteliste gesetzt. Sobald du bestellen kannst, senden wir eine E-Mail an {email}."
 
+msgid "Show the taxes included in gross prices"
+msgstr "In Bruttopreisen enthaltene Steuern anzeigen"
+
+msgid "Shows under each gross price in the product list which taxes it includes, with their rate and name. Net prices always show the taxes that come on top."
+msgstr "Zeigt unter jedem Bruttopreis in der Produktliste, welche Steuern er enthält, mit Satz und Namen. Bei Nettopreisen werden die hinzukommenden Steuern immer angezeigt."
+
 #~ msgid "SSO provider:"
 #~ msgstr "SSO-Provider:"
 

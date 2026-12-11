@@ -40,3 +40,5 @@ TIME_FORMAT = 'H:i'
 WEEK_FORMAT = '\\W W, o'
 WEEK_DAY_FORMAT = 'D, M j'
 SHORT_MONTH_DAY_FORMAT = 'd.m.'
+# The event's day written out, on its page: "Sunday, 27th December 2026".
+EVENT_DAY_FORMAT = 'l, jS F Y'
