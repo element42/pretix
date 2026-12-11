@@ -69,7 +69,7 @@
                 {% if last_payment %}{{ last_payment_info }}{% endif %}
                 {% if can_pay %}
                     {% if last_payment %}
-                        <a class="btn-outline" href="{% eventurl event "presale:event.order.pay.change" secret=order.secret order=order.code %}">{% trans "Re-try payment or choose another payment method" %}</a>
+                        <a class="btn-outline" href="{% eventurl event "presale:event.order.pay.change" secret=order.secret order=order.code %}">{% trans "Choose another payment method" %}</a>
                     {% else %}
                         <a class="btn-main" href="{% eventurl event "presale:event.order.pay.change" secret=order.secret order=order.code %}">{% trans "Pay now" %}</a>
                     {% endif %}

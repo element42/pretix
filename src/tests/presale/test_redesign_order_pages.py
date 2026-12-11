@@ -244,6 +244,13 @@ class OrderPagesTest(BaseOrdersTest):
         assert any('shop/js/copy' in src for src in scripts)
         assert not doc.select('main .row .col-md-6, main .dl-horizontal')
 
+    def test_a_started_payment_offers_another_method_in_plain_words(self):
+        doc = self.pending_bank_transfer()
+        other = doc.select_one('main .order-state a.btn-outline')
+        assert other.get_text(strip=True) == 'Choose another payment method'
+        assert other['href'] == self.order_url('pay/change')
+        assert 'Re-try' not in doc.select_one('main .order-state').get_text()
+
     def test_bank_transfer_details_show_their_qr_code_without_scripts(self):
         doc = self.pending_bank_transfer()
         figure = doc.select_one('main .order-state figure.qr-code')
