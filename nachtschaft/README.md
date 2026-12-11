@@ -34,36 +34,81 @@ A new pretix release comes in by merging its tag, never by rebasing.
 ## What the fork changes in pretix's own code
 
 A merge looks here first: these are the only places where a pretix release
-can conflict with the fork.
+can conflict with the fork. Paths below `src/pretix/presale/templates/` are
+written from `pretixpresale/`.
+
+### Tools and build
 
 | File | Change | Why |
 | --- | --- | --- |
-| `nachtschaft/` | the preview, the test runner, the package build (`flake.nix`: `packages.pretix`, `lib.withFork`, which compile `shop.css` with Tailwind) and this file | tools for the fork, not part of pretix |
-| `src/pretix/presale/templates/pretixpresale/legacy/` | pretix's three shop frames (`base.html`, `event/base.html`, `organizers/base.html`), moved here unchanged except for `data-frame="legacy"` and the paths they extend | pages not yet redesigned keep Bootstrap until their task moves them |
-| `src/pretix/presale/templates/pretixpresale/legacy/event_index.html` | pretix's event page, moved here unchanged | event series and seating plans keep it until they are redesigned |
-| `src/pretix/presale/templates/pretixpresale/event/index.html` | the event page in the shop's look: the event's head, a card per product with a stepper, one form that sets the basket and goes on to the checkout, the voucher's pop-up; pretix's basket box above it until the basket is redesigned | the redesign's event page |
-| `src/pretix/presale/templates/pretixpresale/{base,event/base,organizers/base}.html` | new frames in the shop's look, without Bootstrap or jQuery, with pretix's block names | the redesign's frame (`data-frame="shop"`) |
-| `src/pretix/presale/templates/pretixpresale/shop/` | the new frame's partials: messages, the footer (one centred row; pretix's credit reads "powered by pretix" in every language, still linking pretix.eu as pretix's licence asks) and the language menu (a button with the flag of the language in use; each language with its flag and its own name); the event page's head, product card, presale notice and voucher pop-up | |
-| shop templates that extend a frame (presale, paypal2, stripe) | point at `legacy/…` until redesigned | a page changes frame only when its task redesigns it |
-| `src/pretix/presale/templates/pretixpresale/fragment_cookie_consent.html` | the cookie dialog, split out of `fragment_modals.html` | both frames include it |
-| `src/pretix/presale/styles/shop.css` | the Tailwind source, built into `static/pretixpresale/shop/shop.build.css` (not checked in) | the new frame's stylesheet; outside `static/`, where collectstatic would fail on its `@import` |
-| `src/pretix/base/templatetags/locale.py` | a `language_flag` filter: the path of a language's flag-icons SVG, or nothing | the footer's language menu |
+| `nachtschaft/` | the preview, the test runner, the browser checks, the package build (`flake.nix`: `packages.pretix`, `lib.withFork`, which compile `shop.css` with Tailwind) and this file | tools for the fork, not part of pretix |
+| `src/pretix/presale/styles/shop.css` | the Tailwind source, built into `static/pretixpresale/shop/shop.build.css` | the new frame's stylesheet; outside `static/`, where collectstatic would fail on its `@import` |
+| `src/pretix/static/pretixpresale/shop/.gitignore` | ignores `shop.build.css` | the built stylesheet is not checked in |
+| `src/pretix/settings.py` | the `shop` field renderer beside pretix's | forms on the new frame render with `layout="shop"` |
+
+### Frames and templates
+
+| File | Change | Why |
+| --- | --- | --- |
+| `pretixpresale/legacy/` | pretix's frames (`base.html`, `event_base.html`, `organizer_base.html`) and its checkout frame (`checkout_base.html`), moved here unchanged except for `data-frame="legacy"` and the paths they extend; pretix's event page (`event_index.html`) and its waiting page (`waiting.html`), moved here unchanged | pages not yet redesigned keep Bootstrap; event series and seating plans keep pretix's event page; the admin keeps pretix's waiting page |
+| `pretixpresale/{base,event/base,organizers/base}.html` | new frames in the shop's look, without Bootstrap or jQuery, with pretix's block names | the redesign's frame (`data-frame="shop"`) |
+| `pretixpresale/shop/` | the new frame's partials: messages, the footer (one centred row; pretix's credit reads "powered by pretix" in every language, still linking pretix.eu as pretix's licence asks, and keeps a white-label name an admin entered), the language menu (a button with the flag of the language in use; each language with its flag and its own name); the event page's head, status, presale notice, product card and voucher pop-up; the basket, its time and the way back to the shop; the confirm texts and the forms per ticket; the order pages' head, status, event, details, cancellation terms, refunds and approval notice | the redesigned pages are built from them |
+| `event/index.html` | the event page in the shop's look: the event's head, a card per product with a stepper, one form that sets the basket and goes on to the checkout, the voucher's pop-up, the basket in the header and its pop-up | the redesign's event page |
+| `event/cart.html` (new) | the basket's own page | where the header's basket leads without scripts |
+| `event/checkout_base.html`, `checkout_questions.html`, `checkout_payment.html`, `checkout_confirm.html`, `checkout_payment_form_default.html` | the checkout in the shop's look, as two steps: the buyer's details, then pay, which places the order; the confirm page in the same look for a flow that still reaches it | the redesign's checkout |
+| `event/order_base.html` (new), `order.html`, `order_cancel.html`, `order_modify.html`, `order_pay.html`, `order_pay_change.html`, `order_pay_confirm.html`, `position.html`, `position_modify.html`, `fragment_downloads.html`, `fragment_order_status.html`, `payment_qr_codes.html` | the order and ticket pages in the shop's look, on one frame for orders (`order_base.html`); payment QR codes drawn on the server | the redesign's order pages |
+| `event/voucher.html`, `voucher_form.html`, `waitinglist.html`, `waitinglist_remove.html`, `resend_link.html`, `cookies.html`, `offline.html`, `waiting.html`, `organizers/index.html`, `organizers/accessibility.html` | in the shop's look | the redesign's other pages |
+| `event/checkout_addons.html`, `checkout_customer.html`, `checkout_membership.html`, `order_change.html`, `order_change_confirm.html`, `order_giftcard.html`, `position_change.html`, `position_change_confirm.html`, `position_giftcard.html`, `timemachine.html`; `organizers/calendar*.html`, `organizers/customer_*.html`; `pretixplugins/paypal2/pay.html`, `pretixplugins/stripe/sca.html`, `sca_return.html` | extend `legacy/…` | a page changes frame only when it is redesigned |
+| `fragment_cookie_consent.html` (new), `fragment_modals.html` | the cookie dialog, split out of `fragment_modals.html` | both frames include it |
+| `pretixplugins/banktransfer/checkout_payment_form.html`, `fragment_bank_details.html` (new), `pending.html` | the bank account shows only once the order is placed, in a small table with a copy button per line | the buyer transfers to an order, not to a basket |
+
+### Static files
+
+| File | Change | Why |
+| --- | --- | --- |
 | `src/pretix/static/pretixpresale/shop/vendor/` | Font Awesome Free 7.1.0 (solid icons; from XYZA's copy, with the owner's permission) and 34 flags of flag-icons 7.6.0 (MIT), each with its licence | the new frame's icons and the language menu's flags, served as files |
-| `src/pretix/static/pretixpresale/shop/js/` | `forms.js` (a form's messages under the field instead of the browser's bubble), `menus.js` (Escape, a press outside and one open menu at a time), `stepper.js` (– and + around a quantity), `choose.js` (greys the main button while nothing is chosen), `dialog.js` (opens a `<dialog>` from a link) and `asynctask.js` (sends a pretix task form in the background and follows its JSON) | the new frame's scripts, loaded as modules |
+| `src/pretix/static/pretixpresale/shop/js/` | `forms.js` (a form's messages under the field instead of the browser's bubble), `menus.js` (Escape, a press outside and one open menu at a time), `stepper.js` (– and + around a quantity), `choose.js` (greys the main button while nothing is chosen), `dialog.js` (opens a `<dialog>` from a link), `asynctask.js` (sends a pretix task form in the background and follows its JSON), `basket.js` (changes the basket in place), `countdown.js` (the basket's time left), `copy.js` (copy buttons), `payment.js` (the pay button names the chosen method's amount) and `questions.js` (shows a question only while it applies, as pretix's scripts do on the legacy frame) | the new frame's scripts, loaded as modules |
+
+### Python
+
+| File | Change | Why |
+| --- | --- | --- |
+| `src/pretix/base/context.py` | `get_powered_by_parts`: the white-label name and link and the source code's address, for a frame that lays the credit out itself | the new footer keeps pretix's licence notices |
+| `src/pretix/base/forms/questions.py` | `NamePartsWidget` can give each part its own label, in a fieldset whose legend, for screen readers only, is the question's label | the shop's name fields |
 | `src/pretix/base/services/cart.py` | `CartManager.set_quantities` and the task `set_cart_quantities`; the free price's parsing moves into `CartManager._custom_price`, which adding uses as before | the basket sets each product's quantity in one step |
-| `src/pretix/presale/views/cart.py` | `CartSet`, `CartAdd` with its posted items read through `_items_from_post`, and `_quantities_from_post_data`; `RedeemView` annotates its items as the event page does | the basket's steppers post the quantity they show |
-| `src/pretix/presale/urls.py` | `cart/set` beside each `cart/add`, named `event.cart.set` | |
+| `src/pretix/base/settings.py` | `shop_background_image` and `shop_background_style` (event and organiser); `show_included_tax` (default on) | the shop's background; an event can leave out the taxes included in gross prices |
+| `src/pretix/base/templatetags/html_time.py` | `html_event_date`: an event within one day (or ending the night after) as its day written out, in the language's `EVENT_DAY_FORMAT` | the event page's date, with the times on the line under it |
+| `src/pretix/base/templatetags/locale.py` | a `language_flag` filter: the path of a language's flag-icons SVG, or nothing | the footer's language menu |
+| `src/pretix/base/templatetags/qr_svg.py` (new) | `qr_svg`: a QR code as inline SVG | payment QR codes without scripts |
+| `src/pretix/base/templatetags/versioned_static.py` (new) | `versioned_static`: a static file's address with a version from its contents | the shop's files keep their names between releases |
+| `src/pretix/base/views/tasks.py` | `waiting_template`: the shop's waiting page for the shop, pretix's for the rest | the page while a task runs without scripts |
+| `src/pretix/helpers/formats/{en,de}/formats.py`, `nl/` (new) | `EVENT_DAY_FORMAT` per language ("Sunday, 27th December 2026", "Sonntag, 27. Dezember 2026", "zondag 27 december 2026") | the event page's date |
+| `src/pretix/control/forms/event.py`, `organizer.py`, `control/templates/pretixcontrol/event/settings.html`, `event/tax.html`, `organizers/edit.html` | the background's fields on the design settings; `show_included_tax` on the tax settings | the admin sets them |
+| `src/pretix/control/views/event.py` | copying the organiser's design settings skips one the organiser has not set | an event without its own image follows the organiser's |
 | `src/pretix/presale/checkoutflow.py` | `OrderPlacementMixin`, taken out of `ConfirmStep`; `PaymentStep` uses it to place the order when its post carries `place_order=1`, the confirm texts' checkboxes and the total the buyer saw (`shown_total`, before a method's fee); its context gains `confirm_messages`, `confirm_page_content` and `shown_total` | the pay page chooses the method and places the order in one step; without `place_order` pretix's two steps work as before |
+| `src/pretix/presale/context.py`, `shop_theme.py` (new), `views/theme.py` | `shop_theme`: an event's or organiser's design settings as the CSS variables `shop.css` reads, served as a stylesheet with a version in its address | the shop's colours, font, radius and background |
+| `src/pretix/presale/forms/renderers.py` | `ShopFieldRenderer`: fields one under the other, errors and help as text the field names, pretix's classes and required marks | forms on the new frame |
+| `src/pretix/presale/forms/waitinglist.py` | a single product to wait for is a hidden field | no choice to make |
 | `src/pretix/presale/signals.py`, `doc/development/api/general.rst` | three signals: `item_price_note` (a line under a price), `item_listing_overrides` (a product's availability words and whether its price shows) and `waitinglist_info` (the waiting list's explanation) | a plugin can say what a fee is, list products before their sale and explain its own waiting list |
-| `src/pretix/presale/productlist.py`, `src/pretix/presale/views/event.py` | `annotate_listing` gives each listed item and variation `price_notes` and `listing` from the signals; the event page calls it | the event page and the voucher page show the same notes and states |
-| `src/pretix/presale/shop_products.py`, `src/pretix/presale/views/event.py` | `product_rows` and `cart_quantities`: a row per product and variation with its price, state, quota left and the basket's count; `EventIndex` serves the legacy page for event series and seating plans | the event page's cards and steppers |
-| `src/pretix/presale/views/waiting.py` | the context gains `waitinglist_info`, for the item and variation in the query | |
-| `src/tests/presale/test_redesign_frames.py` | tests for which frame each page uses, and for the new frame | |
-| `src/tests/presale/test_redesign_cart_set.py` | tests for setting the basket's quantities | |
-| `src/tests/presale/test_redesign_checkout.py` | tests for placing the order from the payment step | |
-| `src/tests/presale/test_redesign_signals.py` | tests for the three shop signals | |
-| `src/tests/presale/test_redesign_event_page.py` | tests for the event page | |
+| `src/pretix/presale/productlist.py` | `annotate_listing` gives each listed item and variation `price_notes` and `listing` from the signals | the event page and the voucher page show the same notes and states |
+| `src/pretix/presale/shop_products.py` (new) | `product_rows` and `cart_quantities`: a row per product and variation with its price, state, quota left and the basket's count | the event page's cards and steppers |
+| `src/pretix/presale/shop_basket.py` (new) | `shop_basket` and `order_basket`: the basket as lines the buyer changes as one, and an order's as the same lines without buttons | the basket in the header, pop-up, page and pay step; the order pages |
+| `src/pretix/presale/urls.py` | `cart/` (`event.cart.page`); `cart/set` beside each `cart/add`, named `event.cart.set`; `shop-theme.css` for events and organisers | |
+| `src/pretix/presale/views/__init__.py`, `views/checkout.py`, `views/event.py` | `release_expired_cart`: the event page and each checkout step, on a page load, empty a basket whose time has run out and say so | when the timer ends the tickets go back; a form sent from an older page keeps pretix's re-check |
+| `src/pretix/presale/views/cart.py` | `CartPage` (the basket's page), `CartSet`, `CartAdd` with its posted items read through `_items_from_post`, and `_quantities_from_post_data`; `RedeemView` annotates its items as the event page does | the basket's steppers post the quantity they show |
+| `src/pretix/presale/views/event.py` | `EventIndex` serves the legacy page for event series and seating plans, and adds the product rows and the basket | the event page |
+| `src/pretix/presale/views/order.py` | the order's basket in the context | the order pages |
+| `src/pretix/presale/views/waiting.py` | the context gains `waitinglist_info`, for the item and variation in the query; the confirmation no longer says the product is available "again" | the list also takes sign-ups before the sale |
+| `src/pretix/locale/{nl,nl_Informal,de,de_Informal}/LC_MESSAGES/django.po` | the redesign's texts, the scripts' words among them (they reach the scripts through data attributes), and pretix's own texts the redesigned pages use that the Dutch catalogue lacked | every redesigned page in Dutch and German, formal and informal |
+
+### Tests
+
+| File | Change | Why |
+| --- | --- | --- |
+| `src/tests/presale/test_redesign_*.py` (new) | the frames, the basket, setting its quantities, the checkout and placing the order, the event page, the order and other pages, the field renderer, the expired reservation, the theme, the signals and the translations | the redesign's tests |
 | `src/tests/presale/test_event.py` | `ItemDisplayTest` reads the new event page's classes (`.ticket-name`, `.ticket-price`, `article.ticket`, `.tickets-title`) and compares "SOLD OUT" without case | the same assertions on the new markup |
+| `src/tests/presale/test_cart.py`, `test_widget.py` | read the basket's new classes (`.basket .basket-line`) | the same assertions on the new markup |
+| `src/tests/presale/test_checkout.py` | baskets that the tests expect to be taken still have time left; the details page shows the time left in place of the basket | an expired basket is released on the next page load |
 | `src/tests/testdummy/` | the test provider can redirect before the order (`testdummy_redirect_prepare`); a checkout step after payment (`testdummy_extra_step`) and a confirm page notice (`testdummy_confirm_content`), each only with its setting; a receiver for each shop signal (`testdummy_price_note`, `testdummy_listing`, `testdummy_listing_text` for an answer that is no dictionary, `testdummy_waitinglist_info`); receivers for the front page's top and bottom (`testdummy_front_page`) | for the payment step's and the shop signals' tests |
 
 Everything else is pretix's own code, unchanged.
@@ -73,22 +118,59 @@ source without the flake runs, before `collectstatic`,
 `tailwindcss --input src/pretix/presale/styles/shop.css --output src/pretix/static/pretixpresale/shop/shop.build.css --minify`
 (Tailwind 4). Without it every redesigned page fails to find the stylesheet.
 
+## The shop's frames
+
+While the redesign runs, the shop has two frames:
+
+- **The new frame** (`data-frame="shop"`): `pretixpresale/base.html`, with
+  `event/base.html` and `organizers/base.html` on it. Tailwind
+  (`shop.css`), the shop's scripts as modules, no Bootstrap or jQuery, no
+  inline script or style, and pretix's block names, so a page keeps its
+  blocks when it moves. Its pages are built from the partials in `shop/`.
+- **The legacy frame** (`data-frame="legacy"`): pretix's own frames, kept in
+  `legacy/` as they were. Pages not yet redesigned extend it: the add-ons,
+  customer and membership steps, changing an order or a ticket, gift cards,
+  the time machine, the calendars, customer accounts, the payment
+  providers' own pages, and pretix's event page for event series and
+  seating plans.
+
+`src/tests/presale/test_redesign_frames.py` lists every shop template in
+exactly one of `REDESIGNED` and `LEGACY`, and fails when a template is in
+neither or extends the other list's frame.
+
+A page moves to the new frame in one change:
+
+1. Its template extends `pretixpresale/event/base.html` (or
+   `organizers/base.html`) instead of `legacy/…`, and is rewritten from the
+   `shop/` partials and `shop.css`'s classes. Forms render with
+   `layout="shop"`. pretix's field names, ids and class hooks stay, so
+   pretix's tests and plugins still find them.
+2. The page works without JavaScript: its scripts only improve it.
+3. Its name moves from `LEGACY` to `REDESIGNED`.
+   `test_redesign_translations.py` then reads its texts and fails on any
+   missing from the Dutch and German catalogues, formal and informal.
+4. `nachtschaft/browser/check.cjs` gains the page, so the browser check
+   screenshots it, runs axe and opens it without JavaScript.
+
 ## Tools
 
 - `nachtschaft/preview.sh start|stop|restart|manage …`: the preview at
   `http://10.1.2.10:$PREVIEW_PORT/nachtschaft/` (default port 8095; the
   redesign uses 8097). It runs the plugin's demo (`nachtschaft_demo`: the
   events before, headstart and open), and pretix is built from this checkout.
-  `PLUGIN_REF=<branch>` builds the plugin from that branch. Until the
-  plugin's `feat/modern-redesign` carries `nachtschaft_demo`, start it with
-  `PLUGIN_REF=chore/shop-preview`. Admin:
+  `PLUGIN_REF=<branch>` builds the plugin from that branch; the redesign
+  uses `PLUGIN_REF=feat/modern-redesign-plugin-css` until the plugin's
+  redesign is merged. `restart` keeps the database: after a change to the
+  demo, run `preview.sh manage nachtschaft_demo --preview`. Admin:
   `demo@nachtschaft.test` / `demo`.
 - `nachtschaft/test.sh [pytest arguments]`: pretix's tests from this checkout
-  against its built pretix, under eos's memory cap. By default it runs
-  pretix's shop tests (`tests/presale`).
-- `nachtschaft/browser-check.sh [event URL] [screenshot directory]`: the new
-  frame in Chromium against a running preview (default
-  `http://10.1.2.10:$PREVIEW_PORT/nachtschaft/open/`), under eos's memory
-  cap: the form messages, the muted button, the footer row and the language
-  menu (`browser/frame.cjs`), on the page as a buyer gets it, with every
-  stylesheet it loads. The page never submits or navigates.
+  against its built pretix, in an `e42 heavy` slot under eos's memory cap.
+  By default it runs pretix's shop tests (`tests/presale`). `TEST_MEM`
+  (default 3G) and `TEST_TIMEOUT` (default 30m) size the slot: the whole
+  suite (`nachtschaft/test.sh tests`) takes `TEST_MEM=8G` and a few hours.
+- `nachtschaft/browser-check.sh [URL] [screenshot directory]`: a check of the
+  shop in Chromium against a running preview, under eos's memory cap. `CHECK`
+  names it (default `frame`); `CHECK=check` goes through every page at phone
+  and desktop width, with axe and without JavaScript. No check lets a page
+  submit a form or navigate. `nachtschaft/browser/README.md` lists the
+  checks and how to run `check`.
