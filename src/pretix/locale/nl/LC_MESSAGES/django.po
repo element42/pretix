@@ -37590,10 +37590,10 @@ msgstr ""
 #, python-brace-format
 msgid ""
 "We've added you to the waiting list. We will send an email to {email} as "
-"soon as this product gets available again."
+"soon as you can order."
 msgstr ""
-"We hebben u toegevoegd aan de wachtlijst. Zodra dit product weer beschikbaar "
-"is, sturen we een e-mail naar {email}."
+"We hebben u toegevoegd aan de wachtlijst. Zodra u kunt bestellen, sturen "
+"we een e-mail naar {email}."
 
 #: pretix/presale/views/waiting.py
 msgid "We could not find you on our waiting list."
@@ -37654,6 +37654,11 @@ msgstr "Kosovo"
 #: pretix/presale/templates/pretixpresale/event/order.html
 msgid "Choose another payment method"
 msgstr "Selecteer een andere betalingsmethode"
+
+#: pretix/presale/templates/pretixpresale/event/index.html
+#: pretix/presale/templates/pretixpresale/event/voucher.html
+msgid "Proceed to checkout"
+msgstr "Doorgaan naar afrekenen"
 
 #~ msgid "SSO provider:"
 #~ msgstr "SSO-provider:"

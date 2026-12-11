@@ -206,8 +206,9 @@ class WaitingView(EventViewMixin, FormView):
         form.save()
         form.instance.log_action("pretix.event.orders.waitinglist.added")
         messages.success(self.request, _(
+            # The list also takes sign-ups before the sale opens.
             "We've added you to the waiting list. We will send an email "
-            "to {email} as soon as this product gets available again."
+            "to {email} as soon as you can order."
         ).format(email=form.instance.email))
         return super().form_valid(form)
 

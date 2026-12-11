@@ -211,6 +211,29 @@ class OtherPagesTest(EventTestMixin, TestCase):
         assert values == {str(self.sold_out.pk), str(other.pk)}
         assert doc.select_one('main .panel-title') is None
 
+    def test_waitinglist_sign_up_promises_an_email_once_one_can_order(self):
+        # The list also takes sign-ups before the sale opens: the message
+        # promises an email once ordering is possible, not "available again".
+        email = 'wait@example.org'
+        for locale, expected in (
+            ('en', "We've added you to the waiting list. We will send an email to %s "
+                   "as soon as you can order." % email),
+            ('nl', "We hebben u toegevoegd aan de wachtlijst. Zodra u kunt bestellen, "
+                   "sturen we een e-mail naar %s." % email),
+            ('nl-informal', "We hebben je toegevoegd aan de wachtlijst. Zodra je kunt bestellen, "
+                            "sturen we een e-mail naar %s." % email),
+        ):
+            with scopes_disabled():
+                WaitingListEntry.objects.filter(event=self.event).delete()
+            self.event.settings.locales = [locale]
+            self.event.settings.locale = locale
+            response = self.client.post(
+                self.base() + 'waitinglist/?item=%d' % self.sold_out.pk,
+                {'email': email, 'itemvar': str(self.sold_out.pk)}, follow=True,
+            )
+            assert response.status_code == 200, locale
+            assert [str(m) for m in response.context['messages']] == [expected], locale
+
     def test_waitinglist_remove_page_new_frame(self):
         with scopes_disabled():
             voucher = self.event.vouchers.create(code='SPOTFREE', item=self.sold_out)

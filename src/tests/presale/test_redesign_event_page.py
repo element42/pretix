@@ -214,6 +214,13 @@ class EventPageTest(EventTestMixin, TestCase):
         assert button.get_text(' ', strip=True) == 'Proceed to checkout'
         assert 'data-cart-empty' in form.attrs
 
+    def test_checkout_button_in_dutch(self):
+        for locale in ('nl', 'nl-informal'):
+            self.event.settings.locales = [locale]
+            self.event.settings.locale = locale
+            button = self.page().select_one('main form button.btn-main[type="submit"]')
+            assert button.get_text(' ', strip=True) == 'Doorgaan naar afrekenen', locale
+
     def test_sold_out_and_available_from_states(self):
         self.product('Gone', size=0)
         self.product('Free gone', price='0.00', size=0)
