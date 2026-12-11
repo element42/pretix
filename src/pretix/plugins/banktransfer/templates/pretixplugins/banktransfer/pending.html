@@ -1,41 +1,70 @@
 {% load i18n %}
 {% load l10n %}
-{% load commadecimal %}
-{% load dotdecimal %}
 {% load ibanformat %}
 {% load money %}
-{% load unidecode %}
 {% load rich_text %}
-{% load eventurl %}
-
+{% comment %}
+    What a buyer needs to pay by bank transfer: the organizer's note, then the
+    reference code, the amount and the account as a small table, label beside
+    value. The reference code stands out, because the payment is matched by
+    it. The code, the amount and the IBAN each have a copy button, for pasting
+    into a banking app; copy.js shows them where the browser can copy, so
+    without scripts they stay hidden. The QR code for banking apps follows.
+{% endcomment %}
 {% if pending_description %}
-    {{ pending_description|rich_text }}
+    <div class="prose-shop text-sm">{{ pending_description|rich_text }}</div>
 {% endif %}
 <p>{% blocktrans trimmed %}
     Please transfer the full amount to the following bank account:
 {% endblocktrans %}</p>
-
-<div class="row">
-    <div class="{% if payment_qr_codes %}col-md-6{% else %}col-md-12{% endif %} col-xs-12">
-        <dl class="dl-horizontal">
-            <dt>{% trans "Reference code (important):" %}</dt><dd><b>{{ code }}</b></dd>
-            <dt>{% trans "Amount:" %}</dt><dd>{{ amount|money:event.currency }}</dd>
-            {% if settings.bank_details_type == "sepa" %}
-                <dt>{% trans "Account holder" %}:</dt><dd>{{ settings.bank_details_sepa_name }}</dd>
-                <dt>{% trans "IBAN" %}:</dt><dd>{{ settings.bank_details_sepa_iban|ibanformat }}</dd>
-                <dt>{% trans "BIC" %}:</dt><dd>{{ settings.bank_details_sepa_bic }}</dd>
-                <dt>{% trans "Bank" %}:</dt><dd>{{ settings.bank_details_sepa_bank }}</dd>
-            {% endif %}
-        </dl>
-        {% if details %}
-            {{ details | rich_text }}
-        {% endif %}
-        <p class="text-muted">
-            {% trans "There is no further action required on this website." %}
-            {% trans "We will send you an email as soon as we received your payment." %}
-        </p>
+<dl class="bank-details">
+    <div class="bank-row bank-row-key">
+        <dt>{% trans "Reference code" %}</dt>
+        <dd>
+            <span class="value">{{ code }}</span>
+            <button type="button" class="copy-btn" data-copy="{{ code }}" hidden
+                    aria-label="{% trans "Copy" %} {% trans "Reference code" %}"><i class="fa-solid fa-copy" aria-hidden="true"></i></button>
+        </dd>
     </div>
-    {% if payment_qr_codes %}
-        {% include "pretixpresale/event/payment_qr_codes.html" %}
+    <div class="bank-row">
+        <dt>{% trans "Amount" %}</dt>
+        <dd>
+            <span class="value">{{ amount|money:event.currency }}</span>
+            <button type="button" class="copy-btn" data-copy="{{ amount|floatformat:2 }}" hidden
+                    aria-label="{% trans "Copy" %} {% trans "Amount" %}"><i class="fa-solid fa-copy" aria-hidden="true"></i></button>
+        </dd>
+    </div>
+    {% if settings.bank_details_type == "sepa" %}
+        <div class="bank-row">
+            <dt>{% trans "Account holder" %}</dt>
+            <dd><span class="value">{{ settings.bank_details_sepa_name }}</span></dd>
+        </div>
+        <div class="bank-row">
+            <dt>{% trans "IBAN" %}</dt>
+            <dd>
+                <span class="value">{{ settings.bank_details_sepa_iban|ibanformat }}</span>
+                <button type="button" class="copy-btn" data-copy="{{ settings.bank_details_sepa_iban }}" hidden
+                        aria-label="{% trans "Copy" %} {% trans "IBAN" %}"><i class="fa-solid fa-copy" aria-hidden="true"></i></button>
+            </dd>
+        </div>
+        <div class="bank-row">
+            <dt>{% trans "BIC" %}</dt>
+            <dd><span class="value">{{ settings.bank_details_sepa_bic }}</span></dd>
+        </div>
+        <div class="bank-row">
+            <dt>{% trans "Bank" %}</dt>
+            <dd><span class="value">{{ settings.bank_details_sepa_bank }}</span></dd>
+        </div>
     {% endif %}
-</div>
+</dl>
+<p class="sr-only" role="status" data-copy-status data-copied="{% trans "Copied" %}"></p>
+{% if details %}
+    <div class="prose-shop text-sm">{{ details|rich_text }}</div>
+{% endif %}
+<p class="text-sm text-muted">
+    {% trans "There is no further action required on this website." %}
+    {% trans "We will send you an email as soon as we received your payment." %}
+</p>
+{% if payment_qr_codes %}
+    {% include "pretixpresale/event/payment_qr_codes.html" %}
+{% endif %}

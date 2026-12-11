@@ -30,6 +30,7 @@
 {% block custom_header %}
     {{ block.super }}
     <script type="module" src="{% versioned_static "pretixpresale/shop/js/asynctask.js" %}"></script>
+    <script type="module" src="{% versioned_static "pretixpresale/shop/js/copy.js" %}"></script>
 {% endblock %}
 {% block header %}
     <a href="{% eventurl event "presale:event.index" %}" class="shop-back">

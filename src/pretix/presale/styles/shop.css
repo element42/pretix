@@ -649,6 +649,37 @@
     .line-answers .details-list {
         @apply mt-2;
     }
+    /* A bank transfer's details: label beside value, the reference code first and highlighted. */
+    .bank-details {
+        @apply flex flex-col divide-y divide-white/10 rounded-xl bg-white/5 text-left text-sm;
+    }
+    .bank-row {
+        @apply grid grid-cols-[7.5rem_1fr] items-center gap-3 px-4 py-2.5;
+    }
+    .bank-row dt {
+        @apply text-muted;
+    }
+    .bank-row dd {
+        @apply flex min-w-0 items-center justify-between gap-2;
+    }
+    .bank-row .value {
+        @apply break-words tabular-nums;
+    }
+    .bank-row-key .value {
+        @apply font-mono text-base font-semibold tracking-wide text-white;
+    }
+    .copy-btn {
+        @apply flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-muted hover:bg-panel hover:text-white;
+    }
+    .copy-btn[hidden] {
+        @apply hidden;
+    }
+    .copy-btn.copied {
+        @apply text-emerald-300;
+    }
+    .copy-btn.copied i::before {
+        content: "\f00c";
+    }
     .details-list {
         @apply grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm;
     }

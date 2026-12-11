@@ -209,15 +209,39 @@ class OrderPagesTest(BaseOrdersTest):
         doc = self.page(self.order_url('change'))
         assert doc.select_one('html')['data-frame'] == 'legacy'
 
-    def test_bank_transfer_details_show_their_qr_code_without_scripts(self):
+    def pending_bank_transfer(self):
         self.event.settings.set('payment_banktransfer_bank_details_type', 'sepa')
-        self.event.settings.set('payment_banktransfer_bank_details_sepa_name', 'Nachtschaft')
+        self.event.settings.set('payment_banktransfer_bank_details_sepa_name', 'Example Foundation')
         self.event.settings.set('payment_banktransfer_bank_details_sepa_iban', 'NL91ABNA0417164300')
         self.event.settings.set('payment_banktransfer_bank_details_sepa_bic', 'ABNANL2A')
+        self.event.settings.set('payment_banktransfer_bank_details_sepa_bank', 'Example Bank')
         with scopes_disabled():
             self.order.payments.create(provider='banktransfer', amount=Decimal('23.00'), process_initiated=True,
                                        state=OrderPayment.PAYMENT_STATE_CREATED)
-        doc = self.page(self.order_url())
+        return self.page(self.order_url())
+
+    def test_bank_transfer_details_stand_in_a_table_with_copy_buttons(self):
+        doc = self.pending_bank_transfer()
+        rows = doc.select('main .order-state dl.bank-details > div')
+        pairs = [(r.dt.get_text(strip=True), r.dd.select_one('.value').get_text(strip=True)) for r in rows]
+        labels = [label for label, _ in pairs]
+        assert labels == ['Reference code', 'Amount', 'Account holder', 'IBAN', 'BIC', 'Bank']
+        code = pairs[0][1]
+        assert code.endswith(self.order.code)
+        assert 'bank-row-key' in rows[0]['class']
+        assert pairs[3][1] == 'NL91 ABNA 0417 1643 00'
+        copies = {b['data-copy']: b for b in doc.select('main dl.bank-details button.copy-btn')}
+        assert set(copies) == {code, '23.00', 'NL91ABNA0417164300'}
+        for button in copies.values():
+            assert button['type'] == 'button'
+            assert button.has_attr('hidden')  # shown by copy.js only
+            assert button['aria-label'].startswith('Copy')
+        scripts = [s['src'] for s in doc.select('script[type="module"]')]
+        assert any('shop/js/copy' in src for src in scripts)
+        assert not doc.select('main .row .col-md-6, main .dl-horizontal')
+
+    def test_bank_transfer_details_show_their_qr_code_without_scripts(self):
+        doc = self.pending_bank_transfer()
         figure = doc.select_one('main .order-state figure.qr-code')
         assert figure.select_one('svg')
         assert not doc.select('main script[type="application/json"]')
