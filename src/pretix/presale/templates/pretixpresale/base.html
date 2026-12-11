@@ -52,7 +52,7 @@
       data-message-email="{% trans "Enter a valid email address." %}"
       data-message-invalid="{% trans "Enter a valid value." %}">
 {% if shop_theme.background_image %}<div class="shop-backdrop" aria-hidden="true"></div>{% endif %}
-{{ html_page_header|safe }}
+{% if html_page_header %}<div class="shop-layer">{{ html_page_header|safe }}</div>{% endif %}
 <a href="#content" class="skip-link">{% trans "Skip to main content" %}</a>
 <div class="shop-column">
     {% block above %}{% endblock %}
@@ -73,6 +73,6 @@
 {% if request.session.iframe_session %}
     <script src="{% static "iframeresizer/iframeResizer.contentWindow.js" %}"></script>
 {% endif %}
-{{ html_foot|safe }}
+{% if html_foot %}<div class="shop-layer">{{ html_foot|safe }}</div>{% endif %}
 </body>
 </html>

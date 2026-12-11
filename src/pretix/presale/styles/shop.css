@@ -42,11 +42,13 @@
  * The background image (--shop-bg-image), behind every page, under a dark
  * veil that keeps white text readable. The page's class picks the style:
  * shop-bg-darkened shows the image as it is, shop-bg-blurred blurs it into
- * the page.
+ * the page. It is the bottom layer at z-index 0 and the page stacks above it
+ * (.shop-column, .shop-layer): Safari on the Mac drops a negative layer behind
+ * the panels' backdrop-filter and shows the bare page colour.
  */
 @layer components {
     .shop-backdrop {
-        @apply pointer-events-none fixed inset-0 -z-10 bg-cover bg-center;
+        @apply pointer-events-none fixed inset-0 z-0 bg-cover bg-center;
         background-image: var(--shop-bg-image);
     }
     .shop-backdrop::after {
@@ -65,7 +67,10 @@
 /* The frame: one centred column with a header, the page and a footer. */
 @layer components {
     .shop-column {
-        @apply mx-auto flex min-h-dvh w-full max-w-[600px] flex-col gap-4 px-4 py-6;
+        @apply relative z-10 mx-auto flex min-h-dvh w-full max-w-[600px] flex-col gap-4 px-4 py-6;
+    }
+    .shop-layer {
+        @apply relative z-10;
     }
     .skip-link {
         @apply sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-full focus:bg-white focus:px-4 focus:py-2 focus:text-black;

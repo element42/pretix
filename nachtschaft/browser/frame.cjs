@@ -1,6 +1,6 @@
-// The shop frame in a browser: the form messages under a field, the muted
-// button, the footer row and the language menu, on the event's resend page,
-// and the event page's form sending again after Back.
+// The shop frame in a browser: the backdrop's layer, the form messages under
+// a field, the muted button, the footer row and the language menu, on the
+// event's resend page, and the event page's form sending again after Back.
 // Run through nachtschaft/browser-check.sh against a running preview:
 // node frame.cjs <event URL> [screenshot directory].
 //
@@ -192,6 +192,18 @@ async function checkFooter(page) {
     await shot(page, "footer.png");
 }
 
+// The backdrop is the page's bottom layer without a negative z-index: Safari
+// on the Mac drops a negative layer behind the panels' backdrop-filter and
+// shows the bare page colour. The column stacks above it.
+async function checkBackdrop(page) {
+    const layers = await page.evaluate(() => {
+        const z = (selector) => getComputedStyle(document.querySelector(selector)).zIndex;
+        return { backdrop: z(".shop-backdrop"), column: z(".shop-column") };
+    });
+    assert.ok(Number(layers.backdrop) >= 0, `the backdrop has no negative z-index (${layers.backdrop})`);
+    assert.ok(Number(layers.column) > Number(layers.backdrop), `the column stacks above the backdrop (${layers.column} over ${layers.backdrop})`);
+}
+
 async function checkMenu(page) {
     const menu = page.locator("details.language-menu");
     const summary = menu.locator("summary");
@@ -252,6 +264,7 @@ async function checkSendAfterBack(browser) {
     try {
         await checkSendAfterBack(browser);
         const desktop = await open(browser, { width: 1280, height: 900 });
+        await checkBackdrop(desktop);
         await checkFooter(desktop);
         await checkMenu(desktop);
         await checkForm(desktop);
