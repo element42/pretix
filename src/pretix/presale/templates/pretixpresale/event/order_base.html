@@ -1,0 +1,23 @@
+{% extends "pretixpresale/event/base.html" %}
+{% load i18n %}
+{% load eventurl %}
+{% comment %}
+    A page under an order (pay, change the payment method, cancel, change
+    details): the header links back to the order, or to the ticket from a
+    ticket's own page (block back), the page starts with its title (block
+    step_title) and fills block inner.
+{% endcomment %}
+{% block header %}
+    {% block back %}
+        <a href="{% eventurl event "presale:event.order" secret=order.secret order=order.code %}" class="shop-back">
+            <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>{% trans "Back to your order" %}
+        </a>
+    {% endblock %}
+{% endblock %}
+{% block header_right %}{% endblock %}
+{% block content %}
+    <div class="page-title">
+        <h1>{% block step_title %}{% endblock %}</h1>
+    </div>
+    {% block inner %}{% endblock %}
+{% endblock %}

@@ -1,99 +1,83 @@
 {% load i18n %}
 {% load eventurl %}
+{% load money %}
+{% comment %}
+    The tickets of an order, or of one attendee's position (position_page):
+    a row per ticket with its name, the attendee, date and seat, and a button
+    per ticket format once tickets can be downloaded. The buttons post in the
+    background (asynctask.js) and as a plain form without scripts. Gift cards
+    a line bought link to their page. While the buyer's email address is not
+    confirmed, or before the download date, a note says why there are no
+    buttons yet.
+{% endcomment %}
 {% if download_email_required %}
-    <div class="panel panel-primary">
-        <div class="panel-heading">
-            <h3 class="panel-title">
-                {% trans "Ticket download" %}
-            </h3>
-        </div>
-        <div class="panel-body text-center">
-            <h4>
-                <span class="fa fa-envelope text-muted fa-2x" aria-hidden="true"></span><br><br>
-                {% if event.settings.mail_attach_tickets %}
-                    {% trans "Please check your email account, we've sent you your tickets." %}
-                {% else %}
-                    {% trans "Please check your email account, we've sent you an email." %}
-                {% endif %}
-            </h4>
-            <p class="text-muted">
-                {% if position_page %}
-                    {% blocktrans trimmed %}
-                        You can download your tickets right here as soon as the person who placed the order clicked the
-                        link in the email they received to confirm the email address is valid.
-                    {% endblocktrans %}
-                {% elif not event.settings.mail_attach_tickets %}
-                    {% blocktrans trimmed %}
-                        If you click the link in our email, you will be able to download your tickets here.
-                    {% endblocktrans %}
-                {% else %}
-                    {% blocktrans trimmed %}
-                        If the email has no attachment, click the link in our email and you will be able to download
-                        them from here.
-                    {% endblocktrans %}
-                {% endif %}
-            </p>
-        </div>
-    </div>
-{% elif can_download and download_buttons and order.count_positions and tickets_with_download  %}
-    <div class="info-download">
-        <h3 class="sr-only">{% trans "Ticket download" %}</h3>
-        {% if tickets_with_download|length > 1 and can_download_multi %} {# never True on ticket page #}
-            <div>
-            {% for b in download_buttons %}
-                {% if b.multi %}
-                    <form action="{% eventurl event "presale:event.order.download.combined" secret=order.secret order=order.code output=b.identifier %}"
-                          method="post" data-asynctask data-asynctask-download class="download-btn-form">
-                        {% csrf_token %}
-                        <button type="submit"
-                                class="btn btn-lg {% if b.identifier == "pdf" %}btn-primary{% else %}btn-default{% endif %}">
-                            <span class="fa {{ b.icon }}" aria-hidden="true"></span> {{ b.multi_text }}
-                        </button>
-                    </form>
-                {% endif %}
-            {% endfor %}
-            </div>
-            <p class="help-block">
+    <div class="panel text-center info-download">
+        <p class="font-medium">
+            <i class="fa-solid fa-envelope text-muted" aria-hidden="true"></i>
+            {% if event.settings.mail_attach_tickets %}
+                {% trans "Please check your email account, we've sent you your tickets." %}
+            {% else %}
+                {% trans "Please check your email account, we've sent you an email." %}
+            {% endif %}
+        </p>
+        <p class="text-sm text-muted">
+            {% if position_page %}
                 {% blocktrans trimmed %}
-                Please have your ticket ready when entering the event.
+                    You can download your tickets right here as soon as the person who placed the order clicked the
+                    link in the email they received to confirm the email address is valid.
                 {% endblocktrans %}
-            </p>
-        {% elif tickets_with_download|length == 1 %}
-            <div>
-                {% for b in download_buttons %}
-                    <form action="{% if position_page %}{% eventurl event "presale:event.order.position.download" secret=position_page.web_secret order=order.code output=b.identifier pid=tickets_with_download.0.pk position=position_page.positionid %}{% else %}{% eventurl event "presale:event.order.download" secret=order.secret order=order.code output=b.identifier position=tickets_with_download.0.pk %}{% endif %}"
-                          method="post" data-asynctask data-asynctask-download
-                          class="download-btn-form{% if b.javascript_required %} requirejs{% endif %}">
-                        {% csrf_token %}
-                        <button type="submit"
-                                class="btn btn-lg {% if b.identifier == "pdf" %}btn-primary{% else %}btn-default{% endif %}">
-                            <span class="fa {{ b.icon }}" aria-hidden="true"></span> {{ b.long_text }}
-                        </button>
-                    </form>
+            {% elif not event.settings.mail_attach_tickets %}
+                {% blocktrans trimmed %}
+                    If you click the link in our email, you will be able to download your tickets here.
+                {% endblocktrans %}
+            {% else %}
+                {% blocktrans trimmed %}
+                    If the email has no attachment, click the link in our email and you will be able to download
+                    them from here.
+                {% endblocktrans %}
+            {% endif %}
+        </p>
+    </div>
+{% elif not can_download and plugins_allow_ticket_download and ticket_download_date and event.settings.ticket_download and order.status == 'p' %}
+    <div class="alert alert-info info-download">
+        {% blocktrans trimmed with date=ticket_download_date|date:"SHORT_DATE_FORMAT" %}
+            You will be able to download your tickets here starting on {{ date }}.
+        {% endblocktrans %}
+    </div>
+{% endif %}
+<section class="rows" aria-label="{% trans "Tickets" %}">
+    {% for line in cart.positions %}
+        <div class="row">
+            <i class="fa-solid {% if line.addon_to %}fa-plus{% else %}fa-ticket{% endif %} text-muted" aria-hidden="true"></i>
+            <div class="what">
+                <div class="font-medium">{{ line.item.name }}{% if line.variation %} · {{ line.variation }}{% endif %}</div>
+                {% if line.attendee_name or line.subevent or line.seat %}
+                    <div class="sub">
+                        {% if line.attendee_name %}{{ line.attendee_name }}{% endif %}
+                        {% if line.subevent %}{% if line.attendee_name %} · {% endif %}{{ line.subevent.name }}, {{ line.subevent.get_date_range_display }}{% endif %}
+                        {% if line.seat %}{% if line.attendee_name or line.subevent %} · {% endif %}{{ line.seat }}{% endif %}
+                    </div>
+                {% endif %}
+                {% for gc in line.owned_gift_cards.all %}
+                    <div class="sub">
+                        {% trans "Gift card" %} <code>{{ gc.secret }}</code> · {{ gc.value|money:gc.currency }} ·
+                        <a href="{% if position_page %}{% eventurl event "presale:event.order.position.giftcard" secret=position_page.web_secret order=order.code pk=gc.pk position=line.positionid %}{% else %}{% eventurl event "presale:event.order.giftcard" secret=order.secret order=order.code pk=gc.pk %}{% endif %}">{% trans "Details" %}</a>
+                    </div>
                 {% endfor %}
             </div>
-            <p class="help-block">
-                {% blocktrans trimmed %}
-                Please have your ticket ready when entering the event.
-                {% endblocktrans %}
-            </p>
-        {% else %}
-        <p class="text-muted">
-            {% blocktrans trimmed %}
-                Please have your ticket ready when entering the event.
-            {% endblocktrans %}<br>
-            {% blocktrans trimmed %}
-                Download your tickets using the buttons below.
-            {% endblocktrans %}
-        </p>
-        {% endif %}
-    </div>
-{% elif not can_download and plugins_allow_ticket_download and ticket_download_date and event.settings.ticket_download %}
-    {% if order.status == 'p' %}
-        <div class="alert alert-info info-download">
-            {% blocktrans trimmed with date=ticket_download_date|date:"SHORT_DATE_FORMAT" %}
-                You will be able to download your tickets here starting on {{ date }}.
-            {% endblocktrans %}
+            {% if can_download and line in tickets_with_download %}
+                <div class="downloads">
+                    {% for b in download_buttons %}
+                        <form action="{% if position_page %}{% eventurl event "presale:event.order.position.download" secret=position_page.web_secret order=order.code output=b.identifier pid=line.pk position=position_page.positionid %}{% else %}{% eventurl event "presale:event.order.download" secret=order.secret order=order.code output=b.identifier position=line.pk %}{% endif %}"
+                              method="post" data-asynctask data-asynctask-download class="download-btn-form{% if b.javascript_required %} requirejs{% endif %}">
+                            {% csrf_token %}
+                            <button type="submit" class="btn-chip" aria-label="{% blocktrans trimmed with ticket=line.item.name format=b.text %}{{ format }} for {{ ticket }}{% endblocktrans %}">
+                                <i class="fa-solid fa-download" aria-hidden="true"></i>{{ b.text }}
+                            </button>
+                        </form>
+                    {% endfor %}
+                </div>
+            {% endif %}
         </div>
-    {% endif %}
-{% endif %}
+    {% endfor %}
+</section>

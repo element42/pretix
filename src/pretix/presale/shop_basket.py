@@ -27,6 +27,9 @@ or variation with the same voucher and date, as ``event.cart.set`` counts
 them. pretix groups positions by price as well, so one line can join several
 of its groups. Add-ons and bundled products are shown without buttons, as
 their parent decides them; a seat has only a button that removes it.
+
+An order's basket (``order_basket``) has the same shape without buttons: a
+line per product, variation and date, with its count and total.
 """
 import dataclasses
 import sys
@@ -143,4 +146,29 @@ def shop_basket(request, cart) -> Optional[Basket]:
         lines=lines, fees=fees, total=cart['total'], net_total=cart['net_total'], tax_total=cart['tax_total'],
         count=cart['itemcount'], seconds_left=left, expires=cart.get('first_expiry'),
         payments=[(p['provider_name'], p['payment_amount']) for p in cart.get('current_selected_payments', [])],
+    )
+
+
+def order_basket(request, cart) -> Optional[Basket]:
+    """The lines and total of an order's ``get_cart()``, to show, or None without positions."""
+    groups = cart.get('positions') or []
+    if not groups:
+        return None
+    net = request.event.settings.display_net_prices
+    lines: List[BasketLine] = []
+    seen = {}
+    for pos in groups:
+        total = pos.net_total if net else pos.total
+        sub = bool(pos.addon_to_id or pos.is_bundled)
+        key = (pos.item_id, pos.variation_id, pos.subevent_id, sub)
+        if key in seen:
+            seen[key].count += pos.count
+            seen[key].total += total
+            continue
+        seen[key] = BasketLine(name=_name(pos), count=pos.count, total=total, subevent=pos.subevent, sub=sub)
+        lines.append(seen[key])
+    fees = [(_fee_label(f), f.net_value if net else f.value) for f in cart.get('fees', [])]
+    return Basket(
+        lines=lines, fees=fees, total=cart['total'], net_total=cart['net_total'], tax_total=cart['tax_total'],
+        count=cart['itemcount'], seconds_left=0, expires=None,
     )

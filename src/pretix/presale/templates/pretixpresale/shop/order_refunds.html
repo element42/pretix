@@ -1,0 +1,37 @@
+{% load i18n %}
+{% load money %}
+{% comment %}
+    The order's refunds, one line each: on its way, sent, or issued as a gift
+    card whose code the buyer can use on a next purchase.
+{% endcomment %}
+<section class="panel prose-shop text-sm" aria-label="{% trans "Refunds" %}">
+    {% for r in refunds %}
+        {% if r.state == "created" or r.state == "transit" %}
+            <p>{% blocktrans trimmed with amount=r.amount|money:request.event.currency %}
+                A refund of {{ amount }} will be sent out to you soon, please be patient.
+            {% endblocktrans %}</p>
+        {% elif r.state == "done" and r.provider == "giftcard" %}
+            <p>{% blocktrans trimmed with amount=r.amount|money:request.event.currency %}
+                We've issued your refund of {{ amount }} as a gift card. On your next purchase with
+                us, you can use the following gift card code during payment:
+            {% endblocktrans %}</p>
+            <p class="refund-gift-card-code text-center font-semibold"><code>{{ r.giftcard.secret }}</code></p>
+            {% if r.giftcard.value != r.amount %}
+                <p class="text-muted">{% blocktrans trimmed with value=r.giftcard.value|money:request.event.currency %}
+                    The current value of your gift card is {{ value }}.
+                {% endblocktrans %}</p>
+            {% endif %}
+            {% if r.giftcard.expires %}
+                <p class="text-muted">{% blocktrans trimmed with expiry=r.giftcard.expires|date:"SHORT_DATE_FORMAT" %}
+                    This gift card is valid until {{ expiry }}.
+                {% endblocktrans %}</p>
+            {% endif %}
+            {% if r.giftcard.conditions %}<p class="text-muted">{{ r.giftcard.conditions }}</p>{% endif %}
+        {% elif r.state == "done" %}
+            <p>{% blocktrans trimmed with amount=r.amount|money:request.event.currency %}
+                A refund of {{ amount }} has been sent to you. Depending on the payment method, please allow for up to 14 days until it shows up
+                on your statement.
+            {% endblocktrans %}</p>
+        {% endif %}
+    {% endfor %}
+</section>

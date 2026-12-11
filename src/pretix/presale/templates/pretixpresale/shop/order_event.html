@@ -1,0 +1,24 @@
+{% load i18n %}
+{% load eventurl %}
+{% comment %}
+    When and where: the event (or the date the order is for, in a series),
+    its location, and a link that adds it to a calendar.
+{% endcomment %}
+{% with ev=cart.positions.0.subevent|default:event %}
+    <section class="panel info-rows event-info" aria-label="{% trans "Event" %}">
+        <div class="info-row">
+            <span class="icon-tile"><i class="fa-solid fa-calendar-days" aria-hidden="true"></i></span>
+            <div>
+                <div class="font-medium">{{ ev.name }}</div>
+                <div class="text-sm text-muted">{{ ev.get_date_range_display_with_times_as_html }}</div>
+            </div>
+        </div>
+        {% if ev.location %}
+            <div class="info-row">
+                <span class="icon-tile"><i class="fa-solid fa-location-dot" aria-hidden="true"></i></span>
+                <div class="text-sm">{{ ev.location|linebreaksbr }}</div>
+            </div>
+        {% endif %}
+        <a class="small-link" href="{% if ev != event %}{% eventurl event "presale:event.ical.download" subevent=ev.pk %}{% else %}{% eventurl event "presale:event.ical.download" %}{% endif %}">{% trans "Add to Calendar" %}</a>
+    </section>
+{% endwith %}

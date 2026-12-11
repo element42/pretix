@@ -1,0 +1,48 @@
+{% load i18n %}
+{% load rich_text %}
+{% comment %}
+    The top of an order's page: a mark and a heading for its state, then the
+    order code and its status chip. A paid order says "You're in!", a pending
+    one "Almost done", an expired or canceled one says so. Straight after the
+    checkout ("thanks" or "paid" in the query) it adds the organizer's success
+    text and how to find the order again. With heading, that text replaces the
+    state's heading (the attendee's ticket page).
+{% endcomment %}
+<div class="order-hero">
+    {% if order.status == "p" and order.count_positions %}
+        <span class="mark mark-paid"><i class="fa-solid fa-check" aria-hidden="true"></i></span>
+        <h1>{% if heading %}{{ heading }}{% else %}{% trans "You're in!" %}{% endif %}</h1>
+    {% elif order.status == "n" %}
+        <span class="mark mark-pending"><i class="fa-solid fa-hourglass-half" aria-hidden="true"></i></span>
+        <h1>{% if heading %}{{ heading }}{% else %}{% trans "Almost done" %}{% endif %}</h1>
+    {% elif order.status == "e" %}
+        <span class="mark mark-closed"><i class="fa-solid fa-xmark" aria-hidden="true"></i></span>
+        <h1>{% trans "Order expired" %}</h1>
+    {% else %}
+        <span class="mark mark-closed"><i class="fa-solid fa-xmark" aria-hidden="true"></i></span>
+        <h1>{% trans "Order canceled" %}</h1>
+    {% endif %}
+    <p class="text-muted">
+        {% trans "Order" %} <strong class="text-white">{{ order.code }}</strong>
+        {% include "pretixpresale/shop/order_status.html" with order=order event=request.event %}
+        {% if order.testmode %}<span class="badge badge-warn">{% trans "TEST MODE" %}</span>{% endif %}
+    </p>
+    {% if order.status == "p" and order.count_positions and request.event.settings.mail_attach_tickets and not heading %}
+        <p class="text-sm text-muted">{% trans "Your tickets are also in your email." %}</p>
+    {% endif %}
+    {% if backend_user %}
+        <a class="small-link" href="{% url "control:event.order" event=request.event.slug organizer=request.organizer.slug code=order.code %}"
+           target="_blank">{% trans "View in backend" %}</a>
+    {% endif %}
+</div>
+{% if "thanks" in request.GET or "paid" in request.GET %}
+    <div class="panel prose-shop text-sm">
+        {% if request.event.settings.checkout_success_text %}
+            {{ request.event.settings.checkout_success_text|rich_text }}
+        {% endif %}
+        <p>{% blocktrans trimmed %}
+            Please bookmark or save the link to this exact page if you want to access your order later.
+            We also sent you an email to the address you specified containing the link to this page.
+        {% endblocktrans %}</p>
+    </div>
+{% endif %}

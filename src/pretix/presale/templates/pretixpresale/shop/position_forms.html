@@ -1,0 +1,21 @@
+{% load i18n %}
+{% load bootstrap3 %}
+{% comment %}
+    One panel per ticket with its questions and those of its add-ons, as on
+    the checkout's details page.
+{% endcomment %}
+{% for pos, forms in formgroups %}
+    <section class="form-panel" aria-labelledby="pos-title-{{ forloop.counter0 }}">
+        <h2 id="pos-title-{{ forloop.counter0 }}" class="panel-title">{{ pos.item.name }}{% if pos.variation %} · {{ pos.variation }}{% endif %}</h2>
+        {% for form in forms %}
+            <fieldset class="questions-form">
+                {% if form.pos.item != pos.item %}
+                    <legend>+ {{ form.pos.item.name }}{% if form.pos.variation %} · {{ form.pos.variation.value }}{% endif %}</legend>
+                {% else %}
+                    <legend class="sr-only">{{ pos.item.name }}{% if pos.variation %} · {{ pos.variation }}{% endif %}</legend>
+                {% endif %}
+                {% bootstrap_form form layout="shop" %}
+            </fieldset>
+        {% endfor %}
+    </section>
+{% endfor %}

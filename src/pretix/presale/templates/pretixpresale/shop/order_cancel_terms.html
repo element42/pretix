@@ -1,0 +1,105 @@
+{% load i18n %}
+{% load money %}
+{% load rich_text %}
+{% comment %}
+    What cancelling this order costs and how the refund comes back, as the
+    organizer set it up. The order page shows it folded above its links.
+{% endcomment %}
+{% if order.status == "p" and order.total != 0 %}
+    {% if request.event.settings.cancel_terms_paid %}
+        {{ request.event.settings.cancel_terms_paid|rich_text }}
+    {% elif request.event.settings.cancel_allow_user_paid_require_approval and request.event.settings.cancel_allow_user_paid_require_approval_fee_unknown %}
+        <p>
+            {% blocktrans trimmed %}
+                You can request to cancel this order.
+            {% endblocktrans %}
+            {% blocktrans trimmed %}
+                If your request is approved, the organizer will determine if you will receive a
+                full refund or if a cancellation fee is deducted according to their cancellation
+                policy.
+            {% endblocktrans %}
+            {% if request.event.settings.cancel_allow_user_paid_refund_as_giftcard == "force" %}
+                {% trans "The refund will be issued in form of a gift card that you can use for further purchases." %}
+            {% elif request.event.settings.cancel_allow_user_paid_refund_as_giftcard == "option" %}
+                {% trans "The refund can be issued to your original payment method or as a gift card." %}
+            {% elif request.event.settings.cancel_allow_user_paid_refund_as_giftcard == "off" %}
+                {% trans "The refund will be issued to your original payment method." %}
+            {% endif %}
+            {% trans "This will invalidate all tickets in this order." %}
+        </p>
+    {% elif order.user_cancel_fee >= order.total %}
+        <p>
+            {% if request.event.settings.cancel_allow_user_paid_require_approval %}
+                {% blocktrans trimmed %}
+                    You can request to cancel this order, but you will not receive a refund.
+                {% endblocktrans %}
+            {% else %}
+                {% blocktrans trimmed %}
+                    You can cancel this order, but you will not receive a refund.
+                {% endblocktrans %}
+            {% endif %}
+            {% trans "This will invalidate all tickets in this order." %}
+        </p>
+    {% elif order.user_cancel_fee %}
+        <p>
+            {% if request.event.settings.cancel_allow_user_paid_require_approval %}
+                {% blocktrans trimmed with fee=order.user_cancel_fee|money:request.event.currency %}
+                    You can request to cancel this order. If your request is approved, a cancellation
+                    fee of <strong>{{ fee }}</strong> will be kept and you will receive a refund of
+                    the remainder.
+                {% endblocktrans %}
+            {% else %}
+                {% blocktrans trimmed with fee=order.user_cancel_fee|money:request.event.currency %}
+                    You can cancel this order. In this case, a cancellation fee of <strong>{{ fee }}</strong>
+                    will be kept and you will receive a refund of the remainder.
+                {% endblocktrans %}
+            {% endif %}
+            {% if request.event.settings.cancel_allow_user_paid_refund_as_giftcard == "force" %}
+                {% trans "The refund will be issued in form of a gift card that you can use for further purchases." %}
+            {% elif request.event.settings.cancel_allow_user_paid_refund_as_giftcard == "option" %}
+                {% trans "The refund can be issued to your original payment method or as a gift card." %}
+            {% elif request.event.settings.cancel_allow_user_paid_refund_as_giftcard != "manually" %}
+                {% trans "The refund will be issued to your original payment method." %}
+            {% endif %}
+            {% trans "This will invalidate all tickets in this order." %}
+        </p>
+    {% else %}
+        <p>
+            {% if request.event.settings.cancel_allow_user_paid_require_approval %}
+                {% blocktrans trimmed %}
+                    You can request to cancel this order. If your request is approved, you get a full
+                    refund.
+                {% endblocktrans %}
+            {% else %}
+                {% blocktrans trimmed %}
+                    You can cancel this order and receive a full refund.
+                {% endblocktrans %}
+            {% endif %}
+            {% if request.event.settings.cancel_allow_user_paid_refund_as_giftcard == "force" %}
+                {% trans "The refund will be issued in form of a gift card that you can use for further purchases." %}
+            {% elif request.event.settings.cancel_allow_user_paid_refund_as_giftcard == "option" %}
+                {% trans "The refund can be issued to your original payment method or as a gift card." %}
+            {% elif request.event.settings.cancel_allow_user_paid_refund_as_giftcard != "manually" %}
+                {% trans "The refund will be issued to your original payment method." %}
+            {% endif %}
+            {% trans "This will invalidate all tickets in this order." %}
+        </p>
+    {% endif %}
+{% else %}
+    <p>
+        {% if request.event.settings.cancel_terms_unpaid %}
+            {{ request.event.settings.cancel_terms_unpaid|rich_text }}
+        {% elif order.total != 0 and order.user_cancel_fee %}
+            {% blocktrans trimmed with fee=order.user_cancel_fee|money:request.event.currency %}
+                You can cancel this order. As per our cancellation policy, you will still be required
+                to pay a cancellation fee of <strong>{{ fee }}</strong>.
+            {% endblocktrans %}
+            {% trans "This will invalidate all tickets in this order." %}
+        {% else %}
+            {% blocktrans trimmed %}
+                You can cancel this order using the following button.
+            {% endblocktrans %}
+            {% trans "This will invalidate all tickets in this order." %}
+        {% endif %}
+    </p>
+{% endif %}

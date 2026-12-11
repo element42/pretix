@@ -1,0 +1,32 @@
+{% load i18n %}
+{% comment %}
+    An order's status as a chip: green once it is paid or confirmed, amber
+    while it waits, grey once it is closed. The labels and their order follow
+    event/fragment_order_status.html, which the account pages in pretix's
+    frame still use, and Order.status_label (pretix/base/models/orders.py).
+{% endcomment %}
+{% if order.status == "n" %}
+    {% if order.require_approval %}
+        <span class="status status-pending">{% trans "Approval pending" %}</span>
+    {% elif order.total == 0 %}
+        <span class="status status-pending">{% trans "Confirmation pending" context "order state" %}</span>
+    {% elif event.settings.payment_pending_hidden %}
+        {# intentionally left blank #}
+    {% elif order.valid_if_pending %}
+        <span class="status status-paid">{% trans "Confirmed" context "order state" %}</span>
+    {% else %}
+        <span class="status status-pending">{% trans "Payment pending" %}</span>
+    {% endif %}
+{% elif order.status == "p" %}
+    {% if order.count_positions == 0 %}
+        <span class="status status-closed">{% trans "Canceled (paid fee)" %}</span>
+    {% elif order.total == 0 %}
+        <span class="status status-paid">{% trans "Confirmed" context "order state" %}</span>
+    {% else %}
+        <span class="status status-paid">{% trans "Paid" %}</span>
+    {% endif %}
+{% elif order.status == "e" %}
+    <span class="status status-closed">{% trans "Expired" %}</span>
+{% elif order.status == "c" %}
+    <span class="status status-closed">{% trans "Canceled" %}</span>
+{% endif %}

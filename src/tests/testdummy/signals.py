@@ -21,6 +21,7 @@
 #
 from django import forms
 from django.dispatch import receiver
+from django.utils.html import format_html
 
 from pretix.base.channels import SalesChannelType
 from pretix.base.exporter import BaseExporter
@@ -37,7 +38,8 @@ from pretix.base.signals import (
 from pretix.presale.signals import (
     checkout_confirm_page_content, checkout_flow_steps, contact_form_fields,
     front_page_bottom, front_page_top, html_head, item_listing_overrides,
-    item_price_note, waitinglist_info,
+    item_price_note, order_info, order_info_top, position_info,
+    position_info_top, waitinglist_info,
 )
 
 
@@ -255,3 +257,15 @@ def front_top(sender, request=None, subevent=None, **kwargs):
 def front_bottom(sender, request=None, subevent=None, **kwargs):
     if sender.settings.get('testdummy_front_page', as_type=bool, default=False):
         return '<div class="testdummy-front-bottom"></div>'
+
+
+def _order_info(name):
+    def receive(sender, **kwargs):
+        if sender.settings.get('testdummy_order_info', as_type=bool, default=False):
+            return format_html('<div class="testdummy-{}">{}</div>', name, name)
+    return receive
+
+
+for _signal, _name in ((order_info_top, 'order-info-top'), (order_info, 'order-info'),
+                       (position_info_top, 'position-info-top'), (position_info, 'position-info')):
+    _signal.connect(_order_info(_name), weak=False, dispatch_uid='dummy_%s' % _name)

@@ -1,0 +1,181 @@
+#
+# This file is part of Element42's modified version of pretix (Community Edition).
+#
+# Copyright (C) 2026 Element42
+#
+# This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General
+# Public License as published by the Free Software Foundation in version 3 of the License.
+#
+# ADDITIONAL TERMS APPLY: Pursuant to Section 7 of the GNU Affero General Public License, additional terms are
+# applicable granting you additional permissions and placing additional restrictions on your usage of this software.
+# Please refer to the pretix LICENSE file to obtain the full terms applicable to this work. If you did not receive
+# this file, see <https://pretix.eu/about/en/license>.
+#
+# This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+# warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for more
+# details.
+#
+# You should have received a copy of the GNU Affero General Public License along with this program. If not, see
+# <https://www.gnu.org/licenses/>.
+#
+"""
+The order pages in the shop's look. The order page opens with the order's
+state: a mark, a heading, the code and the status. A paid order lists its
+tickets, a row each with its download buttons, and the event's date and
+venue with a link to the calendar file; a pending one offers payment; an
+expired or canceled one says so in one line. Plugins' order_info texts stand
+in panels. Paying again, cancelling and changing details use the new frame;
+changing products and gift cards keep pretix's frame, linked from the page.
+"""
+from decimal import Decimal
+
+from bs4 import BeautifulSoup
+from django_scopes import scopes_disabled
+
+from pretix.base.models import Order, OrderPayment, OrderPosition
+
+from .test_orders import BaseOrdersTest
+
+
+class OrderPagesTest(BaseOrdersTest):
+    def setUp(self):
+        super().setUp()
+        self.event.settings.set('ticket_download', True)
+        del self.event.settings['ticket_download_date']
+
+    def base(self):
+        return '/%s/%s/' % (self.orga.slug, self.event.slug)
+
+    def order_url(self, suffix=''):
+        return '%sorder/%s/%s/%s' % (self.base(), self.order.code, self.order.secret, suffix)
+
+    def page(self, url):
+        response = self.client.get(url)
+        assert response.status_code == 200, url
+        return BeautifulSoup(response.content.decode(), 'lxml')
+
+    def set_status(self, status):
+        self.order.status = status
+        self.order.save()
+
+    def hero(self, doc):
+        hero = doc.select_one('main .order-hero')
+        assert hero is not None
+        return hero
+
+    def test_paid_order_page_heading_code_tickets_and_calendar(self):
+        self.set_status(Order.STATUS_PAID)
+        doc = self.page(self.order_url())
+        assert doc.select_one('html')['data-frame'] == 'shop'
+        hero = self.hero(doc)
+        assert hero.select_one('.mark-paid')
+        assert hero.h1.get_text(strip=True) == "You're in!"
+        assert self.order.code in hero.get_text()
+        assert hero.select_one('.status-paid').get_text(strip=True) == 'Paid'
+
+        rows = doc.select('main section.rows .row')
+        assert len(rows) == 1  # the canceled position is not a ticket
+        assert 'Early-bird ticket' in rows[0].get_text()
+        assert 'Peter' in rows[0].select_one('.sub').get_text()
+        form = rows[0].select_one('form.download-btn-form')
+        assert form['method'] == 'post'
+        assert form['action'] == self.order_url('download/%d/testdummy' % self.ticket_pos.pk)
+        assert form.has_attr('data-asynctask')
+        assert form.select_one('button.btn-chip')
+
+        when = doc.select_one('main .event-info')
+        assert '2013' in when.get_text()
+        assert when.select_one('a.small-link')['href'] == self.base() + 'ical'
+
+    def test_pending_order_page_offers_payment(self):
+        doc = self.page(self.order_url())
+        hero = self.hero(doc)
+        assert hero.select_one('.mark-pending')
+        assert hero.h1.get_text(strip=True) == 'Almost done'
+        assert hero.select_one('.status-pending').get_text(strip=True) == 'Payment pending'
+        pay = doc.select_one('main a.btn-main')
+        assert pay['href'] == self.order_url('pay/change')
+        assert '23.00' in doc.select_one('main .order-state').get_text()
+        assert not doc.select('main form.download-btn-form')
+
+    def test_paid_order_page_folds_its_lines_and_total(self):
+        self.set_status(Order.STATUS_PAID)
+        doc = self.page(self.order_url())
+        fold = doc.select_one('main details.basket-fold')
+        assert 'Order summary' in fold.summary.get_text()
+        assert 'Early-bird ticket' in fold.select_one('.basket-line').get_text()
+        assert '23.00' in fold.summary.get_text()
+        assert not fold.select('form')
+
+    def test_expired_and_cancelled_order_pages_are_short(self):
+        for status, heading in ((Order.STATUS_EXPIRED, 'Order expired'), (Order.STATUS_CANCELED, 'Order canceled')):
+            self.set_status(status)
+            doc = self.page(self.order_url())
+            hero = self.hero(doc)
+            assert hero.select_one('.mark-closed')
+            assert hero.h1.get_text(strip=True) == heading
+            assert hero.select_one('.status-closed')
+            state = doc.select_one('main .order-state')
+            assert len(state.find_all('p')) == 1
+            assert not doc.select('main section.rows')
+            assert doc.select_one('main a.btn-main')['href'] == self.base()
+
+    def test_order_info_signal_renders_on_order_page(self):
+        self.event.settings.set('testdummy_order_info', True)
+        self.set_status(Order.STATUS_PAID)
+        doc = self.page(self.order_url())
+        assert doc.select_one('main .panel > .testdummy-order-info-top')
+        assert doc.select_one('main .panel > .testdummy-order-info')
+        doc = self.page('%sticket/%s/%d/%s/' % (self.base(), self.order.code, self.ticket_pos.positionid,
+                                                 self.ticket_pos.web_secret))
+        assert doc.select_one('html')['data-frame'] == 'shop'
+        assert doc.select_one('main .panel > .testdummy-position-info-top')
+        assert doc.select_one('main .panel > .testdummy-position-info')
+
+    def test_order_info_signal_without_receivers_leaves_no_empty_panel(self):
+        self.set_status(Order.STATUS_PAID)
+        doc = self.page(self.order_url())
+        assert not [p for p in doc.select('main .panel') if not p.get_text(strip=True)]
+
+    def test_cancel_pay_again_and_modify_pages_use_new_frame(self):
+        self.event.settings.set('cancel_allow_user', True)
+        self.event.settings.set('allow_modifications', 'attendee')
+        position = '%sticket/%s/%d/%s/' % (self.base(), self.order.code, self.ticket_pos.positionid,
+                                           self.ticket_pos.web_secret)
+        for url in (self.order_url('cancel'), self.order_url('pay/change'), self.order_url('modify'),
+                    position + 'modify'):
+            doc = self.page(url)
+            assert doc.select_one('html')['data-frame'] == 'shop', url
+            assert doc.select_one('main form .btn-main, main form button.btn-danger, main form button[type=submit]'), url
+
+        with scopes_disabled():
+            payment = self.order.payments.create(provider='banktransfer', amount=Decimal('23.00'),
+                                                 state=OrderPayment.PAYMENT_STATE_CREATED)
+        for url in (self.order_url('pay/%d/' % payment.pk), self.order_url('pay/%d/confirm' % payment.pk)):
+            doc = self.page(url)
+            assert doc.select_one('html')['data-frame'] == 'shop', url
+            assert doc.select_one('main form .btn-main'), url
+
+    def test_change_products_page_stays_legacy_and_is_linked(self):
+        self.event.settings.change_allow_user_variation = True
+        self.event.settings.change_allow_user_price = 'any'
+        with scopes_disabled():
+            OrderPosition.objects.create(order=self.order, item=self.shirt, variation=self.shirt_red,
+                                         price=Decimal('14'))
+        doc = self.page(self.order_url())
+        assert doc.select_one('main a[href="%s"]' % self.order_url('change'))
+        doc = self.page(self.order_url('change'))
+        assert doc.select_one('html')['data-frame'] == 'legacy'
+
+    def test_bank_transfer_details_show_their_qr_code_without_scripts(self):
+        self.event.settings.set('payment_banktransfer_bank_details_type', 'sepa')
+        self.event.settings.set('payment_banktransfer_bank_details_sepa_name', 'Nachtschaft')
+        self.event.settings.set('payment_banktransfer_bank_details_sepa_iban', 'NL91ABNA0417164300')
+        self.event.settings.set('payment_banktransfer_bank_details_sepa_bic', 'ABNANL2A')
+        with scopes_disabled():
+            self.order.payments.create(provider='banktransfer', amount=Decimal('23.00'), process_initiated=True,
+                                       state=OrderPayment.PAYMENT_STATE_CREATED)
+        doc = self.page(self.order_url())
+        figure = doc.select_one('main .order-state figure.qr-code')
+        assert figure.select_one('svg')
+        assert not doc.select('main script[type="application/json"]')

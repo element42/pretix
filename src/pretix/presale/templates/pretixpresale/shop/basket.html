@@ -8,13 +8,14 @@
     product with its count and total, the fees and the total. With editable,
     each line is a form that sets its count through event.cart.set and comes
     back to this page: – and + post one less and one more, the bin posts 0.
-    With folded, it is a <details> whose summary gives the count and total.
+    With folded, it is a <details> whose summary gives the count and total,
+    named fold_label (default "Cart").
 {% endcomment %}
 {% if folded %}
 <details class="basket-fold">
     <summary>
         <i class="fa-solid fa-bag-shopping" aria-hidden="true"></i>
-        <span class="font-medium">{% trans "Cart" %}</span>
+        <span class="font-medium">{{ fold_label|default:_("Cart") }}</span>
         <span class="sum">{% blocktrans trimmed count num=basket.count %}One product{% plural %}{{ num }} products{% endblocktrans %} · {{ basket.total|money:event.currency }}</span>
         <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
     </summary>
