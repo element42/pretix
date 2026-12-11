@@ -98,6 +98,48 @@ class OrderPagesTest(BaseOrdersTest):
         assert '23.00' in doc.select_one('main .order-state').get_text()
         assert not doc.select('main form.download-btn-form')
 
+    def test_pending_order_page_lists_tickets_with_their_answers(self):
+        with scopes_disabled():
+            q = self.event.questions.create(question="Dietary needs", type="T")
+            q.items.add(self.ticket)
+            self.ticket_pos.answers.create(question=q, answer="Vegan")
+        doc = self.page(self.order_url())
+        rows = doc.select('main section.rows .row.cart-row')
+        assert len(rows) == 1
+        assert 'Peter' in rows[0].select_one('.sub').get_text()
+        answers = rows[0].select_one('details.line-answers')
+        terms = [dt.get_text(strip=True) for dt in answers.select('dl dt')]
+        given = [dd.get_text(strip=True) for dd in answers.select('dl dd')]
+        assert given[terms.index('Dietary needs')] == 'Vegan'
+        assert not answers.has_attr('open')
+
+    def test_order_page_keeps_the_legacy_hooks(self):
+        doc = self.page(self.order_url('?thanks=yes'))
+        assert 'pending' in doc.select_one('main .order-details').get_text().lower()
+        assert len(doc.select('main .thank-you')) == 1
+        assert not self.page(self.order_url()).select('main .thank-you')
+
+    def test_ticket_rows_flag_a_blocked_ticket_and_the_voucher(self):
+        self.set_status(Order.STATUS_PAID)
+        with scopes_disabled():
+            v = self.event.vouchers.create(code='SPRING')
+            self.ticket_pos.voucher = v
+            self.ticket_pos.blocked = ['admin']
+            self.ticket_pos.save()
+        row = self.page(self.order_url()).select_one('main section.rows .row')
+        assert 'SPRING' in row.get_text()
+        assert 'This ticket is blocked.' in row.get_text()
+
+    def test_identical_tickets_without_downloads_show_their_count(self):
+        with scopes_disabled():
+            self.event.settings.set('attendee_names_asked', False)
+            self.ticket.questions.clear()
+            OrderPosition.objects.create(order=self.order, item=self.ticket, variation=None, price=Decimal("23"))
+        rows = self.page(self.order_url()).select('main section.rows .row')
+        assert len(rows) == 1
+        assert '2 ×' in rows[0].select_one('.what').get_text()
+        assert not rows[0].select('details.line-answers')
+
     def test_paid_order_page_folds_its_lines_and_total(self):
         self.set_status(Order.STATUS_PAID)
         doc = self.page(self.order_url())

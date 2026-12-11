@@ -22,7 +22,7 @@
         <span class="mark mark-closed"><i class="fa-solid fa-xmark" aria-hidden="true"></i></span>
         <h1>{% trans "Order canceled" %}</h1>
     {% endif %}
-    <p class="text-muted">
+    <p class="order-details text-muted">
         {% trans "Order" %} <strong class="text-white">{{ order.code }}</strong>
         {% include "pretixpresale/shop/order_status.html" with order=order event=request.event %}
         {% if order.testmode %}<span class="badge badge-warn">{% trans "TEST MODE" %}</span>{% endif %}
@@ -36,7 +36,7 @@
     {% endif %}
 </div>
 {% if "thanks" in request.GET or "paid" in request.GET %}
-    <div class="panel prose-shop text-sm">
+    <div class="thank-you panel prose-shop text-sm">
         {% if request.event.settings.checkout_success_text %}
             {{ request.event.settings.checkout_success_text|rich_text }}
         {% endif %}

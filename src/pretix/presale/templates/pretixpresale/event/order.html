@@ -90,7 +90,7 @@
     {% if refunds and order.status == "p" or refunds and order.status == "c" %}
         {% include "pretixpresale/shop/order_refunds.html" %}
     {% endif %}
-    {% if order.count_positions and order.status == "p" or can_download %}
+    {% if order.count_positions and order.status == "p" or order.count_positions and order.status == "n" or can_download %}
         {% include "pretixpresale/event/fragment_downloads.html" with position_page=False %}
         {% include "pretixpresale/shop/order_event.html" %}
     {% endif %}

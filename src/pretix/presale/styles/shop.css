@@ -646,6 +646,12 @@
     .qr-code svg {
         @apply size-40 rounded-lg bg-white p-2;
     }
+    .line-answers summary {
+        @apply mt-1 cursor-pointer text-sm text-muted hover:text-white;
+    }
+    .line-answers .details-list {
+        @apply mt-2;
+    }
     .details-list {
         @apply grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm;
     }
