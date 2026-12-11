@@ -251,6 +251,18 @@ class OrderPagesTest(BaseOrdersTest):
         assert other['href'] == self.order_url('pay/change')
         assert 'Re-try' not in doc.select_one('main .order-state').get_text()
 
+    def test_choose_another_payment_method_is_translated(self):
+        from django.utils import translation
+        expected = {
+            'nl': 'Selecteer een andere betalingsmethode',
+            'nl-informal': 'Selecteer een andere betalingsmethode',
+            'de': 'Andere Zahlungsmethode wählen',
+            'de-informal': 'Andere Zahlungsmethode wählen',
+        }
+        for lang, text in expected.items():
+            with translation.override(lang):
+                assert translation.gettext('Choose another payment method') == text, lang
+
     def test_bank_transfer_details_show_their_qr_code_without_scripts(self):
         doc = self.pending_bank_transfer()
         figure = doc.select_one('main .order-state figure.qr-code')

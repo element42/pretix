@@ -37651,6 +37651,10 @@ msgstr "Schrijftoegang"
 msgid "Kosovo"
 msgstr "Kosovo"
 
+#: pretix/presale/templates/pretixpresale/event/order.html
+msgid "Choose another payment method"
+msgstr "Selecteer een andere betalingsmethode"
+
 #~ msgid "SSO provider:"
 #~ msgstr "SSO-provider:"
 

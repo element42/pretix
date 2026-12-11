@@ -37576,6 +37576,10 @@ msgstr "Schreibzugriff"
 msgid "Kosovo"
 msgstr "Kosovo"
 
+#: pretix/presale/templates/pretixpresale/event/order.html
+msgid "Choose another payment method"
+msgstr "Andere Zahlungsmethode wählen"
+
 #~ msgid "SSO provider:"
 #~ msgstr "SSO-Provider:"
 
