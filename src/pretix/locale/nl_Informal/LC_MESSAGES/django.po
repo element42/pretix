@@ -31392,9 +31392,9 @@ msgid ""
 "After completing your purchase, we will ask you to transfer the money to our "
 "bank account, using a personal reference code."
 msgstr ""
-"Nadat je je bestelling hebt afgerond zullen we je vragen om het te betalen "
-"bedrag over te maken naar het volgende bankrekeningnummer, met in de "
-"beschrijving een persoonlijke betalingscode."
+"Nadat je je bestelling hebt afgerond, zullen we je vragen om het te betalen "
+"bedrag over te maken naar onze bankrekening, met een persoonlijk "
+"betalingskenmerk."
 
 #: pretix/plugins/banktransfer/templates/pretixplugins/banktransfer/control.html
 msgid "Send invoice to"

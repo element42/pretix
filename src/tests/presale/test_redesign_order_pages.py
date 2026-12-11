@@ -304,6 +304,19 @@ class OrderPagesTest(BaseOrdersTest):
             assert text == ('After completing your purchase, we will ask you to transfer the money to our bank '
                             'account, using a personal reference code.')
 
+    def test_bank_transfer_choice_before_the_order_exists_in_informal_dutch(self):
+        # pretix's informal Dutch had the long sentence's "the following bank
+        # account number" here, with no account under it.
+        from django.test import RequestFactory
+        from django.utils import translation
+
+        from pretix.plugins.banktransfer.payment import BankTransfer
+        self.bank_account()
+        with translation.override('nl-informal'):
+            html = BankTransfer(self.event).payment_form_render(RequestFactory().get('/'), total=Decimal('23.00'))
+        text = BeautifulSoup(html, 'lxml').get_text(' ', strip=True)
+        assert 'onze bankrekening' in text and 'volgende' not in text
+
     def test_order_actions_are_buttons(self):
         self.event.settings.set('cancel_allow_user', True)
         doc = self.page(self.order_url())
