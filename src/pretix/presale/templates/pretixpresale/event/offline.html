@@ -1,14 +1,17 @@
-{% extends "pretixpresale/event/base.html" %}
+{% extends "pretixpresale/base.html" %}
 {% load i18n %}
-{% load eventurl %}
 {% comment %}
-    The shop while it is turned off, for anyone outside the event's team. A
-    team member who is logged in but not in admin mode can switch to it here.
-    The frame's notice for a shop that is live to the team only is left out.
+    The shop while it is turned off, for anyone outside the event's team. It
+    stands on the bare shop frame and names nothing of the event (no name, no
+    logo, no texts), as pretix's page did, since the event is not public yet.
+    EventMiddleware renders it before the URL is resolved, so the context has
+    no event anyway. A team member who is logged in but not in admin mode can
+    switch to it here.
 {% endcomment %}
 {% block title %}{% trans "Shop offline" %}{% endblock %}
-{% block above %}{% endblock %}
-{% block header_right %}{% endblock %}
+{% block custom_header %}
+    <meta name="robots" content="noindex, nofollow">
+{% endblock %}
 {% block content %}
     <section class="panel flex flex-col gap-4">
         <h2 class="panel-title"><i class="fa-solid fa-power-off mr-2" aria-hidden="true"></i>{% trans "Shop offline" %}</h2>
@@ -17,7 +20,7 @@
             {% trans "It is only accessible to authenticated team members." %}
             {% trans "Please try again later." %}
         </p>
-        <a class="btn-main" href="{% eventurl event "presale:event.index" %}">{% trans "Try again" %}</a>
+        <a class="btn-main" href="{{ request.path }}">{% trans "Try again" %}</a>
         {% if request.user.is_staff and not staff_session %}
             <form action="{% url 'control:user.sudo' %}?next={{ request.path|add:"?"|add:request.GET.urlencode|urlencode }}" method="post">
                 {% csrf_token %}

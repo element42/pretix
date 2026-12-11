@@ -249,6 +249,10 @@ class OtherPagesTest(EventTestMixin, TestCase):
         # The team's notice and its link belong to the shop that is live to the team only.
         assert 'Take it live now' not in doc.get_text()
         assert not inline_scripts(doc)
+        # A shop that is not live tells the public nothing about its event, as
+        # pretix's page did: neither the name nor the logo.
+        assert '30C3' not in doc.get_text()
+        assert not doc.select('.shop-brand, .shop-logo')
 
     @override_settings(HAS_CELERY=True)
     def test_async_waiting_page_new_frame_refreshes_without_scripts(self):
