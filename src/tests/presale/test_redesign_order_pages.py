@@ -285,17 +285,24 @@ class OrderPagesTest(BaseOrdersTest):
         assert not form.select('.dl-horizontal, [data-toggle], button')
         assert 'None' not in form.get_text()
 
-    def test_bank_transfer_choice_before_the_order_exists_has_no_reference_yet(self):
+    def test_bank_transfer_choice_before_the_order_exists_shows_no_account(self):
+        # At checkout (the payment step and the confirmation) the order is
+        # not placed yet: one sentence, and the account only once it is.
         from django.test import RequestFactory
 
         from pretix.plugins.banktransfer.payment import BankTransfer
         self.bank_account()
-        html = BankTransfer(self.event).payment_form_render(RequestFactory().get('/'), total=Decimal('23.00'))
-        doc = BeautifulSoup(html, 'lxml')
-        rows = doc.select('dl.bank-details > div')
-        assert [r.dt.get_text(strip=True) for r in rows] == ['Account holder', 'IBAN', 'BIC', 'Bank']
-        assert 'Please do not yet start a payment' in doc.get_text(' ', strip=True)
-        assert not doc.select('.dl-horizontal, [data-toggle]')
+        self.event.settings.set('payment_banktransfer_bank_details', LazyI18nString({'en': 'Mention your name.'}))
+        provider = BankTransfer(self.event)
+        request = RequestFactory().get('/')
+        for html in (provider.payment_form_render(request, total=Decimal('23.00')),
+                     provider.checkout_confirm_render(request)):
+            doc = BeautifulSoup(html, 'lxml')
+            text = doc.get_text(' ', strip=True)
+            assert doc.select_one('dl.bank-details') is None
+            assert 'NL91' not in text and 'Example Foundation' not in text and 'Mention your name' not in text
+            assert text == ('After completing your purchase, we will ask you to transfer the money to our bank '
+                            'account, using a personal reference code.')
 
     def test_order_actions_are_buttons(self):
         self.event.settings.set('cancel_allow_user', True)
