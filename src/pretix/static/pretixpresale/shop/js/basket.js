@@ -19,7 +19,9 @@
  * The event page's form (data-live-basket) reserves as its steppers count:
  * shortly after the last change, the whole form is sent to cart.set in the
  * background, coming back to the event page, and the header's basket and its
- * pop-up appear, follow or go. A change made while one is being sent is sent
+ * pop-up appear, follow or go. A free price's amount reserves the same way,
+ * but only once its row counts a ticket: an amount alone is no order, and
+ * pretix would refuse it. A change made while one is being sent is sent
  * after it. A change pretix refuses goes to the event page, which shows its
  * message. The form's main button still sends it on to the checkout.
  *
@@ -236,10 +238,18 @@ async function reserve(form) {
     if (live.again) reserve(form);
 }
 
+// A stepper's count reserves; a free price's amount only with a count.
+function reserves(input) {
+    if (input.matches(".ticket .stepper input[type=number]")) return true;
+    if (!input.matches(".ticket .amount input[type=number]")) return false;
+    const count = input.closest(".ticket").querySelector(".stepper input[type=number]");
+    return count !== null && Number(count.value) > 0;
+}
+
 function counted(event) {
     const form = event.target.form;
     if (syncing || !form || !form.hasAttribute("data-live-basket")) return;
-    if (!event.target.matches(".ticket input[type=number]")) return;
+    if (!reserves(event.target)) return;
     if (typeof fetch !== "function" || typeof DOMParser !== "function") return;
     clearTimeout(live.timer);
     live.timer = setTimeout(() => {
