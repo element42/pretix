@@ -967,6 +967,7 @@ class DisplayNetPricesBooleanSelect(forms.RadioSelect):
 class TaxSettingsForm(EventSettingsValidationMixin, SettingsForm):
     auto_fields = [
         'display_net_prices',
+        'show_included_tax',
         'tax_rounding',
     ]
 

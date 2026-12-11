@@ -23,3 +23,5 @@
 # Date according to https://docs.djangoproject.com/en/dev/ref/templates/builtins/#date
 WEEK_FORMAT = '\\K\\W W/o'
 WEEK_DAY_FORMAT = 'D, j.n.'
+# The event's day written out, on its page: "Sonntag, 27. Dezember 2026".
+EVENT_DAY_FORMAT = 'l, j. F Y'

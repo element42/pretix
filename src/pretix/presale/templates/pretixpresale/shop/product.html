@@ -39,13 +39,17 @@
             {% for note in row.price_notes %}
                 <span class="note">{{ note }}</span>
             {% endfor %}
-            {# pretix's tax note: what a net price adds, what a gross price includes. #}
+            {# pretix's tax note: what a net price adds, what a gross price includes (unless show_included_tax is off). #}
             {% if row.item.includes_mixed_tax_rate %}
-                <span class="note">{% if event.settings.display_net_prices %}{% trans "plus taxes" %}{% else %}{% trans "incl. taxes" %}{% endif %}</span>
+                {% if event.settings.display_net_prices %}
+                    <span class="note">{% trans "plus taxes" %}</span>
+                {% elif event.settings.show_included_tax %}
+                    <span class="note">{% trans "incl. taxes" %}</span>
+                {% endif %}
             {% elif row.tax.rate and row.tax.gross %}
                 {% if event.settings.display_net_prices %}
                     <span class="note">{% blocktrans trimmed with rate=row.tax.rate|tax_rate_format name=row.tax.name %}<strong>plus</strong> {{ rate }}% {{ name }}{% endblocktrans %}</span>
-                {% else %}
+                {% elif event.settings.show_included_tax %}
                     <span class="note">{% blocktrans trimmed with rate=row.tax.rate|tax_rate_format name=row.tax.name %}incl. {{ rate }}% {{ name }}{% endblocktrans %}</span>
                 {% endif %}
             {% endif %}

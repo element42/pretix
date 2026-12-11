@@ -366,6 +366,18 @@ DEFAULTS = {
 
         )
     },
+    'show_included_tax': {
+        'default': 'True',
+        'type': bool,
+        'form_class': forms.BooleanField,
+        'serializer_class': serializers.BooleanField,
+        'write_permission': 'event.settings.tax:write',
+        'form_kwargs': dict(
+            label=_("Show the taxes included in gross prices"),
+            help_text=_("Shows under each gross price in the product list which taxes it includes, with their "
+                        "rate and name. Net prices always show the taxes that come on top."),
+        )
+    },
     'hide_prices_from_attendees': {
         'default': 'True',
         'type': bool,

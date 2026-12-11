@@ -37835,6 +37835,12 @@ msgstr "Je tickets staan ook in je e-mail."
 msgid "You're in!"
 msgstr "Je bent erbij!"
 
+msgid "Show the taxes included in gross prices"
+msgstr "Inbegrepen belastingen bij brutoprijzen tonen"
+
+msgid "Shows under each gross price in the product list which taxes it includes, with their rate and name. Net prices always show the taxes that come on top."
+msgstr "Toont onder elke brutoprijs in de productlijst welke belastingen erin zitten, met tarief en naam. Bij nettoprijzen staan de belastingen die erbij komen altijd vermeld."
+
 #~ msgid "SSO provider:"
 #~ msgstr "SSO-provider:"
 

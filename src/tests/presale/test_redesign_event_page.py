@@ -111,6 +111,57 @@ class EventPageTest(EventTestMixin, TestCase):
         img = self.page().select_one('header.event-head img.event-logo')
         assert img is not None and img['alt'] == '30C3'
 
+    def date_row(self):
+        return self.page().select('header.event-head .info-row')[0]
+
+    def set_dates(self, date_from, date_to=None):
+        with scopes_disabled():
+            self.event.date_from = date_from
+            self.event.date_to = date_to
+            self.event.save()
+
+    def test_date_is_the_day_written_out_in_each_language(self):
+        # A Sunday, in the event's time zone.
+        self.set_dates(datetime.datetime(2032, 12, 26, 21, 0, tzinfo=datetime.timezone.utc))
+        expected = {
+            'en': 'Sunday, 26th December 2032',
+            'nl': 'zondag 26 december 2032',
+            'nl-informal': 'zondag 26 december 2032',
+            'de': 'Sonntag, 26. Dezember 2032',
+            'de-informal': 'Sonntag, 26. Dezember 2032',
+        }
+        for locale, text in expected.items():
+            self.event.settings.locales = [locale]
+            self.event.settings.locale = locale
+            day = self.date_row().select_one('time.event-day')
+            assert day is not None, locale
+            assert (day.get_text(strip=True), day['datetime']) == (text, '2032-12-26'), locale
+
+    def test_times_go_on_the_line_under_the_day(self):
+        start = datetime.datetime(2032, 12, 26, 21, 0, tzinfo=datetime.timezone.utc)
+        self.set_dates(start, start + datetime.timedelta(hours=6))
+        row = self.date_row()
+        lines = row.select_one('time.event-day').find_parent('div').find_next_siblings('div')
+        assert lines[0].get_text(' ', strip=True) == '21:00 – 03:00'
+        assert row.get_text().count('2032') == 1
+
+    def test_without_the_end_the_line_has_the_start_only(self):
+        start = datetime.datetime(2032, 12, 26, 21, 0, tzinfo=datetime.timezone.utc)
+        self.set_dates(start, start + datetime.timedelta(hours=6))
+        self.event.settings.show_date_to = False
+        row = self.date_row()
+        assert row.select_one('time.event-day').get_text(strip=True) == 'Sunday, 26th December 2032'
+        assert '03:00' not in row.get_text()
+        self.event.settings.show_times = False
+        assert '21:00' not in self.date_row().get_text()
+
+    def test_an_event_of_several_days_keeps_the_range(self):
+        start = datetime.datetime(2032, 12, 24, 21, 0, tzinfo=datetime.timezone.utc)
+        self.set_dates(start, start + datetime.timedelta(days=2))
+        row = self.date_row()
+        assert row.select_one('time.event-day') is None
+        assert '24' in row.get_text() and '26' in row.get_text()
+
     def test_calendar_link_points_to_ical(self):
         link = self.page().select_one('header.event-head a.small-link')
         assert link['href'] == self.url + 'ical'
@@ -296,6 +347,31 @@ class EventPageTest(EventTestMixin, TestCase):
         self.event.settings.display_net_prices = True
         note = self.row(self.page(), 'Early bird').select_one('.ticket-price').get_text(' ', strip=True)
         assert 'plus 19% VAT' in note and 'incl.' not in note
+
+    def test_included_tax_note_can_be_left_out(self):
+        # The organiser can leave out what a gross price includes; what a net
+        # price adds is always shown.
+        with scopes_disabled():
+            vat = self.event.tax_rules.create(rate=Decimal('19.00'), name='VAT')
+            self.ticket.tax_rule = vat
+            self.ticket.save()
+        self.event.settings.show_included_tax = False
+        note = self.row(self.page(), 'Early bird').select_one('.ticket-price').get_text(' ', strip=True)
+        assert 'VAT' not in note and 'incl.' not in note
+        self.event.settings.display_net_prices = True
+        note = self.row(self.page(), 'Early bird').select_one('.ticket-price').get_text(' ', strip=True)
+        assert 'plus 19% VAT' in note
+
+    def test_included_tax_setting_is_on_the_tax_settings_page(self):
+        self.client.login(email='dummy@dummy.dummy', password='dummy')
+        url = '/control/event/%s/%s/settings/tax/' % (self.orga.slug, self.event.slug)
+        doc = BeautifulSoup(self.client.get(url).content, 'lxml')
+        field = doc.select_one('input[name="show_included_tax"]')
+        assert field is not None and field['type'] == 'checkbox' and field.has_attr('checked')
+        data = {'tax_rounding': 'line', 'display_net_prices': 'False'}
+        assert self.client.post(url, data).status_code == 302
+        self.event.settings.flush()
+        assert self.event.settings.show_included_tax is False
 
     def test_price_note_and_listing_override_render(self):
         with scopes_disabled():

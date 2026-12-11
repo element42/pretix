@@ -67,6 +67,9 @@ PYTHON = [
     "Your reservation has expired and your tickets were released. Select your tickets again to start over.",
     "You did not select any products.",
     "We've added you to the waiting list. We will send an email to {email} as soon as you can order.",
+    "Show the taxes included in gross prices",
+    "Shows under each gross price in the product list which taxes it includes, with their rate and name. "
+    "Net prices always show the taxes that come on top.",
 ]
 
 LANGUAGES = ["nl", "nl-informal", "de", "de-informal"]
