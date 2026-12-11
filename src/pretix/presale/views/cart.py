@@ -721,7 +721,10 @@ class CartSet(CartAdd):
     task = set_cart_quantities
 
     def get_success_message(self, value):
-        return _('Your cart has been updated.')
+        # Nothing to say: the basket shows the change itself, and the event
+        # page's steppers set it on every count, so a message would only
+        # greet the buyer on the next page they reach.
+        return ""
 
     def _items_from_post(self):
         quantities = _quantities_from_post_data(self.request)

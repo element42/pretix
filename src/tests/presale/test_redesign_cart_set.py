@@ -214,3 +214,13 @@ class CartSetTest(CartTestMixin, TestCase):
         response = self.post({'item_%d' % self.ticket.id: '-1'})
         assert 'positive numbers' in response.rendered_content
         assert len(self.lines()) == 1
+
+    def test_set_on_the_way_to_the_checkout_says_nothing_about_the_cart(self):
+        # The basket shows its own change; "Your cart has been updated" on the
+        # first checkout step only tells the buyer what they just did.
+        base = '/%s/%s/' % (self.orga.slug, self.event.slug)
+        response = self.client.post(self.url() + '?next=' + base + 'checkout/start',
+                                    {'item_%d' % self.ticket.id: '1'}, follow=True)
+        assert response.redirect_chain[-1][0].startswith(base + 'checkout/questions/')
+        assert len(self.lines()) == 1
+        assert [str(m) for m in response.context['messages']] == []
