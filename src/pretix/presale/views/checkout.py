@@ -37,7 +37,7 @@ from pretix.multidomain.urlreverse import eventreverse
 from pretix.presale.checkoutflow import get_checkout_flow
 from pretix.presale.views import (
     allow_frame_if_namespaced, cart_exists, get_cart,
-    iframe_entry_view_wrapper,
+    iframe_entry_view_wrapper, release_expired_cart,
 )
 
 
@@ -59,6 +59,8 @@ class CheckoutView(View):
             'async_id' in request.GET and
             settings.HAS_CELERY
         )
+        if not is_asyncaction_call and release_expired_cart(request):
+            return self.redirect(self.get_index_url(self.request))
         if not cart_exists(request) and not is_asyncaction_call:
             messages.error(request, _("Your cart is empty"))
             return self.redirect(self.get_index_url(self.request))

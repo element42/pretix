@@ -399,6 +399,45 @@ def cart_exists(request):
     return bool(request._cart_cache)
 
 
+def release_expired_cart(request):
+    """
+    Empties the basket once its reservation has run out, and says so with a
+    warning on the next page. A basket the buyer is still inside their time
+    for is left alone. Returns whether it released anything.
+
+    pretix keeps an expired basket until the order is placed and checks then
+    whether the tickets are still free. The shop releases it instead, so the
+    buyer sees one clear rule: when the timer ends, the tickets go back.
+    """
+    from pretix.base.services.cart import CartError, CartManager
+    from pretix.base.services.locking import LockTimeoutException
+    from pretix.base.timemachine import time_machine_now
+    from pretix.presale.views.cart import get_or_create_cart_id
+
+    cart_id = get_or_create_cart_id(request, create=False)
+    if not cart_id:
+        return False
+    expired = CartPosition.objects.filter(
+        cart_id=cart_id, event=request.event, expires__lt=time_machine_now()
+    ).exists()
+    if not expired:
+        return False
+    try:
+        cm = CartManager(event=request.event, cart_id=cart_id, sales_channel=request.sales_channel)
+        cm.clear()
+        cm.commit()
+    except (CartError, LockTimeoutException):
+        # Busy: the basket stays and pretix's own check at checkout applies.
+        return False
+    if hasattr(request, '_cart_cache'):
+        del request._cart_cache
+    messages.warning(request, _(
+        "Your reservation has expired and your tickets were released. "
+        "Select your tickets again to start over."
+    ))
+    return True
+
+
 def get_cart(request):
     from pretix.presale.views.cart import get_or_create_cart_id
 

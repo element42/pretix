@@ -86,7 +86,7 @@ from pretix.presale.views.organizer import (
 
 from . import (
     CartMixin, EventViewMixin, allow_frame_if_namespaced, get_cart,
-    iframe_entry_view_wrapper,
+    iframe_entry_view_wrapper, release_expired_cart,
 )
 
 from pretix.presale.productlist import prepare_item_list_for_shop as get_grouped_items  # noqa
@@ -124,6 +124,7 @@ class EventIndex(EventViewMixin, EventListMixin, CartMixin, TemplateView):
 
         from pretix.presale.views.cart import get_or_create_cart_id
 
+        release_expired_cart(request)
         self.subevent = None
         utm_params = {k: v for k, v in request.GET.items() if k.startswith("utm_")}
         pass_through_url_params = utm_params | \
