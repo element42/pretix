@@ -13,7 +13,8 @@
 // check fills the basket and sends the details through the request API. The
 // dependent questions are added to the details page as it is served, since
 // the preview's event asks none; and, as it offers one payment method, the pay
-// page gets a copy of its tile, with a fee, once loaded.
+// page gets a copy of its tile, with a fee, once loaded. A basket line changed
+// on the pay page keeps the opened basket open.
 const { chromium } = require("@playwright/test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
@@ -201,6 +202,27 @@ async function checkPay(context, address) {
     await page.close();
 }
 
+// A basket line's + and – on the pay page change it in place, and the
+// opened basket stays open.
+async function checkFold(context, address) {
+    const page = await open(context, address, { basket: true });
+    const fold = page.locator("details.basket-fold");
+    await fold.locator("> summary").click();
+    const output = () => page.evaluate(() => document.querySelector("details.basket-fold .basket-line output")?.textContent.trim());
+    assert.equal(await output(), "1");
+    await page.locator("details.basket-fold .basket-line button.plus").first().click();
+    await page.waitForFunction(() => document.querySelector("details.basket-fold .basket-line output")?.textContent.trim() === "2",
+        null, { timeout: 10000 });
+    assert.equal(await page.locator("details.basket-fold").evaluate((d) => d.open), true, "the basket stays open after +");
+    await page.locator("details.basket-fold .basket-line button:not(.plus)").first().click();
+    await page.waitForFunction(() => document.querySelector("details.basket-fold .basket-line output")?.textContent.trim() === "1",
+        null, { timeout: 10000 });
+    assert.equal(await page.locator("details.basket-fold").evaluate((d) => d.open), true, "the basket stays open after –");
+    assert.equal(page.posts.length, 2, "each press posted once, in the background");
+    assert.deepEqual(page.attempts, [], "the pay page never navigates");
+    await page.close();
+}
+
 // The basket's last bin on the pay page empties it, and the pay page then
 // sends the buyer back to the shop: basket.js goes there instead of taking
 // the shop's page into the pay page. The navigation it starts is stopped.
@@ -240,6 +262,7 @@ async function checkEmptied(context, address) {
         const next = await sendDetails(context, details);
         assert.match(next, /checkout\/payment\/$/, "the details lead to the pay page");
         await checkPay(context, next);
+        await checkFold(context, next);
         await checkEmptied(context, next);
         console.log("checkout: ok");
     } finally {

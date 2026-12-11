@@ -2,7 +2,11 @@
 // basket page post to cart.set in the background, and the page takes the new
 // basket without leaving: the pop-up stays open, the header's count, total and
 // time follow, and so do the event page's steppers. The last line's bin
-// empties the basket, which closes the pop-up.
+// empties the basket, which closes the pop-up. The event page's steppers
+// reserve as they count: each change posts the event page's form to cart.set
+// in the background, and the header's basket and its pop-up appear, follow
+// and go with it. A page shown again from the back button takes the basket
+// as it is now.
 // Run through nachtschaft/browser-check.sh against a running preview:
 // node basket.cjs <event URL> [screenshot directory].
 //
@@ -113,6 +117,61 @@ async function checkDialog(context, field) {
     await page.close();
 }
 
+// An empty basket: the event page's + reserves a ticket, and the header's
+// basket and its pop-up appear without a reload. Two quick presses post
+// once more, not twice; – back to 0 empties the basket again.
+async function checkStepper(context) {
+    const page = await open(context, base);
+    assert.equal(await page.locator("a.basket-status").count(), 0, "the basket starts empty");
+    const stepper = page.locator(".ticket .stepper").first();
+    await stepper.locator("button.plus").click();
+    await waitFor(page, () => document.querySelector("a.basket-status .count")?.textContent.trim() === "1");
+    assert.equal(page.posts.length, 1, "one press posted once");
+    await stepper.locator("button.plus").click();
+    await stepper.locator("button.plus").click();
+    await waitFor(page, () => document.querySelector("a.basket-status .count")?.textContent.trim() === "3");
+    assert.equal(page.posts.length, 2, "quick presses post together");
+    await page.locator("a.basket-status").click();
+    const dialog = page.locator("#cart-dialog");
+    assert.equal(await dialog.evaluate((d) => d.open), true, "the new header opens the pop-up");
+    assert.equal((await dialog.locator(".basket-line output").first().innerText()).trim(), "3",
+        "the pop-up holds what the steppers reserved");
+    await shot(page, "reserved.png");
+    await dialog.locator("[data-close]").click();
+    for (let i = 0; i < 3; i++) await stepper.locator("button.minus").click();
+    await waitFor(page, () => document.querySelector("a.basket-status") === null);
+    assert.equal(await page.locator("#cart-dialog").count(), 0, "an empty basket takes the pop-up away");
+    assert.equal(await stepper.locator("input").inputValue(), "0", "the stepper stays at 0");
+    assert.equal(await page.evaluate(() => window.__submits), 0, "no form was submitted");
+    assert.deepEqual(page.navigations, [], "the event page never navigates");
+    await page.close();
+}
+
+// Back from another page: the browser shows the event page as it was left,
+// and the page then takes the basket as it is now.
+async function checkReturn(context, field) {
+    const page = await open(context, base);
+    assert.equal(await count(page), "2");
+    const token = await page.locator("input[name=csrfmiddlewaretoken]").first().inputValue();
+    const response = await context.request.post(new URL("cart/add", base).href, {
+        form: { csrfmiddlewaretoken: token, [field]: "1" },
+        headers: { Referer: base },
+    });
+    assert.ok(response.ok(), "the basket changes elsewhere");
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+    await waitFor(page, () => document.querySelector("a.basket-status .count")?.textContent.trim() === "3");
+    assert.equal(await page.locator(`.ticket input[name="${field}"]`).inputValue(), "3", "the stepper follows");
+    assert.equal(page.posts.length, 0, "taking the basket posts nothing");
+    assert.deepEqual(page.navigations, [], "the event page never navigates");
+    await page.close();
+    // Back to two, as the other checks expect.
+    const back = await context.request.post(new URL("cart/set", base).href, {
+        form: { csrfmiddlewaretoken: token, [field]: "2" },
+        headers: { Referer: base },
+    });
+    assert.ok(back.ok(), "the basket is set back");
+}
+
 async function checkPage(context, field) {
     const page = await open(context, new URL("cart/", base).href);
     const line = page.locator(`main form:has(button[name="${field}"])`);
@@ -131,8 +190,12 @@ async function checkPage(context, field) {
     const browser = await chromium.launch();
     try {
         for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
+            const empty = await browser.newContext({ viewport, deviceScaleFactor: 2 });
+            await checkStepper(empty);
+            await empty.close();
             const context = await browser.newContext({ viewport, deviceScaleFactor: 2 });
             const field = await fill(context);
+            await checkReturn(context, field);
             await checkPage(context, field);
             await checkDialog(context, field);
             await context.close();

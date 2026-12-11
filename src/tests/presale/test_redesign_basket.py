@@ -204,6 +204,19 @@ class BasketTest(EventTestMixin, TestCase):
         assert any('pretixpresale/shop/js/countdown.js' in s['src']
                    for s in page.select('script[type="module"][src]'))
 
+    def test_event_page_reserves_as_its_steppers_count(self):
+        # Without a basket yet, the event page still loads basket.js and the
+        # countdown, and marks its form for basket.js: each stepper change
+        # sets the basket in the background, and the header's basket appears.
+        doc = self.get()
+        assert doc.select_one('a.basket-status') is None
+        sources = [s['src'] for s in doc.select('script[type="module"][src]')]
+        assert any('pretixpresale/shop/js/basket.js' in s for s in sources)
+        assert any('pretixpresale/shop/js/countdown.js' in s for s in sources)
+        form = doc.select_one('form[data-live-basket]')
+        assert form is not None
+        assert form.select_one('.stepper input[name="item_%d"]' % self.ticket.pk) is not None
+
     def test_basket_pages_load_the_script_that_changes_lines_in_place(self):
         # basket.js sends a line's – and + in the background and swaps in the
         # new basket, so the pop-up stays open; without it the forms post.

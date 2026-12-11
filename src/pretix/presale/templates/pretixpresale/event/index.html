@@ -8,7 +8,9 @@
 {% comment %}
     The event page in the shop's look: the event's head, one form with a row
     per product that sets the basket (event.cart.set) and goes on to the
-    checkout, the voucher's pop-up and the organiser's text. Event series and
+    checkout, the voucher's pop-up and the organiser's text. With scripts the
+    form's steppers reserve as they count (data-live-basket, basket.js), and
+    the header's basket appears and follows. Event series and
     seating plans use pretixpresale/legacy/event_index.html (see EventIndex).
 {% endcomment %}
 {% block title %}{% endblock %}
@@ -23,6 +25,8 @@
     <script type="module" src="{% versioned_static "pretixpresale/shop/js/choose.js" %}"></script>
     <script type="module" src="{% versioned_static "pretixpresale/shop/js/dialog.js" %}"></script>
     <script type="module" src="{% versioned_static "pretixpresale/shop/js/asynctask.js" %}"></script>
+    <script type="module" src="{% versioned_static "pretixpresale/shop/js/countdown.js" %}"></script>
+    <script type="module" src="{% versioned_static "pretixpresale/shop/js/basket.js" %}"></script>
 {% endblock %}
 {% block header %}
     {% if event.settings.organizer_link_back %}
@@ -47,7 +51,7 @@
     {% endif %}
 
     {% if ev.presale_is_running or event.settings.show_items_outside_presale_period %}
-        <form method="post" data-asynctask class="flex flex-col gap-4"
+        <form method="post" data-asynctask data-live-basket class="flex flex-col gap-4"
               action="{% eventurl request.event "presale:event.cart.set" cart_namespace=cart_namespace|default_if_none:"" %}?next={{ shop_checkout_path|urlencode }}&amp;next_error={{ request.path|urlencode }}"
               {% if not cart.positions %}data-cart-empty{% endif %}>
             {% csrf_token %}
