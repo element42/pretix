@@ -85,7 +85,7 @@ class ProductRow:
     tax: object  # the TaxedPrice shown, for the tax note
     price: Decimal
     original: Optional[Decimal]
-    suggested: Optional[Decimal]
+    amount: Optional[Decimal]  # the basket's own amount for a free price; nothing is suggested
     free_price: bool
     show_price: bool
     price_notes: List[str] = field(default_factory=list)
@@ -99,7 +99,7 @@ class ProductRow:
 
     @property
     def out(self) -> bool:
-        return not self.buyable
+        return not self.buyable and not self.waitinglist
 
     @property
     def shows_free(self) -> bool:
@@ -153,7 +153,7 @@ def _row(request, item, var, counts, price_inputs, allow_waitinglist: bool) -> P
         tax=source.display_price,
         price=_amount(source.display_price, net),
         original=_amount(getattr(source, 'original_price', None), net),
-        suggested=price_inputs.get(key, _amount(source.suggested_price, net)),
+        amount=price_inputs.get(key),
         free_price=item.free_price,
         show_price=listing.get('show_price', True) is not False,
         price_notes=source.price_notes,
@@ -174,6 +174,9 @@ def _row(request, item, var, counts, price_inputs, allow_waitinglist: bool) -> P
         priced = bool(row.tax.gross or (source.original_price.gross if source.original_price else None))
         row.state, offers_waitinglist = _state(item, var, avail[0], priced)
         row.waitinglist = offers_waitinglist and allow_waitinglist and item.allow_waitinglist
+        if row.waitinglist and row.shows_free:
+            # A free product's waiting list is a sign-up: no "free" to show.
+            row.show_price = False
         # The basket's own lines can be what sold it out: they stay changeable.
         quota_only = not item.current_unavailability_reason and not (var and var.current_unavailability_reason)
         if not (quota_only and row.count):

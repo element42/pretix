@@ -227,7 +227,9 @@
         @apply pointer-events-none w-6 border-0 bg-transparent px-0;
     }
     .stepper input::-webkit-inner-spin-button,
-    .stepper input::-webkit-outer-spin-button {
+    .stepper input::-webkit-outer-spin-button,
+    .amount input::-webkit-inner-spin-button,
+    .amount input::-webkit-outer-spin-button {
         @apply appearance-none;
     }
 }

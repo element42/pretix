@@ -161,9 +161,25 @@ class EventPageTest(EventTestMixin, TestCase):
             gone.variations.add(large)
         self.event.settings.set('waiting_list_enabled', True)
         doc = self.page()
-        link = self.row(doc, 'Shirt').select_one('a.ticket-line')
+        row = self.row(doc, 'Shirt')
+        # A waiting list instead of the sold-out words: a button, and the row
+        # is not dimmed. A paid product keeps its price.
+        link = row.select_one('a.btn-outline.ticket-line')
         assert link['href'] == self.url + 'waitinglist?item=%d&var=%d' % (shirt.pk, large.pk)
+        assert link.get_text(' ', strip=True) == 'Add me to the waiting list'
+        assert row.select_one('.ticket-state') is None
+        assert 'is-out' not in row['class']
+        assert '20.00' in row.select_one('.ticket-price').get_text()
         assert self.row(doc, 'Early bird').select_one('a.ticket-line') is None
+
+    def test_free_waiting_list_row_shows_no_price(self):
+        signup = self.product('Pre-registration', price='0.00', size=0)
+        self.event.settings.set('waiting_list_enabled', True)
+        row = self.row(self.page(), 'Pre-registration')
+        assert row.select_one('.ticket-price') is None
+        assert row.select_one('.ticket-state') is None
+        link = row.select_one('a.btn-outline.ticket-line')
+        assert link['href'] == self.url + 'waitinglist?item=%d' % signup.pk
 
     def test_basket_shows_while_it_holds_tickets(self):
         # The basket is in the header and its pop-up, outside the page's
@@ -246,11 +262,20 @@ class EventPageTest(EventTestMixin, TestCase):
         assert self.row(doc, 'Hidden count').select_one('.badge') is None
 
     def test_free_price_product_has_amount_field(self):
-        gift = self.product('Support us', price='1.00', free_price=True)
+        # The amount suggests nothing, not even the product's suggested price:
+        # it starts empty, with the lowest price as its placeholder.
+        gift = self.product('Support us', price='1.00', free_price=True, free_price_suggestion=Decimal('10.00'))
         row = self.row(self.page(), 'Support us')
         amount = row.select_one('label.amount input[name="price_%d"]' % gift.pk)
         assert amount['min'] == '1.00' and amount['inputmode'] == 'decimal'
+        assert amount.get('value', '') == '' and amount['placeholder'] == '1.00'
         assert row.select_one('.stepper input[name="item_%d"]' % gift.pk) is not None
+
+    def test_free_price_amount_keeps_the_basket_amount(self):
+        gift = self.product('Support us', price='1.00', free_price=True, free_price_suggestion=Decimal('10.00'))
+        self.add_to_cart({'item_%d' % gift.pk: '1', 'price_%d' % gift.pk: '15.00'})
+        amount = self.row(self.page(), 'Support us').select_one('label.amount input')
+        assert amount['value'] == '15.00'
 
     def test_tax_note_follows_pretix(self):
         # As pretix's page: a gross price says what it includes, a net price

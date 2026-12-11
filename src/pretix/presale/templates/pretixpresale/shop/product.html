@@ -7,7 +7,11 @@
     One product row (pretix.presale.shop_products.ProductRow): the name, the
     text, the price and either pretix's state or a stepper that starts at the
     basket's count. stepper.js adds the – and + buttons; without it the number
-    field is typed into. A free price has an amount field beside the stepper.
+    field is typed into. A free price has an amount field beside the stepper,
+    empty unless the basket holds an amount: the lowest price is its
+    placeholder and what an empty field costs. A product sold out with a
+    waiting list shows a button to the list instead of pretix's state, and no
+    price when it is free.
     With voucher_choice (a voucher with one use left) the rows are a choice of
     one instead: a radio named _selected_item, as pretix's page had, and a zero
     for the row, so that setting the basket drops the rows not chosen.
@@ -57,7 +61,8 @@
                     <span class="text-muted" aria-hidden="true">{{ event.currency }}</span>
                     <input name="{{ row.price_field }}" type="number" step="any" inputmode="decimal"
                            min="{{ row.price|money_numberfield:event.currency }}"
-                           value="{{ row.suggested|money_numberfield:event.currency }}"
+                           placeholder="{{ row.price|money_numberfield:event.currency }}"
+                           {% if row.amount is not None %}value="{{ row.amount|money_numberfield:event.currency }}"{% endif %}
                            aria-label="{% blocktrans trimmed with item=row.name %}Modify price for {{ item }}{% endblocktrans %}"
                            {% if not ev.presale_is_running %}disabled{% endif %}>
                 </label>
@@ -78,13 +83,14 @@
                            {% if not ev.presale_is_running %}disabled{% endif %}>
                 </div>
             {% endif %}
-        {% elif row.state %}
+        {% elif row.state and not row.waitinglist %}
             <span class="ticket-state">{{ row.state }}</span>
         {% endif %}
     </div>
     {% if row.waitinglist %}
-        <a class="ticket-line small-link" href="{% eventurl event "presale:event.waitinglist" cart_namespace=cart_namespace|default_if_none:"" %}?item={{ row.item.pk|unlocalize }}{% if row.var %}&amp;var={{ row.var.pk|unlocalize }}{% endif %}">
-            {% trans "Waiting list" %}
+        <a class="btn-outline ticket-line" href="{% eventurl event "presale:event.waitinglist" cart_namespace=cart_namespace|default_if_none:"" %}?item={{ row.item.pk|unlocalize }}{% if row.var %}&amp;var={{ row.var.pk|unlocalize }}{% endif %}">
+            <i class="fa-solid fa-bell" aria-hidden="true"></i>
+            {% trans "Add me to the waiting list" %}
         </a>
     {% endif %}
 </article>
