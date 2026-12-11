@@ -1,40 +1,28 @@
 {% load i18n %}
-{% load ibanformat %}
 {% load rich_text %}
-
-{% if details or code %}
+{% comment %}
+    Bank transfer as a payment choice, at checkout and when changing an
+    order's payment method: the account as a small table
+    (fragment_bank_details.html), with the reference code once the order has
+    one. There is no amount and no copy button here: the buyer pays from the
+    next page, which has both. Without a code, one muted note says when it
+    comes: in the next step for an order whose code waits for its invoice,
+    after the order otherwise, so not to pay yet.
+{% endcomment %}
+{% if details or code or settings.bank_details_type == "sepa" %}
     <p>{% blocktrans trimmed %}
         After completing your purchase, we will ask you to transfer the money to the following
         bank account, using a personal reference code:
     {% endblocktrans %}</p>
-
-    {% if not code %}<div class="user-select-none" data-toggle="tooltip" title="{% trans "Please do not yet start a payment. We'll assign you a personal reference code after you completed the order." %}">{% endif %}
-    <dl class="dl-horizontal">
-        {% if code %}
-            <dt>{% trans "Reference code (important):" %} </dt><dd><strong>{{ code }}</strong></dd>
-        {% endif %}
-        {% if settings.bank_details_type == "sepa" %}
-            <dt>{% trans "Account holder" %}: </dt><dd>{{ settings.bank_details_sepa_name }}</dd>
-            <dt>{% trans "IBAN" %}: </dt><dd>{{ settings.bank_details_sepa_iban|ibanformat }}</dd>
-            <dt>{% trans "BIC" %}: </dt><dd>{{ settings.bank_details_sepa_bic }}</dd>
-            <dt>{% trans "Bank" %}: </dt><dd>{{ settings.bank_details_sepa_bank }}</dd>
-        {% endif %}
-    </dl>
-
-    {{ details | rich_text }}
-    {% if not code %}</div>{% endif %}
-
+    {% include "pretixplugins/banktransfer/fragment_bank_details.html" with code=code amount=None copy=0 %}
+    {% if details %}
+        <div class="prose-shop text-sm">{{ details|rich_text }}</div>
+    {% endif %}
     {% if not code and order %}
-        <p>
-            <strong>
-                {% trans "We will assign you a personal reference code in the next step." %}
-            </strong>
-        </p>
+        <p class="text-sm text-muted">{% trans "We will assign you a personal reference code in the next step." %}</p>
     {% elif not code %}
-        <p>
-            <strong>
-                {% trans "We will assign you a personal reference code to use after you completed the order." %}
-            </strong>
+        <p class="text-sm text-muted">
+            {% trans "Please do not yet start a payment. We'll assign you a personal reference code after you completed the order." %}
         </p>
     {% endif %}
 {% else %}

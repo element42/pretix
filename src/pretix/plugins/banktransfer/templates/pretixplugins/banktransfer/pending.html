@@ -1,15 +1,9 @@
 {% load i18n %}
-{% load l10n %}
-{% load ibanformat %}
-{% load money %}
 {% load rich_text %}
 {% comment %}
     What a buyer needs to pay by bank transfer: the organizer's note, then the
-    reference code, the amount and the account as a small table, label beside
-    value. The reference code stands out, because the payment is matched by
-    it. The code, the amount and the IBAN each have a copy button, for pasting
-    into a banking app; copy.js shows them where the browser can copy, so
-    without scripts they stay hidden. The QR code for banking apps follows.
+    reference code, the amount and the account as a small table with copy
+    buttons (fragment_bank_details.html), and the QR code for banking apps.
 {% endcomment %}
 {% if pending_description %}
     <div class="prose-shop text-sm">{{ pending_description|rich_text }}</div>
@@ -17,47 +11,7 @@
 <p>{% blocktrans trimmed %}
     Please transfer the full amount to the following bank account:
 {% endblocktrans %}</p>
-<dl class="bank-details">
-    <div class="bank-row bank-row-key">
-        <dt>{% trans "Reference code" %}</dt>
-        <dd>
-            <span class="value">{{ code }}</span>
-            <button type="button" class="copy-btn" data-copy="{{ code }}" hidden
-                    aria-label="{% trans "Copy" %} {% trans "Reference code" %}"><i class="fa-solid fa-copy" aria-hidden="true"></i></button>
-        </dd>
-    </div>
-    <div class="bank-row">
-        <dt>{% trans "Amount" %}</dt>
-        <dd>
-            <span class="value">{{ amount|money:event.currency }}</span>
-            <button type="button" class="copy-btn" data-copy="{{ amount|floatformat:2 }}" hidden
-                    aria-label="{% trans "Copy" %} {% trans "Amount" %}"><i class="fa-solid fa-copy" aria-hidden="true"></i></button>
-        </dd>
-    </div>
-    {% if settings.bank_details_type == "sepa" %}
-        <div class="bank-row">
-            <dt>{% trans "Account holder" %}</dt>
-            <dd><span class="value">{{ settings.bank_details_sepa_name }}</span></dd>
-        </div>
-        <div class="bank-row">
-            <dt>{% trans "IBAN" %}</dt>
-            <dd>
-                <span class="value">{{ settings.bank_details_sepa_iban|ibanformat }}</span>
-                <button type="button" class="copy-btn" data-copy="{{ settings.bank_details_sepa_iban }}" hidden
-                        aria-label="{% trans "Copy" %} {% trans "IBAN" %}"><i class="fa-solid fa-copy" aria-hidden="true"></i></button>
-            </dd>
-        </div>
-        <div class="bank-row">
-            <dt>{% trans "BIC" %}</dt>
-            <dd><span class="value">{{ settings.bank_details_sepa_bic }}</span></dd>
-        </div>
-        <div class="bank-row">
-            <dt>{% trans "Bank" %}</dt>
-            <dd><span class="value">{{ settings.bank_details_sepa_bank }}</span></dd>
-        </div>
-    {% endif %}
-</dl>
-<p class="sr-only" role="status" data-copy-status data-copied="{% trans "Copied" %}"></p>
+{% include "pretixplugins/banktransfer/fragment_bank_details.html" with code=code amount=amount copy=1 %}
 {% if details %}
     <div class="prose-shop text-sm">{{ details|rich_text }}</div>
 {% endif %}

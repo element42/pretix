@@ -31,6 +31,7 @@ from decimal import Decimal
 
 from bs4 import BeautifulSoup
 from django_scopes import scopes_disabled
+from i18nfield.strings import LazyI18nString
 
 from pretix.base.models import Order, OrderPayment, OrderPosition
 
@@ -209,12 +210,15 @@ class OrderPagesTest(BaseOrdersTest):
         doc = self.page(self.order_url('change'))
         assert doc.select_one('html')['data-frame'] == 'legacy'
 
-    def pending_bank_transfer(self):
+    def bank_account(self):
         self.event.settings.set('payment_banktransfer_bank_details_type', 'sepa')
         self.event.settings.set('payment_banktransfer_bank_details_sepa_name', 'Example Foundation')
         self.event.settings.set('payment_banktransfer_bank_details_sepa_iban', 'NL91ABNA0417164300')
         self.event.settings.set('payment_banktransfer_bank_details_sepa_bic', 'ABNANL2A')
         self.event.settings.set('payment_banktransfer_bank_details_sepa_bank', 'Example Bank')
+
+    def pending_bank_transfer(self):
+        self.bank_account()
         with scopes_disabled():
             self.order.payments.create(provider='banktransfer', amount=Decimal('23.00'), process_initiated=True,
                                        state=OrderPayment.PAYMENT_STATE_CREATED)
@@ -245,3 +249,52 @@ class OrderPagesTest(BaseOrdersTest):
         figure = doc.select_one('main .order-state figure.qr-code')
         assert figure.select_one('svg')
         assert not doc.select('main script[type="application/json"]')
+
+    def test_bank_transfer_choice_on_change_payment_shows_the_account_as_a_table(self):
+        self.bank_account()
+        self.event.settings.set('payment_banktransfer__enabled', True)
+        # Further details saved empty in one language: nothing to show.
+        self.event.settings.set('payment_banktransfer_bank_details', LazyI18nString({'en': None}))
+        doc = self.page(self.order_url('pay/change'))
+        form = doc.select_one('main #payment_banktransfer')
+        rows = form.select('dl.bank-details > div')
+        assert [r.dt.get_text(strip=True) for r in rows] == ['Reference code', 'Account holder', 'IBAN', 'BIC', 'Bank']
+        assert rows[0].dd.get_text(strip=True).endswith(self.order.code)
+        assert 'bank-row-key' in rows[0]['class']
+        assert rows[2].dd.get_text(strip=True) == 'NL91 ABNA 0417 1643 00'
+        # The buyer pays from the next page, which has the amount and the copy buttons.
+        assert not form.select('.dl-horizontal, [data-toggle], button')
+        assert 'None' not in form.get_text()
+
+    def test_bank_transfer_choice_before_the_order_exists_has_no_reference_yet(self):
+        from django.test import RequestFactory
+
+        from pretix.plugins.banktransfer.payment import BankTransfer
+        self.bank_account()
+        html = BankTransfer(self.event).payment_form_render(RequestFactory().get('/'), total=Decimal('23.00'))
+        doc = BeautifulSoup(html, 'lxml')
+        rows = doc.select('dl.bank-details > div')
+        assert [r.dt.get_text(strip=True) for r in rows] == ['Account holder', 'IBAN', 'BIC', 'Bank']
+        assert 'Please do not yet start a payment' in doc.get_text(' ', strip=True)
+        assert not doc.select('.dl-horizontal, [data-toggle]')
+
+    def test_order_actions_are_buttons(self):
+        self.event.settings.set('cancel_allow_user', True)
+        doc = self.page(self.order_url())
+        actions = doc.select_one('main .order-actions')
+        buttons = {b.get_text(strip=True): b for b in actions.select('a, button')}
+        assert {'Change details', 'Cancel order'} <= set(buttons)
+        for button in buttons.values():
+            assert 'btn-outline' in button['class'], button
+        assert 'btn-danger' in buttons['Cancel order']['class']
+        assert not doc.select('main div.actions')
+
+    def test_position_actions_are_buttons(self):
+        # pretix offers an attendee their own changes only in this mode.
+        self.event.settings.set('allow_modifications', 'attendee')
+        position = '%sticket/%s/%d/%s/' % (self.base(), self.order.code, self.ticket_pos.positionid,
+                                           self.ticket_pos.web_secret)
+        doc = self.page(position)
+        buttons = doc.select('main .order-actions a')
+        assert [b.get_text(strip=True) for b in buttons] == ['Change details']
+        assert all('btn-outline' in b['class'] for b in buttons)

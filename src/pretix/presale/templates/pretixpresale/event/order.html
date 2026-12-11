@@ -69,9 +69,7 @@
                 {% if last_payment %}{{ last_payment_info }}{% endif %}
                 {% if can_pay %}
                     {% if last_payment %}
-                        <div class="actions">
-                            <a href="{% eventurl event "presale:event.order.pay.change" secret=order.secret order=order.code %}">{% trans "Re-try payment or choose another payment method" %}</a>
-                        </div>
+                        <a class="btn-outline" href="{% eventurl event "presale:event.order.pay.change" secret=order.secret order=order.code %}">{% trans "Re-try payment or choose another payment method" %}</a>
                     {% else %}
                         <a class="btn-main" href="{% eventurl event "presale:event.order.pay.change" secret=order.secret order=order.code %}">{% trans "Pay now" %}</a>
                     {% endif %}
@@ -127,36 +125,36 @@
             <div class="prose-shop text-sm">{% include "pretixpresale/shop/order_cancel_terms.html" %}</div>
         </details>
     {% endif %}
-    <div class="actions">
+    <div class="order-actions">
         {% if can_download_multi and tickets_with_download|length > 1 and can_download %}
             {% for b in download_buttons %}
                 {% if b.multi %}
                     <form action="{% eventurl event "presale:event.order.download.combined" secret=order.secret order=order.code output=b.identifier %}"
                           method="post" data-asynctask data-asynctask-download class="download-btn-form">
                         {% csrf_token %}
-                        <button type="submit">{{ b.multi_text }}</button>
+                        <button type="submit" class="btn-outline">{{ b.multi_text }}</button>
                     </form>
                 {% endif %}
             {% endfor %}
         {% endif %}
         {% if order.can_modify_answers %}
-            <a href="{% eventurl event "presale:event.order.modify" secret=order.secret order=order.code %}">{% trans "Change details" %}</a>
+            <a class="btn-outline" href="{% eventurl event "presale:event.order.modify" secret=order.secret order=order.code %}">{% trans "Change details" %}</a>
         {% endif %}
         {% if user_change_allowed %}
-            <a href="{% eventurl event 'presale:event.order.change' secret=order.secret order=order.code %}">{% trans "Change order" %}</a>
+            <a class="btn-outline" href="{% eventurl event 'presale:event.order.change' secret=order.secret order=order.code %}">{% trans "Change order" %}</a>
         {% endif %}
         {% if not invoices and can_generate_invoice and generate_invoice_requires != "payment" %}
             {% if invoice_address_asked and order.invoice_address.is_empty and order.can_modify_answers %}
-                <a href="{% eventurl event "presale:event.order.modify" secret=order.secret order=order.code %}?generate_invoice=true">{% trans "Request invoice" %}</a>
+                <a class="btn-outline" href="{% eventurl event "presale:event.order.modify" secret=order.secret order=order.code %}?generate_invoice=true">{% trans "Request invoice" %}</a>
             {% else %}
                 <form method="post" action="{% eventurl event "presale:event.order.geninvoice" order=order.code secret=order.secret %}">
                     {% csrf_token %}
-                    <button type="submit">{% trans "Request invoice" %}</button>
+                    <button type="submit" class="btn-outline">{% trans "Request invoice" %}</button>
                 </form>
             {% endif %}
         {% endif %}
         {% if user_cancel_allowed %}
-            <a href="{% eventurl event 'presale:event.order.cancel' secret=order.secret order=order.code %}">{% trans "Cancel order" %}</a>
+            <a class="btn-outline btn-danger" href="{% eventurl event 'presale:event.order.cancel' secret=order.secret order=order.code %}">{% trans "Cancel order" %}</a>
         {% endif %}
     </div>
 {% endblock %}

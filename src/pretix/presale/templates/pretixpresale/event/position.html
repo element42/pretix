@@ -40,12 +40,12 @@
     </div>
     {% eventsignal event "pretix.presale.signals.position_info" order=order position=position request=request as info %}
     {% if info %}<div class="panel prose-shop">{{ info }}</div>{% endif %}
-    <div class="actions">
+    <div class="order-actions">
         {% if position.can_modify_answers %}
-            <a href="{% eventurl event "presale:event.order.position.modify" secret=position.web_secret position=position.positionid order=order.code %}">{% trans "Change details" %}</a>
+            <a class="btn-outline" href="{% eventurl event "presale:event.order.position.modify" secret=position.web_secret position=position.positionid order=order.code %}">{% trans "Change details" %}</a>
         {% endif %}
         {% if attendee_change_allowed %}
-            <a href="{% eventurl event 'presale:event.order.position.change' secret=position.web_secret position=position.positionid order=order.code %}">{% trans "Change ticket" %}</a>
+            <a class="btn-outline" href="{% eventurl event 'presale:event.order.position.change' secret=position.web_secret position=position.positionid order=order.code %}">{% trans "Change ticket" %}</a>
         {% endif %}
     </div>
 {% endblock %}

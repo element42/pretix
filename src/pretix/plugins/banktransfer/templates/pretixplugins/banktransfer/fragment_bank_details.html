@@ -1,0 +1,64 @@
+{% load i18n %}
+{% load ibanformat %}
+{% load money %}
+{% comment %}
+    The bank account as a small table, label beside value: the reference code
+    first, when there is one, in a larger monospaced type, because the payment
+    is matched by it; the amount, when given; then the account. With copy=1
+    the code, the amount and the IBAN each get a copy button, for pasting into
+    a banking app; copy.js shows them where the browser can copy, so without
+    scripts they stay hidden.
+{% endcomment %}
+<dl class="bank-details">
+    {% if code %}
+        <div class="bank-row bank-row-key">
+            <dt>{% trans "Reference code" %}</dt>
+            <dd>
+                <span class="value">{{ code }}</span>
+                {% if copy %}
+                    <button type="button" class="copy-btn" data-copy="{{ code }}" hidden
+                            aria-label="{% trans "Copy" %} {% trans "Reference code" %}"><i class="fa-solid fa-copy" aria-hidden="true"></i></button>
+                {% endif %}
+            </dd>
+        </div>
+    {% endif %}
+    {% if amount is not None %}
+        <div class="bank-row">
+            <dt>{% trans "Amount" %}</dt>
+            <dd>
+                <span class="value">{{ amount|money:event.currency }}</span>
+                {% if copy %}
+                    <button type="button" class="copy-btn" data-copy="{{ amount|floatformat:2 }}" hidden
+                            aria-label="{% trans "Copy" %} {% trans "Amount" %}"><i class="fa-solid fa-copy" aria-hidden="true"></i></button>
+                {% endif %}
+            </dd>
+        </div>
+    {% endif %}
+    {% if settings.bank_details_type == "sepa" %}
+        <div class="bank-row">
+            <dt>{% trans "Account holder" %}</dt>
+            <dd><span class="value">{{ settings.bank_details_sepa_name }}</span></dd>
+        </div>
+        <div class="bank-row">
+            <dt>{% trans "IBAN" %}</dt>
+            <dd>
+                <span class="value">{{ settings.bank_details_sepa_iban|ibanformat }}</span>
+                {% if copy %}
+                    <button type="button" class="copy-btn" data-copy="{{ settings.bank_details_sepa_iban }}" hidden
+                            aria-label="{% trans "Copy" %} {% trans "IBAN" %}"><i class="fa-solid fa-copy" aria-hidden="true"></i></button>
+                {% endif %}
+            </dd>
+        </div>
+        <div class="bank-row">
+            <dt>{% trans "BIC" %}</dt>
+            <dd><span class="value">{{ settings.bank_details_sepa_bic }}</span></dd>
+        </div>
+        <div class="bank-row">
+            <dt>{% trans "Bank" %}</dt>
+            <dd><span class="value">{{ settings.bank_details_sepa_bank }}</span></dd>
+        </div>
+    {% endif %}
+</dl>
+{% if copy %}
+    <p class="sr-only" role="status" data-copy-status data-copied="{% trans "Copied" %}"></p>
+{% endif %}
