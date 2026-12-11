@@ -2878,7 +2878,7 @@ class CheckoutTestCase(BaseCheckoutTestCase, TimemachineTestMixin, TestCase):
                                      price_included=True)
             cp1 = CartPosition.objects.create(
                 event=self.event, cart_id=self.session_key, item=self.ticket,
-                price=0, listed_price=0, price_after_voucher=0, expires=now() - timedelta(minutes=10)
+                price=0, listed_price=0, price_after_voucher=0, expires=now() + timedelta(minutes=10)
             )
         self.ticket.default_price = 0
         self.ticket.save()
@@ -2889,7 +2889,7 @@ class CheckoutTestCase(BaseCheckoutTestCase, TimemachineTestMixin, TestCase):
         with scopes_disabled():
             CartPosition.objects.create(
                 event=self.event, cart_id=self.session_key, item=self.workshop1,
-                price=0, listed_price=0, price_after_voucher=0, expires=now() - timedelta(minutes=10),
+                price=0, listed_price=0, price_after_voucher=0, expires=now() + timedelta(minutes=10),
                 addon_to=cp1
             )
         self.client.get('/%s/%s/checkout/questions/' % (self.orga.slug, self.event.slug), follow=True)
@@ -3703,7 +3703,6 @@ class CheckoutTestCase(BaseCheckoutTestCase, TimemachineTestMixin, TestCase):
                 price=12, expires=now() - timedelta(minutes=10), voucher=v
             )
 
-        self.client.get('/%s/%s/checkout/confirm/' % (self.orga.slug, self.event.slug), follow=True)
         response = self.client.post('/%s/%s/checkout/confirm/' % (self.orga.slug, self.event.slug), follow=True)
         doc = BeautifulSoup(response.content.decode(), "lxml")
         self.assertEqual(len(doc.select(".thank-you")), 1)
@@ -4130,7 +4129,7 @@ class CheckoutTestCase(BaseCheckoutTestCase, TimemachineTestMixin, TestCase):
             ItemAddOn.objects.create(base_item=self.ticket, addon_category=self.workshopcat)
             CartPosition.objects.create(
                 event=self.event, cart_id=self.session_key, item=self.ticket,
-                price=23, expires=now() - timedelta(minutes=10)
+                price=23, expires=now() + timedelta(minutes=10)
             )
 
         response = self.client.get('/%s/%s/checkout/start' % (self.orga.slug, self.event.slug), follow=True)
@@ -4207,7 +4206,7 @@ class CheckoutTestCase(BaseCheckoutTestCase, TimemachineTestMixin, TestCase):
             ItemAddOn.objects.create(base_item=self.ticket, addon_category=self.workshopcat, min_count=1)
             CartPosition.objects.create(
                 event=self.event, cart_id=self.session_key, item=self.ticket,
-                price=23, expires=now() - timedelta(minutes=10)
+                price=23, expires=now() + timedelta(minutes=10)
             )
 
         response = self.client.get('/%s/%s/checkout/questions/' % (self.orga.slug, self.event.slug))
@@ -4223,7 +4222,7 @@ class CheckoutTestCase(BaseCheckoutTestCase, TimemachineTestMixin, TestCase):
                                      price_included=True)
             CartPosition.objects.create(
                 event=self.event, cart_id=self.session_key, item=self.ticket,
-                price=23, expires=now() - timedelta(minutes=10)
+                price=23, expires=now() + timedelta(minutes=10)
             )
 
         response = self.client.get('/%s/%s/checkout/questions/' % (self.orga.slug, self.event.slug), follow=True)
@@ -4240,7 +4239,7 @@ class CheckoutTestCase(BaseCheckoutTestCase, TimemachineTestMixin, TestCase):
             ItemAddOn.objects.create(base_item=self.ticket, addon_category=self.workshopcat, min_count=1)
             CartPosition.objects.create(
                 event=self.event, cart_id=self.session_key, item=self.ticket,
-                price=23, expires=now() - timedelta(minutes=10)
+                price=23, expires=now() + timedelta(minutes=10)
             )
 
         response = self.client.get('/%s/%s/checkout/questions/' % (self.orga.slug, self.event.slug), follow=True)
@@ -4263,7 +4262,7 @@ class CheckoutTestCase(BaseCheckoutTestCase, TimemachineTestMixin, TestCase):
             ItemAddOn.objects.create(base_item=self.ticket, addon_category=self.workshopcat, min_count=1)
             CartPosition.objects.create(
                 event=self.event, cart_id=self.session_key, item=self.ticket,
-                price=23, expires=now() - timedelta(minutes=10)
+                price=23, expires=now() + timedelta(minutes=10)
             )
 
         response = self.client.get('/%s/%s/checkout/questions/' % (self.orga.slug, self.event.slug), follow=True)
@@ -4290,7 +4289,7 @@ class CheckoutTestCase(BaseCheckoutTestCase, TimemachineTestMixin, TestCase):
             ItemAddOn.objects.create(base_item=self.ticket, addon_category=self.workshopcat, min_count=1)
             CartPosition.objects.create(
                 event=self.event, cart_id=self.session_key, item=self.ticket,
-                price=23, expires=now() - timedelta(minutes=10)
+                price=23, expires=now() + timedelta(minutes=10)
             )
 
         response = self.client.get('/%s/%s/checkout/questions/' % (self.orga.slug, self.event.slug), follow=True)
@@ -4319,7 +4318,7 @@ class CheckoutTestCase(BaseCheckoutTestCase, TimemachineTestMixin, TestCase):
             ItemAddOn.objects.create(base_item=self.ticket, addon_category=self.workshopcat, min_count=1)
             CartPosition.objects.create(
                 event=self.event, cart_id=self.session_key, item=self.ticket,
-                price=23, expires=now() - timedelta(minutes=10), subevent=se
+                price=23, expires=now() + timedelta(minutes=10), subevent=se
             )
 
         response = self.client.get('/%s/%s/checkout/questions/' % (self.orga.slug, self.event.slug), follow=True)
@@ -4345,7 +4344,7 @@ class CheckoutTestCase(BaseCheckoutTestCase, TimemachineTestMixin, TestCase):
             ItemAddOn.objects.create(base_item=self.ticket, addon_category=self.workshopcat, min_count=1)
             CartPosition.objects.create(
                 event=self.event, cart_id=self.session_key, item=self.ticket,
-                price=23, expires=now() - timedelta(minutes=10), subevent=se
+                price=23, expires=now() + timedelta(minutes=10), subevent=se
             )
 
         response = self.client.get('/%s/%s/checkout/questions/' % (self.orga.slug, self.event.slug), follow=True)

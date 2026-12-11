@@ -59,7 +59,9 @@ class CheckoutView(View):
             'async_id' in request.GET and
             settings.HAS_CELERY
         )
-        if not is_asyncaction_call and release_expired_cart(request):
+        # Page loads release an expired basket; a form sent from an older
+        # page keeps pretix's re-check of an expired basket at confirm.
+        if request.method == "GET" and not is_asyncaction_call and release_expired_cart(request):
             return self.redirect(self.get_index_url(self.request))
         if not cart_exists(request) and not is_asyncaction_call:
             messages.error(request, _("Your cart is empty"))

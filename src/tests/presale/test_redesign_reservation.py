@@ -92,3 +92,13 @@ class ReservationExpiryTest(EventTestMixin, TestCase):
         response = self.client.get(self.url)
         assert self.positions().count() == 1
         assert not self.warnings(response)
+
+    def test_form_sent_from_a_stale_page_keeps_pretixs_recheck(self):
+        # Only page loads release the basket. A form sent from a page opened
+        # before the time ran out (no scripts, or a tab that did not reload)
+        # gets pretix's re-check: the tickets are still free, so it goes on.
+        self.expire()
+        response = self.client.post(self.url + 'checkout/questions/', {'email': 'buyer@example.org', 'email_repeat': 'buyer@example.org'})
+        assert response.status_code == 302
+        assert not response['Location'].startswith(self.url + '?')
+        assert self.positions().count() == 2

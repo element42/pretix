@@ -10,7 +10,7 @@
  * document and, unless a listener cancels it, loads itself again. The shop
  * page then shows the basket empty and a checkout step sends the buyer back
  * to it, both with a warning. A page that is already submitting a form is
- * left to finish, since the server answers that with the same warning.
+ * left to finish: the server checks then whether the tickets are still free.
  */
 
 const GRACE = 2000;

@@ -406,19 +406,22 @@ def release_expired_cart(request):
     for is left alone. Returns whether it released anything.
 
     pretix keeps an expired basket until the order is placed and checks then
-    whether the tickets are still free. The shop releases it instead, so the
-    buyer sees one clear rule: when the timer ends, the tickets go back.
+    whether the tickets are still free. The shop releases it on page loads
+    instead (the shop page and every checkout step), so the buyer sees one
+    clear rule: when the timer ends, the tickets go back. A form sent from a
+    page opened before then keeps pretix's re-check.
+    Like pretix's reservations, it goes by the real clock, not the time
+    machine's.
     """
     from pretix.base.services.cart import CartError, CartManager
     from pretix.base.services.locking import LockTimeoutException
-    from pretix.base.timemachine import time_machine_now
     from pretix.presale.views.cart import get_or_create_cart_id
 
     cart_id = get_or_create_cart_id(request, create=False)
     if not cart_id:
         return False
     expired = CartPosition.objects.filter(
-        cart_id=cart_id, event=request.event, expires__lt=time_machine_now()
+        cart_id=cart_id, event=request.event, expires__lt=now()
     ).exists()
     if not expired:
         return False
