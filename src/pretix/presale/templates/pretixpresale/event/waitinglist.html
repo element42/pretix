@@ -3,9 +3,10 @@
 {% load bootstrap3 %}
 {% comment %}
     The waiting list's form, from a sold-out product's row: the product, the
-    buyer's address and pretix's other fields. Under it, pretix's explanation
-    of how the list works, or, when a plugin answers waitinglist_info, its
-    lines instead.
+    buyer's address and pretix's other fields. With one product to wait for,
+    its name heads the panel and the form holds it in a hidden field. Under
+    the fields, the lines of a plugin that answers waitinglist_info; pretix's
+    own explanation is left out.
 {% endcomment %}
 {% block title %}{% trans "Waiting list" %}{% endblock %}
 {% block header %}{% include "pretixpresale/shop/back_to_shop.html" %}{% endblock %}
@@ -14,42 +15,23 @@
         <h1>{% trans "Add me to the waiting list" %}</h1>
     </div>
     <section class="panel">
+        {% if form.itemvar_label %}
+            <h2 class="panel-title mb-4">{{ form.itemvar_label }}</h2>
+        {% endif %}
         {% if subevent %}
             <p class="panel-text">{{ subevent.name }} – {{ subevent.get_date_range_display }}</p>
         {% endif %}
         <form action="{{ request.get_full_path }}" method="post" class="flex flex-col gap-4">
             {% csrf_token %}
             {% bootstrap_form form layout="shop" %}
-            <div class="flex flex-col gap-2 text-sm text-muted" id="add-to-list-description">
-                {% if waitinglist_info %}
+            {% if waitinglist_info %}
+                <div class="flex flex-col gap-2 text-sm text-muted" id="add-to-list-description">
                     {% for line in waitinglist_info %}
                         <p>{{ line }}</p>
                     {% endfor %}
-                {% else %}
-                    <p>
-                        {% blocktrans trimmed with hours=event.settings.waiting_list_hours %}
-                            If tickets become available again, we will inform the first persons on the waiting list. If we notify you, you'll have {{ hours }} hours time to buy a ticket until we assign it to the next person on the list.
-                        {% endblocktrans %}
-                    </p>
-                    <p>
-                        {% if event.settings.waiting_list_limit_per_user > 1 %}
-                            {% blocktrans trimmed %}
-                                Note that you will only receive one ticket. If you need multiple tickets, you need to add yourself to the waiting list multiple times. There is no guarantee that you will receive a certain number of tickets.
-                            {% endblocktrans %}
-                        {% else %}
-                            {% blocktrans trimmed %}
-                                Note that you will only receive one ticket. If you need multiple tickets, you need to add yourself to the waiting list multiple times with different email addresses. There is no guarantee that you will receive a certain number of tickets.
-                            {% endblocktrans %}
-                        {% endif %}
-                    </p>
-                    <p>
-                        {% blocktrans trimmed %}
-                            You will <strong>not</strong> receive a confirmation email after you have been added to the waiting list. We will only contact you once a spot opens up.
-                        {% endblocktrans %}
-                    </p>
-                {% endif %}
-            </div>
-            <button type="submit" class="btn-main" aria-describedby="add-to-list-description">
+                </div>
+            {% endif %}
+            <button type="submit" class="btn-main"{% if waitinglist_info %} aria-describedby="add-to-list-description"{% endif %}>
                 {% trans "Add me to the list" %}
             </button>
         </form>

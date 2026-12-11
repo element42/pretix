@@ -170,14 +170,17 @@ class OtherPagesTest(EventTestMixin, TestCase):
         assert response.status_code == status, url
         return soup(response)
 
-    def test_waitinglist_page_shows_info_lines_or_pretix_text(self):
+    def test_waitinglist_page_shows_only_info_lines(self):
+        # pretix's explanation is gone; a plugin's waitinglist_info lines
+        # stay, and the button points to them.
         doc = self.page(self.base() + 'waitinglist/?item=%d' % self.sold_out.pk)
         assert_new_frame(doc)
         form = doc.select_one('main form[method=post]')
-        assert form.select_one('[name=itemvar]')
         assert form.select_one('input[name=email]')
-        assert form.select_one('button.btn-main[type=submit]')
-        assert 'If tickets become available again' in doc.select_one('main').get_text()
+        button = form.select_one('button.btn-main[type=submit]')
+        assert not button.has_attr('aria-describedby')
+        assert doc.select_one('#add-to-list-description') is None
+        assert 'If tickets become available again' not in doc.select_one('main').get_text()
 
         self.event.plugins = 'tests.testdummy'
         self.event.save()
@@ -185,7 +188,28 @@ class OtherPagesTest(EventTestMixin, TestCase):
         doc = self.page(self.base() + 'waitinglist/?item=%d' % self.sold_out.pk)
         main = doc.select_one('main')
         assert 'Waiting for Late ticket' in main.get_text()
-        assert 'If tickets become available again' not in main.get_text()
+        assert main.select_one('button.btn-main')['aria-describedby'] == 'add-to-list-description'
+
+    def test_waitinglist_single_product_is_a_hidden_field(self):
+        # One product to wait for, whatever the address asks: no select, the
+        # product's name above the form.
+        for url in ('waitinglist/?item=%d' % self.sold_out.pk, 'waitinglist/'):
+            doc = self.page(self.base() + url)
+            form = doc.select_one('main form[method=post]')
+            assert form.select_one('select[name=itemvar]') is None
+            field = form.select_one('input[type=hidden][name=itemvar]')
+            assert field['value'] == str(self.sold_out.pk), url
+            assert doc.select_one('main .panel-title').get_text(strip=True) == 'Late ticket'
+
+    def test_waitinglist_several_products_offer_a_choice(self):
+        with scopes_disabled():
+            other = Item.objects.create(event=self.event, name='Door ticket', default_price=Decimal('20.00'))
+            Quota.objects.create(event=self.event, name='Door', size=0).items.add(other)
+        doc = self.page(self.base() + 'waitinglist/?item=%d' % self.sold_out.pk)
+        select = doc.select_one('main form select[name=itemvar]')
+        values = {o['value'] for o in select.select('option') if o['value']}
+        assert values == {str(self.sold_out.pk), str(other.pk)}
+        assert doc.select_one('main .panel-title') is None
 
     def test_waitinglist_remove_page_new_frame(self):
         with scopes_disabled():

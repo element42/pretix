@@ -54,6 +54,14 @@ class WaitingListForm(forms.ModelForm):
             label=_('Product'),
             choices=choices,
         )
+        # One product to wait for: no choice to make. The field is hidden and
+        # holds it, whatever the address asked for; itemvar_label names it.
+        self.itemvar_label = None
+        flat = [choice for _category, group in itemvars for choice in group]
+        if len(flat) == 1:
+            value, self.itemvar_label = flat[0]
+            self.fields['itemvar'].widget = forms.HiddenInput()
+            self.initial['itemvar'] = value
 
         event = self.event
 
