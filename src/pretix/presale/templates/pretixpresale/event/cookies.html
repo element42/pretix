@@ -1,44 +1,39 @@
-{% extends "error.html" %}
+{% extends "pretixpresale/event/base.html" %}
 {% load i18n %}
-{% load eventurl %}
 {% load urlreplace %}
 {% load static %}
-
+{% comment %}
+    The browser blocks the shop's cookie, so the basket cannot be kept. On
+    pretix's own pages the buyer is asked to allow it and try again; in
+    pretix's widget (cart_namespace), to continue in a new tab, which
+    framebreak.js also tries to open.
+{% endcomment %}
+{% block title %}{% if cart_namespace %}{% trans "Please continue in a new tab" %}{% else %}{% trans "Cookies not supported" %}{% endif %}{% endblock %}
+{% block header_right %}{% endblock %}
 {% block content %}
-    {% if cart_namespace %}
-        <h1>{% trans "Please continue in a new tab" %}</h1>
-        <p class="larger">
-            {% blocktrans trimmed %}
-                Your browser is configured to block cookies from third-party website elements. Unfortunately, this
-                means we cannot show you this ticket shop embedded into the website. Please try to open the ticket
-                shop in a new tab or change your browser settings.
-            {% endblocktrans %}
-        </p>
-        <p class="larger">
-            {% blocktrans trimmed %}
-                We apologize for the inconvenience!
-            {% endblocktrans %}
-        </p>
-        <div class="text-center">
-            <a href="{{ url }}"
-               class="btn btn-primary btn-lg" target="_blank">
-                {% trans "Continue in new tab" %}
-            </a>
+    <section class="panel flex flex-col gap-4">
+        {% if cart_namespace %}
+            <h2 class="panel-title">{% trans "Please continue in a new tab" %}</h2>
+            <p class="panel-text">
+                {% blocktrans trimmed %}
+                    Your browser is configured to block cookies from third-party website elements. Unfortunately, this
+                    means we cannot show you this ticket shop embedded into the website. Please try to open the ticket
+                    shop in a new tab or change your browser settings.
+                {% endblocktrans %}
+            </p>
+            <p class="panel-text">{% trans "We apologize for the inconvenience!" %}</p>
+            <a href="{{ url }}" class="btn-main" target="_blank">{% trans "Continue in new tab" %}</a>
             {{ url|json_script:"framebreak-url" }}
-            <script type="text/javascript" src="{% static "pretixbase/js/framebreak.js" %}"></script>
-        </div>
-    {% else %}
-        <h1>{% trans "Cookies not supported" %}</h1>
-        <p>
-            {% blocktrans trimmed %}
-                Your browser does not accept cookies from us. However, we need to set a cookie to remember who
-                you are and what is in your cart. Please change your browser settings accordingly.
-            {% endblocktrans %}
-        </p>
-        <div class="text-center">
-            <a href="?{% url_replace request 'require_cookie' '' %}" class="btn btn-primary btn-lg">
-                {% trans "Try again" %}
-            </a>
-        </div>
-    {% endif %}
+            <script type="module" src="{% static "pretixbase/js/framebreak.js" %}"></script>
+        {% else %}
+            <h2 class="panel-title">{% trans "Cookies not supported" %}</h2>
+            <p class="panel-text">
+                {% blocktrans trimmed %}
+                    Your browser does not accept cookies from us. However, we need to set a cookie to remember who
+                    you are and what is in your cart. Please change your browser settings accordingly.
+                {% endblocktrans %}
+            </p>
+            <a href="?{% url_replace request 'require_cookie' '' %}" class="btn-main">{% trans "Try again" %}</a>
+        {% endif %}
+    </section>
 {% endblock %}

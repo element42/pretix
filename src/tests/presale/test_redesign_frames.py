@@ -71,6 +71,15 @@ REDESIGNED = {
     "pretixpresale/event/order_pay_confirm.html",
     "pretixpresale/event/position.html",
     "pretixpresale/event/position_modify.html",
+    "pretixpresale/event/voucher.html",
+    "pretixpresale/event/voucher_form.html",
+    "pretixpresale/event/waitinglist.html",
+    "pretixpresale/event/waitinglist_remove.html",
+    "pretixpresale/event/cookies.html",
+    "pretixpresale/event/offline.html",
+    "pretixpresale/waiting.html",
+    "pretixpresale/organizers/index.html",
+    "pretixpresale/organizers/accessibility.html",
 }
 
 LEGACY = {
@@ -89,14 +98,9 @@ LEGACY = {
     "pretixpresale/event/position_change_confirm.html",
     "pretixpresale/event/position_giftcard.html",
     "pretixpresale/event/timemachine.html",
-    "pretixpresale/event/voucher.html",
-    "pretixpresale/event/voucher_form.html",
-    "pretixpresale/event/waitinglist.html",
-    "pretixpresale/event/waitinglist_remove.html",
     "pretixpresale/legacy/checkout_base.html",
     "pretixpresale/legacy/event_index.html",
     # Organiser pages
-    "pretixpresale/organizers/accessibility.html",
     "pretixpresale/organizers/calendar.html",
     "pretixpresale/organizers/calendar_day.html",
     "pretixpresale/organizers/calendar_week.html",
@@ -115,7 +119,6 @@ LEGACY = {
     "pretixpresale/organizers/customer_registration.html",
     "pretixpresale/organizers/customer_resetpw.html",
     "pretixpresale/organizers/customer_setpassword.html",
-    "pretixpresale/organizers/index.html",
 }
 
 EXTENDS = re.compile(r"""{%\s*extends\s+["']([^"']+)["']""")

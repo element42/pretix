@@ -609,6 +609,61 @@
     .status-closed {
         @apply bg-white/10 text-white/70;
     }
+    /* A product row's choice of one, on a voucher's page with one use left. */
+    .ticket-action input.choice {
+        @apply size-6 cursor-pointer accent-white;
+    }
+    /*
+     * The organiser's events (organizers/index.html): a card per event whose
+     * name links to it; the link's ::after covers the card, so the whole card
+     * is the target.
+     */
+    .event-card {
+        @apply relative flex flex-col gap-2 rounded-panel border border-panel-border bg-panel p-5 hover:bg-white/10;
+    }
+    .event-card-name {
+        @apply text-lg leading-snug font-semibold;
+    }
+    .event-card-name a {
+        @apply text-white no-underline hover:no-underline;
+    }
+    .event-card-name a::after {
+        @apply absolute inset-0 rounded-panel content-[''];
+    }
+    .event-card-name a:focus-visible {
+        @apply outline-none;
+    }
+    .event-card-name a:focus-visible::after {
+        @apply outline-2 outline-offset-2 outline-white;
+    }
+    .event-card-date {
+        @apply flex items-baseline gap-2 text-sm text-muted;
+    }
+    .event-card-state {
+        @apply flex flex-wrap items-center gap-2;
+    }
+    /* The waiting page of a background task (waiting.html). */
+    progress.progress {
+        @apply h-2 w-full appearance-none overflow-hidden rounded-full bg-white/10;
+    }
+    progress.progress::-webkit-progress-bar {
+        @apply bg-white/10;
+    }
+    progress.progress::-webkit-progress-value {
+        @apply bg-accent;
+    }
+    progress.progress::-moz-progress-bar {
+        @apply bg-accent;
+    }
+    .steps {
+        @apply flex flex-col gap-2 text-sm text-muted;
+    }
+    .steps li {
+        @apply flex items-center gap-2;
+    }
+    .steps li.done {
+        @apply text-white;
+    }
     .order-state {
         @apply flex flex-col gap-2 text-center;
     }

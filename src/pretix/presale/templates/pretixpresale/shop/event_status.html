@@ -1,0 +1,43 @@
+{% load i18n %}
+{% load html_time %}
+{% comment %}
+    An event's state in the organiser's list, as a chip: green while tickets
+    can be bought, amber when few are left, only the waiting list is open or
+    the sale has not started, grey when they are gone or the sale is over and
+    for an event series. The labels and their order follow
+    fragment_event_list_status.html, which the calendars in pretix's frame
+    still use.
+{% endcomment %}
+{% if event.has_subevents %}
+    <span class="status status-closed">{% trans "Event series" %}</span>
+{% elif event.presale_is_running and request.organizer.settings.event_list_availability %}
+    {% if event.best_availability_state == 100 %}
+        {% if event.best_availability_is_low %}
+            <span class="status status-pending">{% trans "Few tickets left" %}</span>
+        {% elif event.has_paid_item %}
+            <span class="status status-paid">{% trans "Buy now" context "available_event_in_list" %}</span>
+        {% else %}
+            <span class="status status-paid">{% trans "Book now" %}</span>
+        {% endif %}
+    {% elif event.waiting_list_active and event.best_availability_state >= 0 %}
+        <span class="status status-pending">{% trans "Waiting list" %}</span>
+    {% elif event.best_availability_state == 20 %}
+        <span class="status status-closed">{% trans "Reserved" %}</span>
+    {% elif event.best_availability_state < 20 %}
+        <span class="status status-closed">{% if event.has_paid_item %}{% trans "Sold out" %}{% else %}{% trans "Fully booked" %}{% endif %}</span>
+    {% endif %}
+{% elif event.presale_is_running %}
+    <span class="status status-paid">{% trans "Book now" %}</span>
+{% elif event.presale_has_ended %}
+    <span class="status status-closed">{% trans "Sale over" %}</span>
+{% else %}
+    <span class="status status-pending">{% trans "Not yet on sale" %}</span>
+    {% if event.settings.presale_start_show_date %}
+        <span class="text-sm text-muted">
+            {% html_time event.effective_presale_start "SHORT_DATE_FORMAT" as date %}
+            {% blocktrans trimmed with date=date %}
+                Sale starts {{ date }}
+            {% endblocktrans %}
+        </span>
+    {% endif %}
+{% endif %}

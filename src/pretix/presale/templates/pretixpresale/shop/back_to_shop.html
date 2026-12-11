@@ -1,0 +1,6 @@
+{% load i18n %}
+{% load eventurl %}
+{# The header's link back to the event page, for a page the event page leads to. #}
+<a href="{% eventurl event "presale:event.index" cart_namespace=cart_namespace|default_if_none:"" %}" class="shop-back">
+    <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>{% trans "Back to the shop" %}
+</a>

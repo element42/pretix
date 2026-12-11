@@ -1,29 +1,37 @@
-{% extends "pretixpresale/legacy/event_base.html" %}
-{% load i18n eventurl bootstrap3 %}
+{% extends "pretixpresale/event/base.html" %}
+{% load i18n %}
+{% load bootstrap3 %}
+{% comment %}
+    The waiting list's form, from a sold-out product's row: the product, the
+    buyer's address and pretix's other fields. Under it, pretix's explanation
+    of how the list works, or, when a plugin answers waitinglist_info, its
+    lines instead.
+{% endcomment %}
 {% block title %}{% trans "Waiting list" %}{% endblock %}
+{% block header %}{% include "pretixpresale/shop/back_to_shop.html" %}{% endblock %}
 {% block content %}
-    <h2>{% trans "Add me to the waiting list" %}</h2>
-    <form action="{{ request.get_full_path }}" method="post">
-        {% csrf_token %}
-        <div class="form-horizontal">
-            {% if subevent %}
-                <div class="form-group">
-                    <label class="col-md-3 control-label" for="input_subevent">{% trans "Event" %}</label>
-                    <div class="col-md-9">
-                        <input id="input_subevent" class="form-control" readonly="readonly"
-                                value="{{ subevent.name }} – {{ subevent.get_date_range_display }}">
-                    </div>
-                </div>
-            {% endif %}
-            {% bootstrap_form form layout="checkout" %}
-            <div class="form-group">
-                <div class="col-md-9 col-md-offset-3">
-                    <p class="help-block">
+    <div class="page-title">
+        <h1>{% trans "Add me to the waiting list" %}</h1>
+    </div>
+    <section class="panel">
+        {% if subevent %}
+            <p class="panel-text">{{ subevent.name }} – {{ subevent.get_date_range_display }}</p>
+        {% endif %}
+        <form action="{{ request.get_full_path }}" method="post" class="flex flex-col gap-4">
+            {% csrf_token %}
+            {% bootstrap_form form layout="shop" %}
+            <div class="flex flex-col gap-2 text-sm text-muted" id="add-to-list-description">
+                {% if waitinglist_info %}
+                    {% for line in waitinglist_info %}
+                        <p>{{ line }}</p>
+                    {% endfor %}
+                {% else %}
+                    <p>
                         {% blocktrans trimmed with hours=event.settings.waiting_list_hours %}
                             If tickets become available again, we will inform the first persons on the waiting list. If we notify you, you'll have {{ hours }} hours time to buy a ticket until we assign it to the next person on the list.
                         {% endblocktrans %}
                     </p>
-                    <p class="help-block">
+                    <p>
                         {% if event.settings.waiting_list_limit_per_user > 1 %}
                             {% blocktrans trimmed %}
                                 Note that you will only receive one ticket. If you need multiple tickets, you need to add yourself to the waiting list multiple times. There is no guarantee that you will receive a certain number of tickets.
@@ -34,18 +42,16 @@
                             {% endblocktrans %}
                         {% endif %}
                     </p>
-                    <p class="help-block" id="add-to-list-description">
+                    <p>
                         {% blocktrans trimmed %}
                             You will <strong>not</strong> receive a confirmation email after you have been added to the waiting list. We will only contact you once a spot opens up.
                         {% endblocktrans %}
                     </p>
-                    <p>
-                        <button type="submit" class="btn btn-primary" aria-describedby="add-to-list-description">
-                            {% trans "Add me to the list" %}
-                        </button>
-                    </p>
-                </div>
+                {% endif %}
             </div>
-        </div>
-    </form>
+            <button type="submit" class="btn-main" aria-describedby="add-to-list-description">
+                {% trans "Add me to the list" %}
+            </button>
+        </form>
+    </section>
 {% endblock %}

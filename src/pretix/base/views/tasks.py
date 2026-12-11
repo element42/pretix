@@ -57,6 +57,17 @@ logger = logging.getLogger('pretix.base.tasks')
 RE_ASYNC_ID = re.compile(r"^[a-zA-Z0-9\-]+$")
 
 
+def waiting_template(request):
+    """
+    The page shown while a task runs and the browser waits without scripts: the shop's look for
+    the shop's pages (the ``presale`` namespace), pretix's page for the admin and everything else.
+    """
+    match = getattr(request, 'resolver_match', None)
+    if match and match.namespaces[:1] == ['presale']:
+        return 'pretixpresale/waiting.html'
+    return 'pretixpresale/legacy/waiting.html'
+
+
 class AsyncMixin:
     success_url = None
     error_url = None
@@ -153,7 +164,7 @@ class AsyncMixin:
                 else:
                     return self.error(res.info)
             state, info = res.state, res.info
-            return render(request, 'pretixpresale/waiting.html', {
+            return render(request, waiting_template(request), {
                 'started': state in ('PROGRESS', 'STARTED'),
                 'percentage': info.get('value', 0) if isinstance(info, dict) else 0,
                 'steps': info.get('steps', []) if isinstance(info, dict) else None,

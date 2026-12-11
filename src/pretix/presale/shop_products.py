@@ -28,7 +28,8 @@ or "fully booked", and "reserved". A plugin's ``item_listing_overrides`` state
 comes first and stops the row from being bought.
 
 The stepper starts at the basket's count of that product, counting only what
-the event page sets: no voucher, no add-on, nothing bundled and no seat. A row
+the page sets: no add-on, nothing bundled and no seat, and on the event page
+no voucher, on a voucher's page only that voucher's lines. A row
 pretix shows as sold out stays buyable while the basket holds it, so the buyer
 can lower or keep the count; its stepper then reaches no higher than that.
 """
@@ -44,26 +45,30 @@ from pretix.base.models import CartPosition, Quota
 CartKey = Tuple[int, Optional[int]]
 
 
-def _stepper_positions(positions: Iterable[CartPosition]) -> List[CartPosition]:
+def _stepper_positions(positions: Iterable[CartPosition], voucher=None) -> List[CartPosition]:
+    voucher_id = voucher.pk if voucher else None
     return [
         p for p in positions
-        if p.voucher_id is None and p.addon_to_id is None and not p.is_bundled and p.seat_id is None
+        if p.voucher_id == voucher_id and p.addon_to_id is None and not p.is_bundled and p.seat_id is None
     ]
 
 
-def cart_quantities(positions: Iterable[CartPosition]) -> Dict[CartKey, int]:
-    """The basket's count per (item, variation), without voucher, add-on, bundled or seated lines."""
+def cart_quantities(positions: Iterable[CartPosition], voucher=None) -> Dict[CartKey, int]:
+    """
+    The basket's count per (item, variation), without add-on, bundled or seated lines: the lines
+    without a voucher, or with ``voucher`` only when one is given.
+    """
     counts: Dict[CartKey, int] = {}
-    for p in _stepper_positions(positions):
+    for p in _stepper_positions(positions, voucher):
         key = (p.item_id, p.variation_id)
         counts[key] = counts.get(key, 0) + 1
     return counts
 
 
-def _cart_price_inputs(positions: Iterable[CartPosition]) -> Dict[CartKey, Decimal]:
+def _cart_price_inputs(positions: Iterable[CartPosition], voucher=None) -> Dict[CartKey, Decimal]:
     """The amount the buyer entered for a free-price product already in the basket."""
     prices: Dict[CartKey, Decimal] = {}
-    for p in _stepper_positions(positions):
+    for p in _stepper_positions(positions, voucher):
         if p.custom_price_input is not None:
             prices.setdefault((p.item_id, p.variation_id), p.custom_price_input)
     return prices
@@ -183,11 +188,14 @@ def _row(request, item, var, counts, price_inputs, allow_waitinglist: bool) -> P
     return row
 
 
-def product_rows(request, items_by_category, positions, allow_waitinglist: bool):
-    """``[(category, [ProductRow])]`` for the event page, in pretix's order."""
+def product_rows(request, items_by_category, positions, allow_waitinglist: bool, voucher=None):
+    """
+    ``[(category, [ProductRow])]`` for the event page, or for a voucher's page with ``voucher``,
+    in pretix's order.
+    """
     positions = list(positions)
-    counts = cart_quantities(positions)
-    price_inputs = _cart_price_inputs(positions)
+    counts = cart_quantities(positions, voucher)
+    price_inputs = _cart_price_inputs(positions, voucher)
     groups = []
     for category, items in items_by_category:
         rows = []
@@ -196,3 +204,26 @@ def product_rows(request, items_by_category, positions, allow_waitinglist: bool)
                 rows.append(_row(request, item, var, counts, price_inputs, allow_waitinglist))
         groups.append((category, rows))
     return groups
+
+
+def shop_rows_context(request, context, cart_namespace: str, positions, allow_waitinglist: bool, voucher=None):
+    """
+    What a page with product rows adds to its context, from its ``items_by_category``: the rows,
+    the basket's counts they start at, whether any can be bought or waited for, and the path of
+    the checkout's start, where the form goes on to.
+    """
+    from pretix.multidomain.urlreverse import eventreverse
+
+    positions = list(positions)
+    context['cart_quantities'] = cart_quantities(positions, voucher)
+    context['product_rows'] = product_rows(
+        request, context['items_by_category'], positions, allow_waitinglist, voucher
+    )
+    rows = [row for group in context['product_rows'] for row in group[1]]
+    context['shop_any_buyable'] = any(row.buyable for row in rows)
+    context['shop_waitinglist'] = allow_waitinglist and any(row.waitinglist for row in rows)
+    checkout = eventreverse(request.event, 'presale:event.checkout.start',
+                            kwargs={'cart_namespace': cart_namespace})
+    if checkout.startswith('https:') or checkout.startswith('http:'):
+        checkout = '/' + checkout.split('/', 3)[3]
+    context['shop_checkout_path'] = checkout

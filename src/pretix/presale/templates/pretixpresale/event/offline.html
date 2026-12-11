@@ -1,28 +1,30 @@
-{% extends "error.html" %}
+{% extends "pretixpresale/event/base.html" %}
 {% load i18n %}
-{% load static %}
+{% load eventurl %}
+{% comment %}
+    The shop while it is turned off, for anyone outside the event's team. A
+    team member who is logged in but not in admin mode can switch to it here.
+    The frame's notice for a shop that is live to the team only is left out.
+{% endcomment %}
 {% block title %}{% trans "Shop offline" %}{% endblock %}
+{% block above %}{% endblock %}
+{% block header_right %}{% endblock %}
 {% block content %}
-    <i class="fa fa-fw fa-power-off big-icon"></i>
-    <div class="error-details">
-        <h1>{% trans "Shop offline" %}</h1>
-        <p>{% trans "This ticket shop is currently turned off." %}</p>
-        <p>{% trans "It is only accessible to authenticated team members." %}</p>
-        <p>{% trans "Please try again later." %}</p>
-        <p class="links">
-            <a id='goback' href='#'>{% trans "Take a step back" %}</a>
-            &middot; <a id='reload' href='#'>{% trans "Try again" %}</a>
+    <section class="panel flex flex-col gap-4">
+        <h2 class="panel-title"><i class="fa-solid fa-power-off mr-2" aria-hidden="true"></i>{% trans "Shop offline" %}</h2>
+        <p class="panel-text">
+            {% trans "This ticket shop is currently turned off." %}
+            {% trans "It is only accessible to authenticated team members." %}
+            {% trans "Please try again later." %}
         </p>
+        <a class="btn-main" href="{% eventurl event "presale:event.index" %}">{% trans "Try again" %}</a>
         {% if request.user.is_staff and not staff_session %}
             <form action="{% url 'control:user.sudo' %}?next={{ request.path|add:"?"|add:request.GET.urlencode|urlencode }}" method="post">
-                <p>
-                    {% csrf_token %}
-                    <button type="submit" class="btn btn-default" id="button-sudo">
-                        <i class="fa fa-id-card"></i> {% trans "Admin mode" %}
-                    </button>
-                </p>
+                {% csrf_token %}
+                <button type="submit" class="btn-outline" id="button-sudo">
+                    <i class="fa-solid fa-id-card" aria-hidden="true"></i>{% trans "Admin mode" %}
+                </button>
             </form>
         {% endif %}
-        <img src="{% static "pretixbase/img/pretix-logo.svg" %}" class="logo"/>
-    </div>
+    </section>
 {% endblock %}

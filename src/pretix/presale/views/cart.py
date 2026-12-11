@@ -74,6 +74,7 @@ from pretix.presale.productlist import (
     prepare_item_list_for_shop,
 )
 from pretix.presale.shop_basket import shop_basket
+from pretix.presale.shop_products import shop_rows_context
 from pretix.presale.views import (
     CartMixin, EventViewMixin, allow_cors_if_namespaced,
     allow_frame_if_namespaced, get_cart, iframe_entry_view_wrapper,
@@ -312,6 +313,16 @@ def _quantities_from_post_data(request):
                 if is_zero:
                     item['count'] = 0
                 items.append(item)
+    # pretix's choice of one product (a voucher with one use left): the chosen row is set to one,
+    # after the zeros the other rows post, since set_quantities keeps a product's last count.
+    if request.POST.get('_selected_item'):
+        try:
+            item = _item_from_post_value(request, request.POST['_selected_item'], '1', voucher)
+        except CartError as e:
+            messages.error(request, str(e))
+            return None
+        if item and not item.get('seat'):
+            items.append(item)
     return items
 
 
@@ -761,6 +772,8 @@ class RedeemView(NoSearchIndexViewMixin, EventViewMixin, CartMixin, TemplateView
 
         context['voucher'] = self.voucher
         context['max_choices'] = self.voucher.max_usages - self.voucher.redeemed
+        # One use left: the shop's rows are a choice of one (shop/product.html), as pretix's were.
+        context['voucher_choice'] = context['max_choices'] == 1
 
         # Fetch all items
         items, display_add_to_cart = prepare_item_list_for_shop(
@@ -795,9 +808,13 @@ class RedeemView(NoSearchIndexViewMixin, EventViewMixin, CartMixin, TemplateView
 
         context['cart'] = self.get_cart()
         context['show_cart'] = context['cart']['positions']
+        context['basket'] = shop_basket(self.request, context['cart'])
 
         # Regroup those by category
         context['items_by_category'] = item_group_by_category(items)
+        # The shop's rows: their steppers start at the basket's lines with this voucher.
+        shop_rows_context(self.request, context, kwargs.get('cart_namespace') or '', get_cart(self.request),
+                          False, voucher=self.voucher)
 
         context['subevent'] = self.subevent
         context['seating_available'] = self.request.event.settings.seating_choice and self.voucher.seating_available(self.subevent)
@@ -885,6 +902,7 @@ class RedeemView(NoSearchIndexViewMixin, EventViewMixin, CartMixin, TemplateView
             context = {}
             context['cart'] = self.get_cart()
             context['show_cart'] = context['cart']['positions']
+            context['basket'] = shop_basket(request, context['cart'])
             return render(request, 'pretixpresale/event/voucher_form.html', context)
 
         if request.event.presale_has_ended or (

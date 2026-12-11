@@ -1,18 +1,36 @@
-{% extends "pretixpresale/legacy/event_base.html" %}
+{% extends "pretixpresale/event/base.html" %}
 {% load i18n %}
-{% load l10n %}
-{% load money %}
 {% load eventurl %}
-{% load eventsignal %}
-{% load thumb %}
 {% load rich_text %}
+{% comment %}
+    The page to enter a voucher's code, where the event page's Voucher chip
+    leads without scripts (with them it opens the voucher's pop-up). The form
+    GETs the voucher's page, as the pop-up does.
+{% endcomment %}
 {% block title %}{% trans "Voucher redemption" %}{% endblock %}
-
+{% block custom_header %}
+    {{ block.super }}
+    <meta name="robots" content="noindex, nofollow">
+{% endblock %}
+{% block header %}{% include "pretixpresale/shop/back_to_shop.html" %}{% endblock %}
 {% block content %}
-    {% if show_cart %}
-        {% include "pretixpresale/event/fragment_cart_box.html" with open=request.GET.show_cart %}
-    {% endif %}
-
-    <h2>{% trans "Redeem a voucher" %}</h2>
-    {% include "pretixpresale/event/fragment_voucher_form.html" with next_url=request.path|add:"?show_cart=true" %}
+    <div class="page-title">
+        <h1>{% trans "Redeem a voucher" %}</h1>
+    </div>
+    <section class="panel">
+        {% if event_texts.voucher_explanation_text %}
+            <div class="prose-shop mb-4 text-sm">{{ event_texts.voucher_explanation_text|rich_text }}</div>
+        {% endif %}
+        <form method="get" action="{% eventurl event "presale:event.redeem" cart_namespace=cart_namespace|default_if_none:"" %}" class="flex flex-col gap-4">
+            <div class="form-group{% if "voucher_invalid" in request.GET %} has-error{% endif %}">
+                <label class="control-label" for="voucher">{% trans "Voucher code" %}</label>
+                <input class="form-control" id="voucher" name="voucher" required autocomplete="off"
+                       {% if "voucher_invalid" in request.GET %}aria-invalid="true"{% endif %}>
+            </div>
+            <input type="hidden" name="subevent" value="{{ subevent.id|default_if_none:"" }}">
+            {# An unknown code comes back here, with pretix's message. #}
+            <input type="hidden" name="next" value="{{ request.path }}">
+            <button class="btn-main" type="submit">{% trans "Redeem voucher" %}</button>
+        </form>
+    </section>
 {% endblock %}

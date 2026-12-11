@@ -76,7 +76,7 @@ from pretix.presale.productlist import (
     prepare_item_list_for_shop,
 )
 from pretix.presale.shop_basket import shop_basket
-from pretix.presale.shop_products import cart_quantities, product_rows
+from pretix.presale.shop_products import shop_rows_context
 from pretix.presale.signals import seatingframe_html_head
 from pretix.presale.views.organizer import (
     EventListMixin, add_subevents_for_days, days_for_template,
@@ -293,19 +293,8 @@ class EventIndex(EventViewMixin, EventListMixin, CartMixin, TemplateView):
 
     def _shop_context(self, context, cart_namespace):
         """What the shop's event page adds: a row per product and the checkout's start."""
-        positions = get_cart(self.request)
-        context['cart_quantities'] = cart_quantities(positions)
-        context['product_rows'] = product_rows(
-            self.request, context['items_by_category'], positions, context['allow_waitinglist']
-        )
-        rows = [row for group in context['product_rows'] for row in group[1]]
-        context['shop_any_buyable'] = any(row.buyable for row in rows)
-        context['shop_waitinglist'] = context['allow_waitinglist'] and any(row.waitinglist for row in rows)
-        checkout = eventreverse(self.request.event, 'presale:event.checkout.start',
-                                kwargs={'cart_namespace': cart_namespace})
-        if checkout.startswith('https:') or checkout.startswith('http:'):
-            checkout = '/' + checkout.split('/', 3)[3]
-        context['shop_checkout_path'] = checkout
+        shop_rows_context(self.request, context, cart_namespace, get_cart(self.request),
+                          context['allow_waitinglist'])
 
     def _subevent_list_cachekey(self):
         cache_key_parts = [

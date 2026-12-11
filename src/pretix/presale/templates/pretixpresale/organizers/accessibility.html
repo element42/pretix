@@ -1,9 +1,12 @@
-{% extends "pretixpresale/legacy/organizer_base.html" %}
+{% extends "pretixpresale/organizers/base.html" %}
 {% load i18n %}
 {% load rich_text %}
+{% comment %}The organiser's accessibility text, linked from the footer.{% endcomment %}
 {% block title %}{{ request.organizer.settings.accessibility_title }}{% endblock %}
 {% block content %}
     {% trans "Accessibility information" as accessibility_title %}
-    <h2>{{ request.organizer.settings.accessibility_title|default:accessibility_title }}</h2>
-    {{ request.organizer.settings.accessibility_text|rich_text }}
+    <div class="page-title">
+        <h1>{{ request.organizer.settings.accessibility_title|default:accessibility_title }}</h1>
+    </div>
+    <section class="prose-shop">{{ request.organizer.settings.accessibility_text|rich_text }}</section>
 {% endblock %}

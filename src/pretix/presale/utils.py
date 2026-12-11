@@ -372,10 +372,13 @@ def _detect_event(request, require_live=True, require_plugin=None):
                 if not can_access and not request.event.live:
                     # Directly construct view instead of just calling `raise` since this case is so common that we
                     # don't want it to show in our log files.
+                    # This runs before the URL is resolved, so the context processor leaves out
+                    # the event; the shop's frame needs it, in the organizer's scope.
                     template = loader.get_template("pretixpresale/event/offline.html")
-                    return HttpResponseForbidden(
-                        template.render(request=request)
-                    )
+                    with scope(organizer=request.organizer):
+                        return HttpResponseForbidden(
+                            template.render({'event': request.event, 'organizer': request.organizer}, request=request)
+                        )
 
             if require_plugin:
                 is_core = any(require_plugin.startswith(m) for m in settings.CORE_MODULES)
