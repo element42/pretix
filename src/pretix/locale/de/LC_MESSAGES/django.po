@@ -37580,6 +37580,118 @@ msgstr "Kosovo"
 msgid "Choose another payment method"
 msgstr "Andere Zahlungsmethode wählen"
 
+msgid "About the event"
+msgstr "Über die Veranstaltung"
+
+msgid "Almost done"
+msgstr "Fast geschafft"
+
+msgid "Back to the shop"
+msgstr "Zurück zum Shop"
+
+msgid "Back to your details"
+msgstr "Zurück zu Ihren Angaben"
+
+msgid "Back to your order"
+msgstr "Zurück zu Ihrer Bestellung"
+
+msgid "Back to your ticket"
+msgstr "Zurück zu Ihrem Ticket"
+
+msgid "Background image"
+msgstr "Hintergrundbild"
+
+msgid "Background style"
+msgstr "Hintergrundstil"
+
+msgid "Cancellation terms"
+msgstr "Stornierungsbedingungen"
+
+#, python-format
+msgid "Cart: one product, %(total)s, %(time)s left"
+msgid_plural "Cart: %(num)s products, %(total)s, %(time)s left"
+msgstr[0] "Warenkorb: ein Produkt, %(total)s, noch %(time)s"
+msgstr[1] "Warenkorb: %(num)s Produkte, %(total)s, noch %(time)s"
+
+msgid "Change payment"
+msgstr "Zahlung ändern"
+
+msgid "Change your details"
+msgstr "Ihre Angaben ändern"
+
+msgid "Copied"
+msgstr "Kopiert"
+
+#, python-format
+msgid "%(format)s for %(ticket)s"
+msgstr "%(format)s für %(ticket)s"
+
+msgid "If a ticket becomes available, you will receive a personal link."
+msgstr "Wenn ein Ticket frei wird, erhalten Sie einen persönlichen Link."
+
+msgid "Next"
+msgstr "Weiter"
+
+msgid "Previous"
+msgstr "Zurück"
+
+#, python-format
+msgid "%(num)s left"
+msgstr "Noch %(num)s"
+
+msgid "Order summary"
+msgstr "Bestellübersicht"
+
+msgid "Pages"
+msgstr "Seiten"
+
+#, python-format
+msgid "Pay %(total)s"
+msgstr "%(total)s bezahlen"
+
+msgid "Put me on the waiting list"
+msgstr "Auf die Warteliste setzen"
+
+msgid "Shown behind the pages of the shop. An event uses the organizer's image unless it has its own. We recommend a picture at least 1920 pixels wide, without small details. Without an image, the page is near-black."
+msgstr "Wird hinter den Seiten des Shops angezeigt. Eine Veranstaltung verwendet das Bild des Veranstalters, sofern sie kein eigenes hat. Wir empfehlen ein Bild mit mindestens 1920 Pixeln Breite, ohne kleine Details. Ohne Bild ist die Seite fast schwarz."
+
+msgid "The image as it is, darkened"
+msgstr "Das Bild unverändert, abgedunkelt"
+
+msgid "The image blurred into the page"
+msgstr "Das Bild weichgezeichnet, in die Seite übergehend"
+
+msgid "The payment did not arrive in time. This order has no tickets."
+msgstr "Die Zahlung ist nicht rechtzeitig eingegangen. Diese Bestellung enthält keine Tickets."
+
+msgid "This order has been canceled."
+msgstr "Diese Bestellung wurde storniert."
+
+msgid "Time left"
+msgstr "Verbleibende Zeit"
+
+msgid "Your answers"
+msgstr "Ihre Antworten"
+
+msgid "Your details"
+msgstr "Ihre Angaben"
+
+msgid "Your reservation has expired and your tickets were released. Select your tickets again to start over."
+msgstr "Ihre Reservierung ist abgelaufen und Ihre Tickets wurden freigegeben. Wählen Sie Ihre Tickets erneut aus, um neu zu beginnen."
+
+msgid "Your tickets are also in your email."
+msgstr "Ihre Tickets finden Sie auch in Ihrer E-Mail."
+
+msgid "You're in!"
+msgstr "Sie sind dabei!"
+
+msgid "Proceed to checkout"
+msgstr "Weiter zur Kasse"
+
+#, python-brace-format
+msgid "We've added you to the waiting list. We will send an email to {email} as soon as you can order."
+msgstr "Wir haben Sie auf die Warteliste gesetzt. Sobald Sie bestellen können, senden wir eine E-Mail an {email}."
+
 #~ msgid "SSO provider:"
 #~ msgstr "SSO-Provider:"
 

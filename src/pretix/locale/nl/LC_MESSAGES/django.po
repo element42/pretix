@@ -24071,10 +24071,8 @@ msgstr "(optioneel)"
 #: pretix/presale/templates/pretixpresale/event/checkout_confirm.html
 #: pretix/presale/templates/pretixpresale/event/checkout_questions.html
 #: pretix/presale/templates/pretixpresale/event/order_modify.html
-#, fuzzy
-#| msgid "Additional information"
 msgid "Additional order information"
-msgstr "Extra informatie"
+msgstr "Aanvullende bestelinformatie"
 
 #: pretix/control/templates/pretixcontrol/order/delete.html
 msgid "Delete order"
@@ -35158,33 +35156,26 @@ msgstr ""
 "betalingsproviders."
 
 #: pretix/presale/templates/pretixpresale/event/checkout_payment.html
-msgid ""
-"Not sure yet? You can complete your order first and then select a payment "
-"method later."
-msgstr ""
+msgid "Not sure yet? You can complete your order first and then select a payment method later."
+msgstr "Twijfelt u nog? U kunt eerst uw bestelling afronden en later een betaalmethode kiezen."
 
 #: pretix/presale/templates/pretixpresale/event/checkout_payment.html
-msgid ""
-"To do so, please first remove the payment methods you already selected above."
-msgstr ""
+msgid "To do so, please first remove the payment methods you already selected above."
+msgstr "Verwijder daarvoor eerst de betaalmethoden die u hierboven al hebt gekozen."
 
 #: pretix/presale/templates/pretixpresale/event/checkout_payment.html
-#, fuzzy, python-format
-#| msgid "The payment has to be completed before %(date)s."
+#, python-format
 msgid "Your payment needs to be completed within %(minutes)s minutes."
-msgstr "De betaling moet worden voltooid voor %(date)s."
+msgstr "Uw betaling moet binnen %(minutes)s minuten zijn voltooid."
 
 #: pretix/presale/templates/pretixpresale/event/checkout_payment.html
-#, fuzzy, python-format
-#| msgid "The payment has to be completed before %(date)s."
+#, python-format
 msgid "Your payment needs to be completed by %(deadline)s."
-msgstr "De betaling moet worden voltooid voor %(date)s."
+msgstr "Uw betaling moet uiterlijk %(deadline)s zijn voltooid."
 
 #: pretix/presale/templates/pretixpresale/event/checkout_payment.html
-#, fuzzy
-#| msgid "Proceed with reset"
 msgid "Proceed without selection"
-msgstr "Ga door met resetten"
+msgstr "Doorgaan zonder keuze"
 
 #: pretix/presale/templates/pretixpresale/event/checkout_questions.html
 msgid "Before we continue, we need you to answer some questions."
@@ -37659,6 +37650,111 @@ msgstr "Selecteer een andere betalingsmethode"
 #: pretix/presale/templates/pretixpresale/event/voucher.html
 msgid "Proceed to checkout"
 msgstr "Doorgaan naar afrekenen"
+
+msgid "About the event"
+msgstr "Over het evenement"
+
+msgid "Almost done"
+msgstr "Bijna klaar"
+
+msgid "Back to the shop"
+msgstr "Terug naar de winkel"
+
+msgid "Back to your details"
+msgstr "Terug naar uw gegevens"
+
+msgid "Back to your order"
+msgstr "Terug naar uw bestelling"
+
+msgid "Back to your ticket"
+msgstr "Terug naar uw ticket"
+
+msgid "Background image"
+msgstr "Achtergrondafbeelding"
+
+msgid "Background style"
+msgstr "Achtergrondstijl"
+
+msgid "Cancellation terms"
+msgstr "Annuleringsvoorwaarden"
+
+#, python-format
+msgid "Cart: one product, %(total)s, %(time)s left"
+msgid_plural "Cart: %(num)s products, %(total)s, %(time)s left"
+msgstr[0] "Winkelwagen: één product, %(total)s, nog %(time)s"
+msgstr[1] "Winkelwagen: %(num)s producten, %(total)s, nog %(time)s"
+
+msgid "Change payment"
+msgstr "Betaling wijzigen"
+
+msgid "Change your details"
+msgstr "Uw gegevens wijzigen"
+
+msgid "Copied"
+msgstr "Gekopieerd"
+
+#, python-format
+msgid "%(format)s for %(ticket)s"
+msgstr "%(format)s voor %(ticket)s"
+
+msgid "If a ticket becomes available, you will receive a personal link."
+msgstr "Als er een ticket vrijkomt, krijgt u een persoonlijke link."
+
+msgid "Next"
+msgstr "Volgende"
+
+msgid "Previous"
+msgstr "Vorige"
+
+#, python-format
+msgid "%(num)s left"
+msgstr "Nog %(num)s"
+
+msgid "Order summary"
+msgstr "Besteloverzicht"
+
+msgid "Pages"
+msgstr "Pagina's"
+
+#, python-format
+msgid "Pay %(total)s"
+msgstr "%(total)s betalen"
+
+msgid "Put me on the waiting list"
+msgstr "Zet mij op de wachtlijst"
+
+msgid "Shown behind the pages of the shop. An event uses the organizer's image unless it has its own. We recommend a picture at least 1920 pixels wide, without small details. Without an image, the page is near-black."
+msgstr "Staat achter de pagina's van de winkel. Een evenement gebruikt de afbeelding van de organisator, tenzij het een eigen afbeelding heeft. We raden een afbeelding aan van minstens 1920 pixels breed, zonder kleine details. Zonder afbeelding is de pagina bijna zwart."
+
+msgid "The image as it is, darkened"
+msgstr "De afbeelding zelf, donkerder gemaakt"
+
+msgid "The image blurred into the page"
+msgstr "De afbeelding vervaagd, opgaand in de pagina"
+
+msgid "The payment did not arrive in time. This order has no tickets."
+msgstr "De betaling is niet op tijd binnengekomen. Deze bestelling heeft geen tickets."
+
+msgid "This order has been canceled."
+msgstr "Deze bestelling is geannuleerd."
+
+msgid "Time left"
+msgstr "Resterende tijd"
+
+msgid "Your answers"
+msgstr "Uw antwoorden"
+
+msgid "Your details"
+msgstr "Uw gegevens"
+
+msgid "Your reservation has expired and your tickets were released. Select your tickets again to start over."
+msgstr "Uw reservering is verlopen en uw tickets zijn vrijgegeven. Kies uw tickets nog eens om opnieuw te beginnen."
+
+msgid "Your tickets are also in your email."
+msgstr "Uw tickets staan ook in uw e-mail."
+
+msgid "You're in!"
+msgstr "U bent erbij!"
 
 #~ msgid "SSO provider:"
 #~ msgstr "SSO-provider:"
