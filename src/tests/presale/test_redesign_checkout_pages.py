@@ -135,7 +135,10 @@ class CheckoutPagesTest(BaseCheckoutTestCase, TestCase):
         pair = doc.select_one('main form.page-form .field-pair')
         # The parts' own labels say which part; the group says whose name.
         assert pair.name == 'fieldset'
-        assert pair.select_one('legend').text.strip().startswith('Name')
+        legend = pair.select_one('legend')
+        assert legend.text.strip().startswith('Name')
+        # Only for screen readers: on screen the parts' own labels suffice.
+        assert 'sr-only' in legend['class']
 
     def test_details_page_shows_plugin_contact_field(self):
         self.event.settings.set('testdummy_contact_field', True)

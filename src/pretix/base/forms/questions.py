@@ -115,7 +115,8 @@ class NamePartsWidget(forms.MultiWidget):
     widget = forms.TextInput
     # Set by the shop's field renderer: each part gets a visible label of its
     # own, two parts side by side (a .field-pair), more one under the other,
-    # in a fieldset whose legend is the question's label (legend).
+    # in a fieldset whose legend, for screen readers only, is the question's
+    # label (legend).
     labelled = False
     legend = ''
     autofill_map = {
@@ -212,7 +213,7 @@ class NamePartsWidget(forms.MultiWidget):
             output.append(rendered)
         if self.labelled and id_:
             kind = 'field-pair' if len(output) == 2 else 'field-stack'
-            return format_html('<fieldset class="{}"><legend class="control-label">{}</legend>{}</fieldset>',
+            return format_html('<fieldset class="{}"><legend class="sr-only">{}</legend>{}</fieldset>',
                                kind, self.legend, mark_safe(''.join(output)))
         return mark_safe(self.format_output(output))
 

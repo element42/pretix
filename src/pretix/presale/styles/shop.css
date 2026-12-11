@@ -513,15 +513,12 @@
     }
 
     /*
-     * A name's parts: two side by side, more one under the other, under the
-     * question's label as the fieldset's legend.
+     * A name's parts: two side by side, more one under the other, each with
+     * its own label; the question's label is the fieldset's legend, for
+     * screen readers only.
      */
     .field-pair {
         @apply grid grid-cols-2 gap-3;
-    }
-    .field-pair > legend,
-    .field-stack > legend {
-        @apply mb-2;
     }
     .field-stack {
         @apply flex flex-col gap-5;
