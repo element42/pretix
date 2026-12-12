@@ -40,7 +40,8 @@ logger = logging.getLogger('pretix.presale.style')
 register_fonts = GlobalSignal()
 """
 Return a dictionaries of the following structure. Paths should be relative to static root or an absolute URL. In the
-latter case, the fonts won't be available for PDF-rendering.
+latter case, the fonts won't be available for PDF-rendering. A font without a
+"truetype" file for each of its styles is not available for PDF-rendering either.
 
 {
     "font name": {
@@ -66,7 +67,8 @@ latter case, the fonts won't be available for PDF-rendering.
 register_event_fonts = EventPluginSignal()
 """
 Return a dictionaries of the following structure. Paths should be relative to static root or an absolute URL. In the
-latter case, the fonts won't be available for PDF-rendering.
+latter case, the fonts won't be available for PDF-rendering. A font without a
+"truetype" file for each of its styles is not available for PDF-rendering either.
 As with all event plugin signals, the ``sender`` keyword argument will contain the event.
 
 {
@@ -115,6 +117,11 @@ def get_fonts(event: Event = None, pdf_support_required=False):
     for font, payload in received_fonts.items():
         if pdf_support_required:
             if any('//' in v for v in list(nested_dict_values(payload))):
+                continue
+            # Element42: a font without a TrueType file is for the web pages only; the PDF renderer
+            # registers each face's "truetype" file and would fail on it.
+            if any('truetype' not in payload[style] for style in ('regular', 'italic', 'bold', 'bolditalic')
+                   if style in payload):
                 continue
             f.update({font: payload})
         else:
