@@ -440,7 +440,8 @@ class OrderPaymentStart(EventViewMixin, OrderDetailMixin, TemplateView):
         if isinstance(resp, str):
             return redirect_to_url(resp)
         elif resp is True:
-            return redirect_to_url(self.get_confirm_url())
+            # Element42: straight on to the payment, without a page that names the method again.
+            return redirect_to_url(complete_payment_url(self.request.event, self.order, self.payment))
         else:
             return self.get(request, *args, **kwargs)
 
@@ -540,6 +541,18 @@ class OrderPaymentConfirm(EventViewMixin, OrderDetailMixin, TemplateView):
             'secret': self.order.secret,
             'payment': self.payment.pk
         })
+
+
+def complete_payment_url(event, order, payment) -> str:
+    """
+    Element42: the address that performs a payment the buyer has chosen and prepared, as after the
+    checkout. Retrying a payment and changing its method go there instead of to the confirm page.
+    """
+    return eventreverse(event, 'presale:event.order.pay.complete', kwargs={
+        'order': order.code,
+        'secret': order.secret,
+        'payment': payment.pk
+    })
 
 
 @method_decorator(xframe_options_exempt, 'dispatch')
@@ -738,7 +751,8 @@ class OrderPayChangeMethod(EventViewMixin, OrderDetailMixin, TemplateView):
                 if isinstance(resp, str):
                     return redirect(resp)
                 elif resp is True:
-                    return redirect(self.get_confirm_url(newpayment))
+                    # Element42: straight on to the payment, without a page that names the method again.
+                    return redirect(complete_payment_url(self.request.event, self.order, newpayment))
                 else:
                     return self.get(request, *args, **kwargs)
         messages.error(self.request, _("Please select a payment method."))

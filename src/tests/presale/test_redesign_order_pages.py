@@ -199,6 +199,28 @@ class OrderPagesTest(BaseOrdersTest):
             assert doc.select_one('html')['data-frame'] == 'shop', url
             assert doc.select_one('main form .btn-main'), url
 
+    def test_choosing_another_payment_method_goes_on_to_pay(self):
+        # A method that needs nothing more goes on to its payment, not to a
+        # page that names the method again and asks to pay.
+        self.event.settings.set('payment_testdummy__enabled', True)
+        response = self.client.post(self.order_url('pay/change'), {'payment': 'testdummy'})
+        with scopes_disabled():
+            payment = self.order.payments.last()
+        assert payment.provider == 'testdummy'
+        assert response.status_code == 302
+        assert response['Location'] == self.order_url('pay/%d/complete' % payment.pk)
+        response = self.client.get(response['Location'])
+        assert response['Location'] == self.order_url() + '?thanks=yes'
+
+    def test_paying_a_started_payment_again_goes_on_to_pay(self):
+        self.event.settings.set('payment_testdummy__enabled', True)
+        with scopes_disabled():
+            payment = self.order.payments.create(provider='testdummy', amount=self.order.total,
+                                                 state=OrderPayment.PAYMENT_STATE_CREATED)
+        response = self.client.post(self.order_url('pay/%d/' % payment.pk), {'payment': 'testdummy'})
+        assert response.status_code == 302
+        assert response['Location'] == self.order_url('pay/%d/complete' % payment.pk)
+
     def test_change_products_page_stays_legacy_and_is_linked(self):
         self.event.settings.change_allow_user_variation = True
         self.event.settings.change_allow_user_price = 'any'

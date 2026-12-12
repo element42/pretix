@@ -1369,7 +1369,8 @@ class OrdersTest(BaseOrdersTest):
                 'payment': 'testdummy'
             }, follow=True
         )
-        assert 'Total: €199.99' in response.content.decode()
+        # Element42: the change goes on to the payment, so the order page shows the new total.
+        assert '€199.99' in response.content.decode()
         self.order.refresh_from_db()
         with scopes_disabled():
             assert self.order.payments.last().provider == 'testdummy'
@@ -1532,15 +1533,16 @@ class OrdersTest(BaseOrdersTest):
         )
         with scopes_disabled():
             p = self.order.payments.last()
+        # Element42: the change goes on to the payment, without the confirm page.
         self.assertRedirects(
             response,
-            '/%s/%s/order/%s/%s/pay/%s/confirm' % (self.orga.slug, self.event.slug, self.order.code,
-                                                   self.order.secret, p.pk),
+            '/%s/%s/order/%s/%s/pay/%s/complete' % (self.orga.slug, self.event.slug, self.order.code,
+                                                    self.order.secret, p.pk),
+            fetch_redirect_response=False
         )
-        self.client.post(
-            '/%s/%s/order/%s/%s/pay/%s/confirm' % (self.orga.slug, self.event.slug, self.order.code,
-                                                   self.order.secret, p.pk),
-            {}
+        self.client.get(
+            '/%s/%s/order/%s/%s/pay/%s/complete' % (self.orga.slug, self.event.slug, self.order.code,
+                                                    self.order.secret, p.pk),
         )
         self.order.refresh_from_db()
         p.refresh_from_db()
@@ -1659,15 +1661,16 @@ class OrdersTest(BaseOrdersTest):
         )
         with scopes_disabled():
             p = self.order.payments.last()
+        # Element42: the change goes on to the payment, without the confirm page.
         self.assertRedirects(
             response,
-            '/%s/%s/order/%s/%s/pay/%s/confirm' % (self.orga.slug, self.event.slug, self.order.code,
-                                                   self.order.secret, p.pk),
+            '/%s/%s/order/%s/%s/pay/%s/complete' % (self.orga.slug, self.event.slug, self.order.code,
+                                                    self.order.secret, p.pk),
+            fetch_redirect_response=False
         )
-        self.client.post(
-            '/%s/%s/order/%s/%s/pay/%s/confirm' % (self.orga.slug, self.event.slug, self.order.code,
-                                                   self.order.secret, p.pk),
-            {}
+        self.client.get(
+            '/%s/%s/order/%s/%s/pay/%s/complete' % (self.orga.slug, self.event.slug, self.order.code,
+                                                    self.order.secret, p.pk),
         )
         self.order.refresh_from_db()
         p.refresh_from_db()
