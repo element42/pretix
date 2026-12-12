@@ -5,8 +5,10 @@
 {% load versioned_static %}
 {% comment %}
     Your details: the contact form, then the invoice address, the order's
-    questions and each ticket's questions, each in a panel, and one button
-    that goes on to the pay page. Questions that depend on another answer show
+    questions and each ticket's questions, each in a panel; the checkboxes
+    plugins add to the contact form, such as an opt-in, in a panel of their
+    own, as the pay page's confirm texts; and one button that goes on to the
+    pay page. Questions that depend on another answer show
     and hide with shop/js/questions.js; without it they all show, and the
     server checks only those that apply.
 {% endcomment %}
@@ -20,7 +22,7 @@
         {% csrf_token %}
         <section class="form-panel" aria-labelledby="contact-title">
             <h2 id="contact-title" class="{% if invoice_address_asked or order_questions_form.fields or formgroups %}panel-title{% else %}sr-only{% endif %}">{% trans "Contact information" %}</h2>
-            {% bootstrap_form contact_form layout="shop" %}
+            {% bootstrap_form contact_form layout="shop" exclude=contact_form.checkbox_exclude %}
             {% if not invoice_address_asked and event.settings.invoice_name_required %}
                 {% bootstrap_form invoice_form layout="shop" %}
             {% endif %}
@@ -79,6 +81,13 @@
                 {% endfor %}
             </section>
         {% endfor %}
+        {% if contact_form.checkboxes %}
+            <div class="form-panel">
+                {% for field in contact_form.checkboxes %}
+                    {% bootstrap_field field layout="shop" %}
+                {% endfor %}
+            </div>
+        {% endif %}
         <button class="btn-main" type="submit">{% trans "Continue" %}</button>
     </form>
 {% endblock %}

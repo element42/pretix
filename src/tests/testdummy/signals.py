@@ -202,7 +202,10 @@ def register_checkout_step(sender, **kwargs):
 @receiver(contact_form_fields, dispatch_uid="dummy_contact_form_fields")
 def contact_fields(sender, request=None, **kwargs):
     if sender.settings.get('testdummy_contact_field', as_type=bool, default=False):
-        return {'testdummy_membership': forms.CharField(label='Membership number', required=False)}
+        fields = {'testdummy_membership': forms.CharField(label='Membership number', required=False)}
+        if sender.settings.get('testdummy_contact_checkbox', as_type=bool, default=False):
+            fields['testdummy_news'] = forms.BooleanField(label='Keep me posted', required=False)
+        return fields
     return {}
 
 

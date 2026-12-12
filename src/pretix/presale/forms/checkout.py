@@ -61,6 +61,9 @@ class ContactForm(forms.Form):
         self.request = kwargs.pop('request')
         self.all_optional = kwargs.pop('all_optional', False)
         super().__init__(*args, **kwargs)
+        # Checkboxes plugins add, such as an opt-in: the shop shows them in a
+        # panel of their own, below the details (nachtschaft).
+        self.checkbox_names = []
 
         if self.event.settings.order_email_asked_twice:
             self.fields['email_repeat'] = forms.EmailField(
@@ -96,10 +99,20 @@ class ContactForm(forms.Form):
             for key, value in response.items():
                 # We need to be this explicit, since OrderedDict.update does not retain ordering
                 self.fields[key] = value
+                if isinstance(value, forms.BooleanField):
+                    self.checkbox_names.append(key)
         if self.all_optional:
             for k, v in self.fields.items():
                 v.required = False
                 v.widget.is_required = False
+
+    @property
+    def checkbox_exclude(self):
+        return ",".join(self.checkbox_names)
+
+    @property
+    def checkboxes(self):
+        return [self[name] for name in self.checkbox_names]
 
     def clean(self):
         if self.event.settings.order_email_asked_twice and self.cleaned_data.get('email') and self.cleaned_data.get('email_repeat'):

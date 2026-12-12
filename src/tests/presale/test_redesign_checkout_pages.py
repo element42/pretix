@@ -148,6 +148,34 @@ class CheckoutPagesTest(BaseCheckoutTestCase, TestCase):
         assert field is not None
         assert doc.select_one('label[for="%s"]' % field['id']).text.strip().startswith('Membership number')
 
+    def test_details_page_plugin_checkbox_has_its_own_panel(self):
+        # A checkbox a plugin adds to the contact form, such as a newsletter
+        # opt-in, stands in a panel of its own below the details, as the pay
+        # page's confirm texts do; the plugin's other fields stay with the email.
+        self.event.settings.set('invoice_address_asked', False)
+        self.event.settings.set('invoice_name_required', True)
+        self.event.settings.set('testdummy_contact_field', True)
+        self.event.settings.set('testdummy_contact_checkbox', True)
+        self.fill_cart()
+        doc = html(self.client.get(self.questions_url))
+        form = doc.select_one('main form.page-form')
+        contact = form.select_one('section[aria-labelledby="contact-title"]')
+        assert contact.select_one('input[name="testdummy_membership"]') is not None
+        assert contact.select_one('input[name="testdummy_news"]') is None
+        box = form.select_one('input[type="checkbox"][name="testdummy_news"]')
+        panel = box.find_parent(class_='form-panel')
+        assert panel.select('input') == [box]
+        assert doc.select_one('label[for="%s"]' % box['id']).text.strip() == 'Keep me posted'
+        assert panel.find_next_sibling() == form.select_one('button.btn-main')
+
+        data = form_data(form, form.select_one('button.btn-main'))
+        data.update(email=['koper@example.com'], testdummy_news=['on'])
+        data['name_parts_0'] = ['Sam Koper']
+        response = self.client.post(self.questions_url, data)
+        assert response.status_code == 302, response.status_code
+        doc = html(self.client.get(self.questions_url))
+        assert doc.select_one('input[name="testdummy_news"]').has_attr('checked')
+
     # The pay page
 
     def test_pay_page_has_one_radio_per_method_with_provider_html(self):
