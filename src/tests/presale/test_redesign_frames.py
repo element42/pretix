@@ -273,13 +273,25 @@ class ShopFrameTest(EventTestMixin, TestCase):
         hrefs = [a["href"] for a in menu.select("a")]
         assert f"/locale/set?locale=nl&next={self.resend_url()}" in hrefs
 
-    def test_footer_is_one_row_of_links_and_the_language_button(self):
+    def test_footer_first_row_is_the_links_then_the_language_button(self):
         self.event.settings.locales = ["en", "nl"]
         doc = BeautifulSoup(self.client.get(self.resend_url()).content, "lxml")
         row = doc.select_one('[data-frame="shop"] footer .shop-footer-row')
         assert row is not None
         assert row.select_one(":scope > nav.shop-footer-links") is not None
-        assert row.select_one(":scope > details.language-menu") is not None
+        children = row.find_all(recursive=False)
+        assert children[-1].name == "details" and "language-menu" in children[-1]["class"]
+        assert row.select_one('a[href*="pretix.eu"]') is None
+        assert row.select_one("a.shop-source") is None
+
+    def test_footer_second_row_is_the_credit_then_the_source(self):
+        self.event.settings.locales = ["en", "nl"]
+        doc = BeautifulSoup(self.client.get(self.resend_url()).content, "lxml")
+        first = doc.select_one('[data-frame="shop"] footer .shop-footer-row')
+        credit = first.find_next_sibling()
+        assert "shop-footer-credit" in credit["class"]
+        assert credit.select_one('a[href*="pretix.eu"]').text.strip() == "powered by pretix"
+        assert credit.find_all(recursive=False)[-1] is credit.select_one(":scope > a.shop-source")
 
     def test_language_button_is_the_current_languages_flag_and_an_arrow(self):
         self.event.settings.locales = ["en", "nl"]
@@ -308,9 +320,9 @@ class ShopFrameTest(EventTestMixin, TestCase):
         # The credit's links, under the licence settings the admin entered.
         GlobalSettingsObject().settings.license_check_input = licence
         doc = BeautifulSoup(self.client.get(self.resend_url()).content, "lxml")
-        nav = doc.select_one('[data-frame="shop"] footer nav.shop-footer-links')
+        credit = doc.select_one('[data-frame="shop"] footer .shop-footer-credit')
         return [
-            (a.get_text(" ", strip=True), a["href"]) for a in nav.select("a")
+            (a.get_text(" ", strip=True), a["href"]) for a in credit.select("a")
             if any(part in a["href"] for part in ("pretix.eu", "example.org", "agpl_source"))
         ]
 
@@ -433,22 +445,21 @@ class ShopFrameTest(EventTestMixin, TestCase):
         assert link.get_text(" ", strip=True) == "time machine"
         assert "fa-clock-o" not in str(doc)
 
-    def test_footer_links_the_forks_source_left_of_the_language_button(self):
+    def test_footer_links_the_forks_source_after_the_credit(self):
         self.event.settings.locales = ["en", "nl"]
         doc = BeautifulSoup(self.client.get(self.resend_url()).content, "lxml")
-        row = doc.select_one('[data-frame="shop"] footer .shop-footer-row')
+        row = doc.select_one('[data-frame="shop"] footer .shop-footer-credit')
         source = row.select_one(":scope > a.shop-source")
         assert source["href"] == "https://github.com/element42/pretix"
         assert source["rel"] == ["noopener"]
         assert source.select_one('svg[aria-hidden="true"]') is not None
         assert source.get_text(" ", strip=True) == "Source code on GitHub"
-        assert source.find_next_sibling().name == "details"
-        assert "language-menu" in source.find_next_sibling()["class"]
+        assert source.find_previous_sibling().select_one('a[href*="pretix.eu"]') is not None
 
     def test_footer_links_the_forks_source_with_one_language(self):
         self.event.settings.locales = ["en"]
         doc = BeautifulSoup(self.client.get(self.resend_url()).content, "lxml")
-        assert doc.select_one('[data-frame="shop"] footer .shop-footer-row > a.shop-source') is not None
+        assert doc.select_one('[data-frame="shop"] footer .shop-footer-credit > a.shop-source') is not None
 
     def test_footer_names_the_source_link_in_the_shops_language(self):
         self.event.settings.locales = ["nl", "de"]
