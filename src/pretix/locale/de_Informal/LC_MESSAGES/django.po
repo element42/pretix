@@ -37642,6 +37642,9 @@ msgstr "Zeigt unter jedem Bruttopreis in der Produktliste, welche Steuern er ent
 msgid "To view your shop at different points in time, you can enable the <a href=\"%(time_machine_link)s\"><i class=\"fa-solid fa-clock\" aria-hidden=\"true\"></i> time machine</a>."
 msgstr "Um deinen Shop zu unterschiedlichen Zeitpunkten zu testen, kannst du die <a href=\"%(time_machine_link)s\"><i class=\"fa-solid fa-clock\" aria-hidden=\"true\"></i> Zeitmaschine</a> aktivieren."
 
+msgid "Source code on GitHub"
+msgstr "Quellcode auf GitHub"
+
 #~ msgid "SSO provider:"
 #~ msgstr "SSO-Provider:"
 

@@ -433,6 +433,30 @@ class ShopFrameTest(EventTestMixin, TestCase):
         assert link.get_text(" ", strip=True) == "time machine"
         assert "fa-clock-o" not in str(doc)
 
+    def test_footer_links_the_forks_source_left_of_the_language_button(self):
+        self.event.settings.locales = ["en", "nl"]
+        doc = BeautifulSoup(self.client.get(self.resend_url()).content, "lxml")
+        row = doc.select_one('[data-frame="shop"] footer .shop-footer-row')
+        source = row.select_one(":scope > a.shop-source")
+        assert source["href"] == "https://github.com/element42/pretix"
+        assert source["rel"] == ["noopener"]
+        assert source.select_one('svg[aria-hidden="true"]') is not None
+        assert source.get_text(" ", strip=True) == "Source code on GitHub"
+        assert source.find_next_sibling().name == "details"
+        assert "language-menu" in source.find_next_sibling()["class"]
+
+    def test_footer_links_the_forks_source_with_one_language(self):
+        self.event.settings.locales = ["en"]
+        doc = BeautifulSoup(self.client.get(self.resend_url()).content, "lxml")
+        assert doc.select_one('[data-frame="shop"] footer .shop-footer-row > a.shop-source') is not None
+
+    def test_footer_names_the_source_link_in_the_shops_language(self):
+        self.event.settings.locales = ["nl", "de"]
+        for language, name in [("nl", "Broncode op GitHub"), ("de", "Quellcode auf GitHub")]:
+            self.client.cookies["pretix_language"] = language
+            doc = BeautifulSoup(self.client.get(self.resend_url()).content, "lxml")
+            assert doc.select_one("footer a.shop-source").get_text(" ", strip=True) == name, language
+
 
 class LegacyFrameTest(TestCase):
     @scopes_disabled()

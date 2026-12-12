@@ -37845,6 +37845,9 @@ msgstr "Toont onder elke brutoprijs in de productlijst welke belastingen erin zi
 msgid "To view your shop at different points in time, you can enable the <a href=\"%(time_machine_link)s\"><i class=\"fa-solid fa-clock\" aria-hidden=\"true\"></i> time machine</a>."
 msgstr "Om je winkel op verschillende tijdstippen te bekijken, kun je de <a href=\"%(time_machine_link)s\"><i class=\"fa-solid fa-clock\" aria-hidden=\"true\"></i> tijdmachine</a> inschakelen."
 
+msgid "Source code on GitHub"
+msgstr "Broncode op GitHub"
+
 #~ msgid "SSO provider:"
 #~ msgstr "SSO-provider:"
 

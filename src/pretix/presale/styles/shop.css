@@ -116,12 +116,19 @@
     .shop-footer a {
         @apply text-muted hover:text-white;
     }
-    /* One centred row: the links, the customer login, the language button. */
+    /* One centred row: the links, the customer login, the source and language buttons. */
     .shop-footer-row {
         @apply flex flex-wrap items-center justify-center gap-x-4 gap-y-2;
     }
     .shop-footer-links ul {
         @apply flex flex-wrap items-center justify-center gap-x-4 gap-y-1;
+    }
+    /* The fork's source on GitHub: a round button as tall as the language button. */
+    .shop-source {
+        @apply flex items-center rounded-full border border-panel-border bg-panel px-2.5 py-1.5;
+    }
+    .shop-source svg {
+        @apply h-[15px] w-[15px];
     }
 
     /*
