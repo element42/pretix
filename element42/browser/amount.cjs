@@ -3,9 +3,9 @@
 // steppers do not. An amount typed while the row counts nothing reserves
 // nothing: the page stays as it is, without a message. Once the row counts
 // a ticket, a changed amount reserves it at that amount in the background.
-// Run through nachtschaft/browser-check.sh against a running preview whose
+// Run through element42/browser-check.sh against a running preview whose
 // event has a product with a free price:
-// CHECK=amount nachtschaft/browser-check.sh <event URL>.
+// CHECK=amount element42/browser-check.sh <event URL>.
 //
 // The page never submits a form or navigates (PROCESS-6): every submit is
 // cancelled and counted, a navigation after the first load fails the check,

@@ -1,8 +1,8 @@
 # Browser checks
 
 Checks of the shop in a browser, against a running preview
-(`nachtschaft/preview.sh`). Each runs under eos's memory cap through
-`nachtschaft/browser-check.sh`, with `CHECK` naming the file here. None lets a
+(`element42/preview.sh`). Each runs under eos's memory cap through
+`element42/browser-check.sh`, with `CHECK` naming the file here. None lets a
 page submit a form or navigate by itself (PROCESS-6).
 
 | Check | What it shows |
@@ -28,8 +28,8 @@ them, but for the copy buttons, which need a script to copy.
 It needs axe-core next to it and the demo's order links in a file:
 
 ```sh
-nix-shell -p nodejs --run 'npm install --prefix nachtschaft/browser --no-save axe-core@4.10.2'
-PREVIEW_PORT=8097 nachtschaft/preview.sh manage shell -c "
+nix-shell -p nodejs --run 'npm install --prefix element42/browser --no-save axe-core@4.10.2'
+PREVIEW_PORT=8097 element42/preview.sh manage shell -c "
 from django_scopes import scopes_disabled
 from pretix.base.models import Order
 with scopes_disabled():
@@ -37,11 +37,11 @@ with scopes_disabled():
         print(o.code, '/%s/%s/order/%s/%s/' % (o.event.organizer.slug, o.event.slug, o.code, o.secret))
 " 2>/dev/null | grep '^DEM' > /tmp/orders.txt
 ORDERS=/tmp/orders.txt CHECK=check PREVIEW_PORT=8097 \
-  nachtschaft/browser-check.sh http://10.1.2.10:8097/nachtschaft/
+  element42/browser-check.sh http://10.1.2.10:8097/nachtschaft/
 ```
 
 It prints one line per page, `ok` or `FAIL` with the problems, and ends with
-the count of violations. The screenshots go to `nachtschaft/browser/shots/`,
+the count of violations. The screenshots go to `element42/browser/shots/`,
 or to the directory given after the URL; a `-nojs` screenshot shows each
 page without JavaScript.
 

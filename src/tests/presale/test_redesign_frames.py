@@ -327,15 +327,15 @@ class ShopFrameTest(EventTestMixin, TestCase):
         ]
 
     def test_footer_credit_names_a_white_label_and_links_it(self):
-        links = self._credit_links({"poweredby_name": "Nachtschaft", "poweredby_url": "https://example.org/"})
-        assert [text for text, _ in links] == ["powered by Nachtschaft", "based on pretix"]
+        links = self._credit_links({"poweredby_name": "Example Shop", "poweredby_url": "https://example.org/"})
+        assert [text for text, _ in links] == ["powered by Example Shop", "based on pretix"]
         assert "example.org" in links[0][1]
         assert "pretix.eu" in links[1][1]
 
     def test_footer_credit_names_a_white_label_without_a_link(self):
-        links = self._credit_links({"poweredby_name": "Nachtschaft"})
+        links = self._credit_links({"poweredby_name": "Example Shop"})
         assert links == [(links[0][0], links[0][1])]
-        assert links[0][0] == "powered by Nachtschaft based on pretix"
+        assert links[0][0] == "powered by Example Shop based on pretix"
         assert "pretix.eu" in links[0][1]
 
     def test_footer_links_the_source_code_under_the_agpl(self):

@@ -7,10 +7,10 @@
 # PLUGIN_REF=<branch> builds the plugin from that branch instead of the
 # flake's pinned input.
 #
-#   nachtschaft/preview.sh start     build, migrate, make the demo, serve
-#   nachtschaft/preview.sh restart   build the checkout's current code, serve it, same data
-#   nachtschaft/preview.sh stop      stop the server by its PID
-#   nachtschaft/preview.sh manage …  pretix-manage in the preview's settings
+#   element42/preview.sh start     build, migrate, make the demo, serve
+#   element42/preview.sh restart   build the checkout's current code, serve it, same data
+#   element42/preview.sh stop      stop the server by its PID
+#   element42/preview.sh manage …  pretix-manage in the preview's settings
 #
 # Email goes to files in the state directory, never out. Debug is on, so the
 # environment is reduced to what pretix needs.
@@ -56,7 +56,7 @@ configure() {
   mkdir -p "$data" "$state/python"
   cat >"$state/pretix.cfg" <<EOF
 [pretix]
-instance_name=Nachtschaft shop preview
+instance_name=Shop preview
 url=http://$listen
 datadir=$data
 currency=EUR
@@ -66,7 +66,7 @@ backend=sqlite3
 name=$data/db.sqlite3
 
 [mail]
-from=preview@nachtschaft.test
+from=preview@example.test
 
 [django]
 debug=true

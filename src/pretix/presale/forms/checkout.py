@@ -62,7 +62,7 @@ class ContactForm(forms.Form):
         self.all_optional = kwargs.pop('all_optional', False)
         super().__init__(*args, **kwargs)
         # Checkboxes plugins add, such as an opt-in: the shop shows them in a
-        # panel of their own, below the details (nachtschaft).
+        # panel of their own, below the details.
         self.checkbox_names = []
 
         if self.event.settings.order_email_asked_twice:

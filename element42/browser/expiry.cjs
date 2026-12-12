@@ -3,8 +3,8 @@
 // on the document; left alone, it reloads the page, which then finds the
 // basket released and says so. The check shortens the page's time to one
 // second and cancels the event, so the page never reloads.
-// Run through nachtschaft/browser-check.sh against a running preview:
-// CHECK=expiry nachtschaft/browser-check.sh <event URL>.
+// Run through element42/browser-check.sh against a running preview:
+// CHECK=expiry element42/browser-check.sh <event URL>.
 //
 // The page never submits a form or navigates (PROCESS-6): every submit and
 // every basket-expired event is cancelled and counted, a navigation after the

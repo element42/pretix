@@ -1,8 +1,9 @@
-# Nachtschaft's fork of pretix
+# Element42's fork of pretix
 
-pretix as released, with the shop's pages redesigned for Nachtschaft's shop:
-one Tailwind CSS frame without Bootstrap or jQuery, a basket that holds what
-the buyer chose, and the payment step that places the order. The design is in
+pretix as released, with the shop's pages redesigned: one Tailwind CSS frame
+without Bootstrap or jQuery, a basket that holds what the buyer chose, and the
+payment step that places the order. Nachtschaft's ticket shop runs it, with
+Nachtschaft's plugin for its texts and look. The design is in
 mono/apps, `docs/plans/modern-redesign.md`, and the build plan beside it. The
 licence is pretix's (GNU AGPL v3 with pretix's additional terms, `LICENSE`).
 
@@ -43,7 +44,7 @@ written from `pretixpresale/`.
 
 | File | Change | Why |
 | --- | --- | --- |
-| `nachtschaft/` | the preview, the test runner, the browser checks, the package build (`flake.nix`: `packages.pretix`, `lib.withFork`, which compile `shop.css` with Tailwind) and this file | tools for the fork, not part of pretix |
+| `element42/` | the preview, the test runner, the browser checks, the package build (`flake.nix`: `packages.pretix`, `lib.withFork`, which compile `shop.css` with Tailwind) and this file | tools for the fork, not part of pretix |
 | `src/pretix/presale/styles/shop.css` | the Tailwind source, built into `static/pretixpresale/shop/shop.build.css` | the new frame's stylesheet; outside `static/`, where collectstatic would fail on its `@import` |
 | `src/pretix/static/pretixpresale/shop/.gitignore` | ignores `shop.build.css` | the built stylesheet is not checked in |
 | `src/pretix/settings.py` | the `shop` field renderer beside pretix's | forms on the new frame render with `layout="shop"` |
@@ -159,12 +160,12 @@ A page moves to the new frame in one change:
 3. Its name moves from `LEGACY` to `REDESIGNED`.
    `test_redesign_translations.py` then reads its texts and fails on any
    missing from the Dutch and German catalogues, formal and informal.
-4. `nachtschaft/browser/check.cjs` gains the page, so the browser check
+4. `element42/browser/check.cjs` gains the page, so the browser check
    screenshots it, runs axe and opens it without JavaScript.
 
 ## Tools
 
-- `nachtschaft/preview.sh start|stop|restart|manage …`: the preview at
+- `element42/preview.sh start|stop|restart|manage …`: the preview at
   `http://10.1.2.10:$PREVIEW_PORT/nachtschaft/` (default port 8095; the
   redesign uses 8097). It runs the plugin's demo (`nachtschaft_demo`: the
   events before, headstart and open), and pretix is built from this checkout.
@@ -172,14 +173,14 @@ A page moves to the new frame in one change:
   plugin's `main` that `flake.nix` locks. `restart` keeps the database: after a change to the
   demo, run `preview.sh manage nachtschaft_demo --preview`. Admin:
   `demo@nachtschaft.test` / `demo`.
-- `nachtschaft/test.sh [pytest arguments]`: pretix's tests from this checkout
+- `element42/test.sh [pytest arguments]`: pretix's tests from this checkout
   against its built pretix, in an `e42 heavy` slot under eos's memory cap.
   By default it runs pretix's shop tests (`tests/presale`). `TEST_MEM`
   (default 3G) and `TEST_TIMEOUT` (default 30m) size the slot: the whole
-  suite (`nachtschaft/test.sh tests`) takes `TEST_MEM=8G` and a few hours.
-- `nachtschaft/browser-check.sh [URL] [screenshot directory]`: a check of the
+  suite (`element42/test.sh tests`) takes `TEST_MEM=8G` and a few hours.
+- `element42/browser-check.sh [URL] [screenshot directory]`: a check of the
   shop in Chromium against a running preview, under eos's memory cap. `CHECK`
   names it (default `frame`); `CHECK=check` goes through every page at phone
   and desktop width, with axe and without JavaScript. No check lets a page
-  submit a form or navigate. `nachtschaft/browser/README.md` lists the
+  submit a form or navigate. `element42/browser/README.md` lists the
   checks and how to run `check`.

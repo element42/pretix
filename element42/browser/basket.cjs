@@ -7,7 +7,7 @@
 // in the background, and the header's basket and its pop-up appear, follow
 // and go with it. A page shown again from the back button takes the basket
 // as it is now.
-// Run through nachtschaft/browser-check.sh against a running preview:
+// Run through element42/browser-check.sh against a running preview:
 // node basket.cjs <event URL> [screenshot directory].
 //
 // The page never submits a form or navigates (PROCESS-6): every submit is

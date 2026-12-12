@@ -2,9 +2,9 @@
 // instead of steppers. With nothing picked the form carries data-empty, which
 // greys the main button and marks it aria-disabled; picking a product clears
 // both (choose.js).
-// Run through nachtschaft/browser-check.sh against a running preview, with a
+// Run through element42/browser-check.sh against a running preview, with a
 // single-use voucher valid for every product of the event:
-// CHECK=choice VOUCHER=<code> nachtschaft/browser-check.sh <event URL>.
+// CHECK=choice VOUCHER=<code> element42/browser-check.sh <event URL>.
 //
 // The page never submits a form or navigates (PROCESS-6): every submit is
 // cancelled and counted, a navigation after the first load fails the check,

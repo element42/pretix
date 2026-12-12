@@ -1,7 +1,7 @@
 // The shop frame in a browser: the backdrop's layer, the form messages under
 // a field, the muted button, the footer row and the language menu, on the
 // event's resend page, and the event page's form sending again after Back.
-// Run through nachtschaft/browser-check.sh against a running preview:
+// Run through element42/browser-check.sh against a running preview:
 // node frame.cjs <event URL> [screenshot directory].
 //
 // The page never submits a form or navigates (PROCESS-6): every submit is

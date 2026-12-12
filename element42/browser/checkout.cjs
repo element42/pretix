@@ -3,7 +3,7 @@
 // given, and is not required meanwhile; a field shown for a business hides
 // for a private buyer. On the pay page the button says what the chosen method
 // asks, and emptying the basket there goes back to the shop. Run through
-// nachtschaft/browser-check.sh against a running preview:
+// element42/browser-check.sh against a running preview:
 // node checkout.cjs <event URL> [screenshot directory].
 //
 // The page never submits a form or navigates (PROCESS-6): every submit is

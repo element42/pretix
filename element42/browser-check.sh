@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks the shop's frame in a browser against a running preview:
-# nachtschaft/browser-check.sh [base URL] [screenshot directory]. The base URL
+# element42/browser-check.sh [base URL] [screenshot directory]. The base URL
 # defaults to http://10.1.2.10:${PREVIEW_PORT:-8095}/nachtschaft/open/. CHECK
 # names the check in browser/ (default frame; basket checks the basket's in-place
 # changes). The check runs under eos's memory cap and never submits a form or

@@ -1,7 +1,7 @@
 /*
  * The shop's stylesheet: the Tailwind source of the frame in
  * pretixpresale/base.html. The package build turns it into
- * static/pretixpresale/shop/shop.build.css (nachtschaft/flake.nix, withFork);
+ * static/pretixpresale/shop/shop.build.css (element42/flake.nix, withFork);
  * the build file is not checked in. The source stays out of static/:
  * collectstatic would read its @import as a static file and fail.
  *

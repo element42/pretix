@@ -2,7 +2,7 @@
 // screenshot of each for review, an accessibility check (axe-core, no serious
 // or critical violation), and the page again without JavaScript, where its
 // main form and submit button are there and nothing that shows with scripts
-// is hidden without them. Run through nachtschaft/browser-check.sh with
+// is hidden without them. Run through element42/browser-check.sh with
 // CHECK=check against a running preview of the plugin's demo:
 // node check.cjs <organiser URL> [screenshot directory].
 //

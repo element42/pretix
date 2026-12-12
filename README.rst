@@ -39,7 +39,7 @@ branch. The backend is pretix's own. What the fork changes:
 - **Translations.** The redesigned pages are translated into Dutch and German, formal and informal.
 - **Fixes.** A font registered for the web pages only no longer breaks ticket PDFs.
 
-``nachtschaft/README.md`` lists every file the fork changes, with the reason for each. The licence is pretix's
+``element42/README.md`` lists every file the fork changes, with the reason for each. The licence is pretix's
 own, unchanged, and every page still credits pretix.
 
 
