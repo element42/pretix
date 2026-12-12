@@ -24,7 +24,9 @@ Element42 maintains this fork and has modified pretix since 2026-12-09.
 
 ## Branches
 
-- `main`: the pretix release the fork is based on (v2026.9.3).
+- `main`: the pretix release the fork is based on (v2026.9.3). Each update is
+  pushed to the public mirror https://github.com/element42/pretix (the job
+  "mirror to GitHub" in `.onedev-buildspec.yml`).
 - `feat/modern-redesign`: the shop's redesign, merged into `main` when done.
 - `develop`: ticket resale (`docs/plans/pretix-resale.md`), which takes the
   redesign from `main`.
@@ -45,6 +47,7 @@ written from `pretixpresale/`.
 | `src/pretix/presale/styles/shop.css` | the Tailwind source, built into `static/pretixpresale/shop/shop.build.css` | the new frame's stylesheet; outside `static/`, where collectstatic would fail on its `@import` |
 | `src/pretix/static/pretixpresale/shop/.gitignore` | ignores `shop.build.css` | the built stylesheet is not checked in |
 | `src/pretix/settings.py` | the `shop` field renderer beside pretix's | forms on the new frame render with `layout="shop"` |
+| `.onedev-buildspec.yml` (new) | the job "mirror to GitHub": each update of `main` is pushed, without force, to https://github.com/element42/pretix with the job secret `github-mirror-token` | the shop's footer links the source there |
 
 ### Frames and templates
 

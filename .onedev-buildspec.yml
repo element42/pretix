@@ -1,0 +1,30 @@
+version: 57
+jobs:
+- name: mirror to GitHub
+  # Element42: every update of main goes to the public mirror at
+  # https://github.com/element42/pretix, which the shop's footer links.
+  # The step runs on the OneDev server and pushes the build's commit to main
+  # there, without force: a mirror that moved on its own makes the job fail.
+  # The token is a fine-grained GitHub token for element42/pretix (contents
+  # and workflows: read and write), kept in the job secret
+  # github-mirror-token, which only main may use.
+  jobExecutor: build01-nix
+  steps:
+  - type: PushRepository
+    name: push main to GitHub
+    remoteUrl: https://github.com/element42/pretix
+    userName: x-access-token
+    passwordSecret: github-mirror-token
+    force: false
+    condition: SUCCESSFUL
+    optional: false
+  triggers:
+  - type: BranchUpdateTrigger
+    branches: main
+    userMatch: anyone
+  retryCondition: never
+  maxAttempts: 3
+  retryDelay: 30
+  includeUpstreamWhenRebuild: false
+  includeDownstreamWhenRebuild: false
+  timeout: 600
