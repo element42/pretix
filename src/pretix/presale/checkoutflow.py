@@ -1708,6 +1708,12 @@ class PaymentStep(CartMixin, OrderPlacementMixin, AsyncAction, TemplateFlowStep)
     def is_applicable(self, request):
         self.request = request
 
+        if request.method == 'GET' and request.GET.get('async_id'):
+            # The step's task may have placed the order and emptied the
+            # basket, which would leave the free method as the only one and
+            # skip this step; its result still comes from here.
+            return True
+
         for cartpos in get_cart(self.request):
             if cartpos.requires_approval(invoice_address=self.invoice_address):
                 if 'payments' in self.cart_session:

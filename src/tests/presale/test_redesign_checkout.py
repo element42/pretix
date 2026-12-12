@@ -25,9 +25,10 @@ Without ``place_order`` pretix's two steps work as before, and a provider that
 redirects still returns to the confirmation step.
 """
 from datetime import timedelta
+from unittest import mock
 
 from bs4 import BeautifulSoup
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils.timezone import now
 from django_scopes import scopes_disabled
 from i18nfield.strings import LazyI18nString
@@ -185,3 +186,32 @@ class PayAndPlaceTest(BaseCheckoutTestCase, TestCase):
         assert response.status_code == 302 and response['Location'].endswith(self.url)
         follow = self.client.get(response['Location'])
         assert any(INCOMPLETE in str(m) for m in follow.context['messages'])
+
+    def finished(self, value):
+        result = mock.Mock(id='abc-123', state='SUCCESS', info=value)
+        result.ready.return_value = True
+        result.successful.return_value = True
+        return mock.patch('pretix.base.views.tasks.get_task_result', return_value=result)
+
+    @override_settings(HAS_CELERY=True)
+    def test_pay_result_after_the_basket_is_gone_leads_to_the_order(self):
+        # With Celery the post answers with the payment step's waiting page;
+        # by the time the task has placed the order the basket is empty, and
+        # the waiting page still has to lead to the order.
+        self.pay()
+        order = self.orders()[0]
+        with self.finished({'order_id': order.pk}):
+            response = self.client.get(self.url + '?async_id=abc-123')
+        assert response.status_code == 302
+        assert '/order/%s/%s/' % (order.code, order.secret) in response['Location']
+
+    @override_settings(HAS_CELERY=True)
+    def test_pay_result_as_json_after_the_basket_is_gone_leads_to_the_order(self):
+        # The shop's script (asynctask.js) asks for the result as JSON.
+        self.pay()
+        order = self.orders()[0]
+        with self.finished({'order_id': order.pk}):
+            response = self.client.get(self.url + '?async_id=abc-123&ajax=1')
+        assert response.status_code == 200
+        assert response.json()['ready'] is True
+        assert '/order/%s/%s/' % (order.code, order.secret) in response.json()['redirect']
