@@ -3,19 +3,37 @@ jobs:
 - name: mirror to GitHub
   # Element42: every update of main goes to the public mirror at
   # https://github.com/element42/pretix, which the shop's footer links.
-  # The step runs on the OneDev server and pushes the build's commit to main
+  # The job checks out main's full history on build01 and pushes it to main
   # there, without force: a mirror that moved on its own makes the job fail.
-  # The token is a fine-grained GitHub token for element42/pretix (contents
-  # and workflows: read and write), kept in the job secret
-  # github-mirror-token, which only main may use.
+  # OneDev's own "Push to Remote" step stopped at "the receiving end does not
+  # support this repository's hash algorithm" (build #1), so the push uses
+  # build01's git. The token is a fine-grained GitHub token for
+  # element42/pretix (contents and workflows: read and write), kept in the job
+  # secret github-mirror-token, which only main may use. It reaches git
+  # through a credential helper, never on a command line.
   jobExecutor: build01-nix
+  executeInSandbox: false
   steps:
-  - type: PushRepository
+  - type: CheckoutStep
+    name: checkout main
+    cloneCredential:
+      type: DefaultCredential
+    withLfs: false
+    withSubmodules: false
+    condition: SUCCESSFUL
+    optional: false
+  - type: CommandStep
     name: push main to GitHub
-    remoteUrl: https://github.com/element42/pretix
-    userName: x-access-token
-    passwordSecret: github-mirror-token
-    force: false
+    runInContainer: false
+    interpreter:
+      type: PosixInterpreter
+      shell: bash
+      commands: |
+        set -eu
+        export MIRROR_TOKEN='@secret:github-mirror-token@'
+        git -c credential.helper= \
+          -c credential.helper='!f() { echo username=x-access-token; echo "password=$MIRROR_TOKEN"; }; f' \
+          push https://github.com/element42/pretix HEAD:refs/heads/main
     condition: SUCCESSFUL
     optional: false
   triggers:
@@ -27,4 +45,4 @@ jobs:
   retryDelay: 30
   includeUpstreamWhenRebuild: false
   includeDownstreamWhenRebuild: false
-  timeout: 600
+  timeout: 1800
