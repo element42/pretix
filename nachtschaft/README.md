@@ -160,9 +160,8 @@ A page moves to the new frame in one change:
   `http://10.1.2.10:$PREVIEW_PORT/nachtschaft/` (default port 8095; the
   redesign uses 8097). It runs the plugin's demo (`nachtschaft_demo`: the
   events before, headstart and open), and pretix is built from this checkout.
-  `PLUGIN_REF=<branch>` builds the plugin from that branch; the redesign
-  uses `PLUGIN_REF=feat/modern-redesign-plugin-css` until the plugin's
-  redesign is merged. `restart` keeps the database: after a change to the
+  `PLUGIN_REF=<branch>` builds the plugin from that branch instead of the
+  plugin's `main` that `flake.nix` locks. `restart` keeps the database: after a change to the
   demo, run `preview.sh manage nachtschaft_demo --preview`. Admin:
   `demo@nachtschaft.test` / `demo`.
 - `nachtschaft/test.sh [pytest arguments]`: pretix's tests from this checkout

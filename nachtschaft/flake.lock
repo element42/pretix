@@ -19,11 +19,11 @@
     "plugin": {
       "flake": false,
       "locked": {
-        "lastModified": 1796809883,
-        "narHash": "sha256-zTDGqTd49wn8YenU40ZzbmMrWhkk0K24p8vD86E4nRo=",
+        "lastModified": 1797072976,
+        "narHash": "sha256-ompfTseuc/7jUmOW1Y0q2nTE1KqU62hHdxMti1H8wB8=",
         "ref": "main",
-        "rev": "dd73f47cb821f8f83cb574459eec14bfddbd2da9",
-        "revCount": 26,
+        "rev": "1e9de4d5257f6145f1ef31d652d5cf997e791942",
+        "revCount": 38,
         "type": "git",
         "url": "ssh://git@code.e42.nl:2222/nachtschaft/pretix-plugin.git"
       },
