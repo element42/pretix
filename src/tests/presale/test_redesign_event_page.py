@@ -287,6 +287,9 @@ class EventPageTest(EventTestMixin, TestCase):
         assert 'is-out' not in self.row(doc, 'Early bird')['class']
 
     def test_all_sold_out_offers_the_waiting_list(self):
+        # One button under the products, as in the mockup; with one product
+        # to wait for, it goes straight to that product's sign-up. The row
+        # says it is sold out, dimmed, without a button of its own.
         with scopes_disabled():
             self.quota.size = 0
             self.quota.save()
@@ -294,8 +297,51 @@ class EventPageTest(EventTestMixin, TestCase):
         doc = self.page()
         assert doc.select_one('main button.btn-main') is None
         link = doc.select_one('main a.btn-main')
-        assert link['href'] == self.url + 'waitinglist'
+        assert link['href'] == self.url + 'waitinglist?item=%d' % self.ticket.pk
         assert link.select_one('i.fa-bell') is not None
+        assert len(doc.select('main a[href*="waitinglist"]')) == 1
+        row = self.row(doc, 'Early bird')
+        assert 'is-out' in row['class']
+        assert row.select_one('.ticket-state').get_text(' ', strip=True) == 'Sold out'
+
+    def test_all_sold_out_with_several_waiting_lists_links_the_choice(self):
+        with scopes_disabled():
+            self.quota.size = 0
+            self.quota.save()
+        self.product('Late', size=0)
+        self.event.settings.set('waiting_list_enabled', True)
+        doc = self.page()
+        assert [a['href'] for a in doc.select('main a[href*="waitinglist"]')] == [self.url + 'waitinglist']
+
+    def test_one_sold_out_variation_links_its_waiting_list_from_the_page(self):
+        with scopes_disabled():
+            self.quota.items.remove(self.ticket)
+            shirt = Item.objects.create(event=self.event, name='Shirt', default_price=Decimal('20.00'))
+            large = shirt.variations.create(value='Large')
+            gone = Quota.objects.create(event=self.event, name='Shirts', size=0)
+            gone.items.add(shirt)
+            gone.variations.add(large)
+        self.event.settings.set('waiting_list_enabled', True)
+        doc = self.page()
+        assert [a['href'] for a in doc.select('main a[href*="waitinglist"]')] == [
+            self.url + 'waitinglist?item=%d&var=%d' % (shirt.pk, large.pk)
+        ]
+
+    def test_a_free_sign_up_has_one_waiting_list_button(self):
+        # The head start's placeholder: a free product to sign up for before
+        # the sale. The page's button is the only one; the row shows no
+        # "Fully booked" and is not dimmed (the mockup's page before the sale).
+        with scopes_disabled():
+            self.quota.items.remove(self.ticket)
+        signup = self.product('Pre-registration', price='0.00', size=0)
+        self.event.settings.set('waiting_list_enabled', True)
+        doc = self.page()
+        assert [a['href'] for a in doc.select('main a[href*="waitinglist"]')] == [
+            self.url + 'waitinglist?item=%d' % signup.pk
+        ]
+        row = self.row(doc, 'Pre-registration')
+        assert 'is-out' not in row['class']
+        assert row.select_one('.ticket-state') is None and row.select_one('.ticket-price') is None
 
     def test_before_the_sale_there_is_no_main_button(self):
         with scopes_disabled():

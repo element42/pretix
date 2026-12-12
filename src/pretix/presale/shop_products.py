@@ -92,14 +92,39 @@ class ProductRow:
     state: Optional[str] = None
     buyable: bool = False
     waitinglist: bool = False
+    # The page's own button offers the waiting list (nothing can be bought): the row has none.
+    waitinglist_on_page: bool = False
     quota_left: Optional[int] = None
     count: int = 0
     max: Optional[int] = None
     min_per_order: Optional[int] = None
 
     @property
+    def listed_as_out(self) -> bool:
+        """
+        Whether the row says why it cannot be bought: always without a waiting list, and with one
+        the page's button offers, unless it is a free sign-up (which only exists to wait for).
+        """
+        return not self.waitinglist or (self.waitinglist_on_page and not self.shows_free)
+
+    @property
     def out(self) -> bool:
-        return not self.buyable and not self.waitinglist
+        return not self.buyable and self.listed_as_out
+
+    @property
+    def shows_state(self) -> bool:
+        return bool(self.state) and self.listed_as_out
+
+    @property
+    def waitinglist_button(self) -> bool:
+        return self.waitinglist and not self.waitinglist_on_page
+
+    @property
+    def waitinglist_query(self) -> str:
+        """The waiting list page's query for this product and variation."""
+        if self.var:
+            return '?item=%d&var=%d' % (self.item.pk, self.var.pk)
+        return '?item=%d' % self.item.pk
 
     @property
     def shows_free(self) -> bool:
@@ -224,7 +249,14 @@ def shop_rows_context(request, context, cart_namespace: str, positions, allow_wa
     )
     rows = [row for group in context['product_rows'] for row in group[1]]
     context['shop_any_buyable'] = any(row.buyable for row in rows)
-    context['shop_waitinglist'] = allow_waitinglist and any(row.waitinglist for row in rows)
+    waiting = [row for row in rows if row.waitinglist] if allow_waitinglist else []
+    context['shop_waitinglist'] = bool(waiting)
+    # Nothing to buy: one button under the products offers the waiting list, straight to the
+    # product's sign-up when there is one to wait for, else to the list's choice.
+    if not context['shop_any_buyable']:
+        for row in waiting:
+            row.waitinglist_on_page = True
+    context['shop_waitinglist_query'] = waiting[0].waitinglist_query if len(waiting) == 1 else ''
     checkout = eventreverse(request.event, 'presale:event.checkout.start',
                             kwargs={'cart_namespace': cart_namespace})
     if checkout.startswith('https:') or checkout.startswith('http:'):

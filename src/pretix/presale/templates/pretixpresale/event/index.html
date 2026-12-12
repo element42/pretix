@@ -78,7 +78,7 @@
     {% endif %}
 
     {% if not shop_any_buyable and shop_waitinglist %}
-        <a class="btn-main" href="{% eventurl event "presale:event.waitinglist" cart_namespace=cart_namespace|default_if_none:"" %}">
+        <a class="btn-main" href="{% eventurl event "presale:event.waitinglist" cart_namespace=cart_namespace|default_if_none:"" %}{{ shop_waitinglist_query }}">
             <i class="fa-solid fa-bell" aria-hidden="true"></i>
             {% trans "Put me on the waiting list" %}
         </a>

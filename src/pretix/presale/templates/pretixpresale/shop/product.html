@@ -87,12 +87,12 @@
                            {% if not ev.presale_is_running %}disabled{% endif %}>
                 </div>
             {% endif %}
-        {% elif row.state and not row.waitinglist %}
+        {% elif row.shows_state %}
             <span class="ticket-state">{{ row.state }}</span>
         {% endif %}
     </div>
-    {% if row.waitinglist %}
-        <a class="btn-outline ticket-line" href="{% eventurl event "presale:event.waitinglist" cart_namespace=cart_namespace|default_if_none:"" %}?item={{ row.item.pk|unlocalize }}{% if row.var %}&amp;var={{ row.var.pk|unlocalize }}{% endif %}">
+    {% if row.waitinglist_button %}
+        <a class="btn-outline ticket-line" href="{% eventurl event "presale:event.waitinglist" cart_namespace=cart_namespace|default_if_none:"" %}{{ row.waitinglist_query }}">
             <i class="fa-solid fa-bell" aria-hidden="true"></i>
             {% trans "Add me to the waiting list" %}
         </a>
