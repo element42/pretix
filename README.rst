@@ -17,6 +17,32 @@ pretix
 
 Reinventing ticket presales, one ticket at a time.
 
+This fork
+---------
+
+This repository is Element42's fork of pretix, made for Nachtschaft's ticket shop. It is based on
+pretix 2026.9.3 and is maintained on Element42's own git server; this GitHub repository mirrors its ``main``
+branch. The backend is pretix's own. What the fork changes:
+
+- **A redesigned shop.** The shop's pages are rebuilt on one Tailwind CSS frame, without Bootstrap or jQuery.
+  It is made for phones first, and the organiser's colours, font, corner radius and background image carry over
+  to it. Event series and seating plans keep pretix's own event page.
+- **A simpler order flow.** Products are chosen with a stepper on each product card, and the basket stays in
+  view throughout. One step chooses the payment method and places the order, and a chosen method goes straight
+  on to its payment provider. A reservation that runs out is released on the next page load.
+- **Clearer product states.** Each product says whether it is on sale, sold out or not yet available. When
+  nothing can be bought, the page offers the waiting list with a single button, which also takes sign-ups before
+  the sale starts.
+- **Hooks for plugins.** Three new signals: ``item_price_note`` (a line under a price),
+  ``item_listing_overrides`` (a product's availability text and whether its price shows) and
+  ``waitinglist_info`` (the waiting list's explanation).
+- **Translations.** The redesigned pages are translated into Dutch and German, formal and informal.
+- **Fixes.** A font registered for the web pages only no longer breaks ticket PDFs.
+
+``nachtschaft/README.md`` lists every file the fork changes, with the reason for each. The licence is pretix's
+own, unchanged, and every page still credits pretix.
+
+
 Project status & release cycle
 ------------------------------
 
