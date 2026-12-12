@@ -116,11 +116,20 @@
     .shop-footer a {
         @apply text-muted hover:text-white;
     }
-    /* One centred row: the links, the customer login, the source and language buttons. */
-    .shop-footer-row {
+    /*
+     * Two centred rows: the links, the customer login and the language
+     * button; under them pretix's credit and the source button. A first row
+     * with none of these takes no space.
+     */
+    .shop-footer-row,
+    .shop-footer-credit {
         @apply flex flex-wrap items-center justify-center gap-x-4 gap-y-2;
     }
-    .shop-footer-links ul {
+    .shop-footer-row:not(:has(li, details, .loginstatus)) {
+        @apply hidden;
+    }
+    .shop-footer-links ul,
+    .shop-footer-credit ul {
         @apply flex flex-wrap items-center justify-center gap-x-4 gap-y-1;
     }
     /* The fork's source on GitHub: a round button as tall as the language button. */
