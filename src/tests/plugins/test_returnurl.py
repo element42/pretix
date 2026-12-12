@@ -57,14 +57,16 @@ class ReturnURLTest(BaseOrdersTest):
             },
             follow=False
         )
-        assert r['Location'].endswith('/confirm')
-        r = self.client.post(
+        # Element42: a chosen payment method goes straight on to pay/complete,
+        # without pretix's confirm page in between.
+        assert r['Location'].endswith('/complete')
+        r = self.client.get(
             r['Location'],
             follow=False
         )
-        assert r['Location'] == '/%s/%s/order/%s/%s/' % (
+        assert r['Location'].startswith('/%s/%s/order/%s/%s/' % (
             self.orga.slug, self.event.slug, self.order.code, self.order.secret
-        )
+        ))
         r = self.client.get(
             r['Location'],
             follow=False

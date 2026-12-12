@@ -111,6 +111,7 @@ written from `pretixpresale/`.
 | `src/tests/presale/test_cart.py`, `test_widget.py` | read the basket's new classes (`.basket .basket-line`) | the same assertions on the new markup |
 | `src/tests/presale/test_checkout.py` | baskets that the tests expect to be taken still have time left; the details page shows the time left in place of the basket | an expired basket is released on the next page load |
 | `src/tests/presale/test_orders.py` | the payment method's changes (`test_change_paymentmethod_with_rounding_change`, `_giftcard`, `_giftcard_partial`) go on to `pay/complete`, not the confirm page | a chosen method goes straight to its provider |
+| `src/tests/plugins/test_returnurl.py` | `test_redirect_once` follows the changed payment method to `pay/complete`, not the confirm page | a chosen method goes straight to its provider |
 | `src/tests/helpers/test_payment.py` | the apostrophe test looks for the QR code drawn from the unescaped data, not for pretix's JSON | the shop draws the codes on the server |
 | `src/tests/testdummy/` | the test provider can redirect before the order (`testdummy_redirect_prepare`); a checkout step after payment (`testdummy_extra_step`) and a confirm page notice (`testdummy_confirm_content`), each only with its setting; a receiver for each shop signal (`testdummy_price_note`, `testdummy_listing`, `testdummy_listing_text` for an answer that is no dictionary, `testdummy_waitinglist_info`); receivers for the front page's top and bottom (`testdummy_front_page`) | for the payment step's and the shop signals' tests |
 
