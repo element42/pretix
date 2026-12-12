@@ -367,7 +367,7 @@ DEFAULTS = {
         )
     },
     'show_included_tax': {
-        'default': 'True',
+        'default': 'False',
         'type': bool,
         'form_class': forms.BooleanField,
         'serializer_class': serializers.BooleanField,

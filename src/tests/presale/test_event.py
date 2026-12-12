@@ -788,6 +788,7 @@ class ItemDisplayTest(EventTestMixin, SoupTest):
         self.assertIn("SOLD OUT", doc.select("section:nth-of-type(1)")[0].text.upper())
 
     def test_bundle_mixed_tax_rate(self):
+        self.event.settings.show_included_tax = True  # Element42: the fork leaves the note out by default
         with scopes_disabled():
             tr19 = self.event.tax_rules.create(rate=Decimal('19.00'))
             tr7 = self.event.tax_rules.create(rate=Decimal('7.00'))

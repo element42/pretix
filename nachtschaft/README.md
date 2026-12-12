@@ -76,7 +76,7 @@ written from `pretixpresale/`.
 | `src/pretix/base/context.py` | `get_powered_by_parts`: the white-label name and link and the source code's address, for a frame that lays the credit out itself | the new footer keeps pretix's licence notices |
 | `src/pretix/base/forms/questions.py` | `NamePartsWidget` can give each part its own label, in a fieldset whose legend, for screen readers only, is the question's label | the shop's name fields |
 | `src/pretix/base/services/cart.py` | `CartManager.set_quantities` and the task `set_cart_quantities`; the free price's parsing moves into `CartManager._custom_price`, which adding uses as before | the basket sets each product's quantity in one step |
-| `src/pretix/base/settings.py` | `shop_background_image` and `shop_background_style` (event and organiser); `show_included_tax` (default on) | the shop's background; an event can leave out the taxes included in gross prices |
+| `src/pretix/base/settings.py` | `shop_background_image` and `shop_background_style` (event and organiser); `show_included_tax` (default off) | the shop's background; the taxes a gross price includes show only where the organiser asks for them |
 | `src/pretix/base/templatetags/html_time.py` | `html_event_date`: an event within one day (or ending the night after) as its day written out, in the language's `EVENT_DAY_FORMAT` | the event page's date, with the times on the line under it |
 | `src/pretix/base/templatetags/locale.py` | a `language_flag` filter: the path of a language's flag-icons SVG, or nothing | the footer's language menu |
 | `src/pretix/base/templatetags/qr_svg.py` (new) | `qr_svg`: a QR code as inline SVG | payment QR codes without scripts |
@@ -107,7 +107,7 @@ written from `pretixpresale/`.
 | File | Change | Why |
 | --- | --- | --- |
 | `src/tests/presale/test_redesign_*.py` (new) | the frames, the basket, setting its quantities, the checkout and placing the order, the event page, the order and other pages, the field renderer, the expired reservation, the theme, the signals and the translations | the redesign's tests |
-| `src/tests/presale/test_event.py` | `ItemDisplayTest` reads the new event page's classes (`.ticket-name`, `.ticket-price`, `article.ticket`, `.tickets-title`) and compares "SOLD OUT" without case | the same assertions on the new markup |
+| `src/tests/presale/test_event.py` | `ItemDisplayTest` reads the new event page's classes (`.ticket-name`, `.ticket-price`, `article.ticket`, `.tickets-title`) and compares "SOLD OUT" without case; `test_bundle_mixed_tax_rate` turns `show_included_tax` on | the same assertions on the new markup, with the tax note pretix shows by default |
 | `src/tests/presale/test_cart.py`, `test_widget.py` | read the basket's new classes (`.basket .basket-line`) | the same assertions on the new markup |
 | `src/tests/presale/test_checkout.py` | baskets that the tests expect to be taken still have time left; the details page shows the time left in place of the basket | an expired basket is released on the next page load |
 | `src/tests/helpers/test_payment.py` | the apostrophe test looks for the QR code drawn from the unescaped data, not for pretix's JSON | the shop draws the codes on the server |

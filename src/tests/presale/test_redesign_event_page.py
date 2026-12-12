@@ -336,26 +336,26 @@ class EventPageTest(EventTestMixin, TestCase):
         assert amount['value'] == '15.00'
 
     def test_tax_note_follows_pretix(self):
-        # As pretix's page: a gross price says what it includes, a net price
-        # what comes on top.
+        # With the included tax shown, as pretix's page: a gross price says
+        # what it includes, a net price what comes on top.
         with scopes_disabled():
             vat = self.event.tax_rules.create(rate=Decimal('19.00'), name='VAT')
             self.ticket.tax_rule = vat
             self.ticket.save()
+        self.event.settings.show_included_tax = True
         note = self.row(self.page(), 'Early bird').select_one('.ticket-price').get_text(' ', strip=True)
         assert 'incl. 19% VAT' in note
         self.event.settings.display_net_prices = True
         note = self.row(self.page(), 'Early bird').select_one('.ticket-price').get_text(' ', strip=True)
         assert 'plus 19% VAT' in note and 'incl.' not in note
 
-    def test_included_tax_note_can_be_left_out(self):
-        # The organiser can leave out what a gross price includes; what a net
-        # price adds is always shown.
+    def test_included_tax_note_is_left_out_by_default(self):
+        # What a gross price includes is left out unless the organiser shows
+        # it; what a net price adds is always shown.
         with scopes_disabled():
             vat = self.event.tax_rules.create(rate=Decimal('19.00'), name='VAT')
             self.ticket.tax_rule = vat
             self.ticket.save()
-        self.event.settings.show_included_tax = False
         note = self.row(self.page(), 'Early bird').select_one('.ticket-price').get_text(' ', strip=True)
         assert 'VAT' not in note and 'incl.' not in note
         self.event.settings.display_net_prices = True
@@ -367,11 +367,11 @@ class EventPageTest(EventTestMixin, TestCase):
         url = '/control/event/%s/%s/settings/tax/' % (self.orga.slug, self.event.slug)
         doc = BeautifulSoup(self.client.get(url).content, 'lxml')
         field = doc.select_one('input[name="show_included_tax"]')
-        assert field is not None and field['type'] == 'checkbox' and field.has_attr('checked')
-        data = {'tax_rounding': 'line', 'display_net_prices': 'False'}
+        assert field is not None and field['type'] == 'checkbox' and not field.has_attr('checked')
+        data = {'tax_rounding': 'line', 'display_net_prices': 'False', 'show_included_tax': 'on'}
         assert self.client.post(url, data).status_code == 302
         self.event.settings.flush()
-        assert self.event.settings.show_included_tax is False
+        assert self.event.settings.show_included_tax is True
 
     def test_price_note_and_listing_override_render(self):
         with scopes_disabled():
