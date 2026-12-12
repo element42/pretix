@@ -161,6 +161,38 @@ def test_every_shop_template_names_its_frame():
 FLAGS = "pretixpresale/shop/vendor/flag-icons/4x3/"
 
 
+INCLUDE = re.compile(r"""{%\s*include\s+["']([^"']+)["']""")
+CLASS_ATTR = re.compile(r"""class="([^"]*)\"""")
+
+
+def test_new_frame_templates_use_only_icons_font_awesome_7_has():
+    # The new frame loads Font Awesome 7 only. A name it lacks, such as
+    # pretix's "fa-clock-o" (Font Awesome 4), draws an empty, fixed-width box.
+    from django.contrib.staticfiles import finders
+
+    with open(finders.find("pretixpresale/shop/vendor/fontawesome/css/fontawesome.min.css")) as f:
+        defined = set(re.findall(r"\.(fa-[a-z0-9-]+)", f.read()))
+    templates = {}
+    for path in Path(pretix.__file__).parent.rglob("templates/**/*.html"):
+        parts = path.parts
+        at = len(parts) - 1 - parts[::-1].index("templates")
+        templates["/".join(parts[at + 1:])] = path.read_text()
+    todo, seen = list(NEW_FRAMES | REDESIGNED), set()
+    while todo:
+        name = todo.pop()
+        if name in seen or name not in templates:
+            continue
+        seen.add(name)
+        todo += INCLUDE.findall(templates[name])
+    missing = sorted(
+        (name, token) for name in seen
+        for attr in CLASS_ATTR.findall(templates[name])
+        for token in attr.split()
+        if token.startswith("fa-") and "{" not in token and token not in defined
+    )
+    assert missing == [], missing
+
+
 def test_language_flag_names_a_flag_for_every_language_pretix_offers():
     from django.conf import settings
     from django.contrib.staticfiles import finders
@@ -386,6 +418,20 @@ class ShopFrameTest(EventTestMixin, TestCase):
             assert back["href"].endswith(f"/{self.orga.slug}/")
             assert back.get_text(strip=True) == "All events"
             assert back.select_one("i.fa-chevron-left")["aria-hidden"] == "true"
+
+
+    def test_time_machine_link_has_the_frames_clock_icon(self):
+        # The frame loads Font Awesome 7, which has no "fa-clock-o": that
+        # name left an empty, fixed-width icon before the link's text.
+        self.event.testmode = True
+        self.event.save()
+        self.client.login(email="dummy@dummy.dummy", password="dummy")
+        doc = BeautifulSoup(self.client.get(f"/{self.orga.slug}/{self.event.slug}/").content, "lxml")
+        link = doc.select_one('[data-frame="shop"] .alert-testmode a[href*="timemachine"]')
+        assert link is not None
+        assert link.select_one('i.fa-solid.fa-clock[aria-hidden="true"]') is not None
+        assert link.get_text(" ", strip=True) == "time machine"
+        assert "fa-clock-o" not in str(doc)
 
 
 class LegacyFrameTest(TestCase):

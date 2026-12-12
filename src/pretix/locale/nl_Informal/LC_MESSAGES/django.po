@@ -37841,6 +37841,10 @@ msgstr "Inbegrepen belastingen bij brutoprijzen tonen"
 msgid "Shows under each gross price in the product list which taxes it includes, with their rate and name. Net prices always show the taxes that come on top."
 msgstr "Toont onder elke brutoprijs in de productlijst welke belastingen erin zitten, met tarief en naam. Bij nettoprijzen staan de belastingen die erbij komen altijd vermeld."
 
+#, python-format
+msgid "To view your shop at different points in time, you can enable the <a href=\"%(time_machine_link)s\"><i class=\"fa-solid fa-clock\" aria-hidden=\"true\"></i> time machine</a>."
+msgstr "Om je winkel op verschillende tijdstippen te bekijken, kun je de <a href=\"%(time_machine_link)s\"><i class=\"fa-solid fa-clock\" aria-hidden=\"true\"></i> tijdmachine</a> inschakelen."
+
 #~ msgid "SSO provider:"
 #~ msgstr "SSO-provider:"
 
