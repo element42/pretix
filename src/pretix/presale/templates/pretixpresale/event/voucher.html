@@ -67,7 +67,8 @@
         <form method="post" class="flex flex-col gap-4"
               action="{% eventurl request.event "presale:event.cart.set" cart_namespace=cart_namespace|default_if_none:"" %}?next={{ shop_checkout_path|urlencode }}&amp;next_error={{ request.get_full_path|urlencode }}{% if "iframe" in request.GET and not new_tab %}&amp;iframe={{ request.GET.iframe }}{% endif %}{% if "take_cart_id" in request.GET and new_tab %}&amp;take_cart_id={{ request.GET.take_cart_id }}{% endif %}"
               {% if new_tab %}target="_blank"{% else %}data-asynctask data-live-basket{% endif %}
-              {% if not cart.positions %}data-cart-empty{% endif %}>
+              {% if not cart.positions %}data-cart-empty{% endif %}
+              {% if not voucher_choice %}data-voucher-uses="{{ max_choices|stringformat:"d" }}"{% endif %}>
             {% csrf_token %}
             <input type="hidden" name="subevent" value="{{ subevent.id|default_if_none:"" }}">
             <input type="hidden" name="_voucher_code" value="{{ voucher.code }}">

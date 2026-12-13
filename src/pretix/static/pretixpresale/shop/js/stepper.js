@@ -7,6 +7,11 @@
  * come from the stepper's data-decrease and data-increase. A count set from
  * outside (basket.js, after the basket changed) updates the buttons when an
  * input event follows it.
+ *
+ * On a voucher's page the form's data-voucher-uses are shared by its rows: a
+ * row goes up to its own limit (data-own-max, empty for none) but no further
+ * than the uses less the other rows' counts, and every row's buttons follow a
+ * change to any count.
  */
 
 function button(kind, label, icon) {
@@ -38,23 +43,41 @@ function enhance(stepper) {
     input.setAttribute("aria-live", "polite");
 
     const min = limit(input, "min") ?? 0;
-    const max = limit(input, "max");
+    const shared = input.closest("[data-voucher-uses]");
+
+    function count(field) {
+        const n = parseInt(field.value, 10);
+        return Number.isNaN(n) ? 0 : n;
+    }
 
     function current() {
         const n = parseInt(input.value, 10);
         return Number.isNaN(n) ? min : n;
     }
 
+    function max() {
+        if (!shared || !("ownMax" in input.dataset)) return limit(input, "max");
+        const own = input.dataset.ownMax === "" ? null : Number(input.dataset.ownMax);
+        let others = 0;
+        shared.querySelectorAll('.stepper input[type="number"]').forEach((field) => {
+            if (field !== input) others += count(field);
+        });
+        const room = Math.max(Number(shared.dataset.voucherUses) - others, 0);
+        return own === null ? room : Math.min(own, room);
+    }
+
     function update() {
         const n = current();
+        const most = max();
         minus.disabled = input.disabled || n <= min;
-        plus.disabled = input.disabled || (max !== null && n >= max);
+        plus.disabled = input.disabled || (most !== null && n >= most);
     }
 
     function step(by) {
+        const most = max();
         let n = current() + by;
         if (n < min) n = min;
-        if (max !== null && n > max) n = max;
+        if (most !== null && n > most) n = most;
         if (String(n) === input.value) return;
         input.value = String(n);
         input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -62,7 +85,7 @@ function enhance(stepper) {
         update();
     }
 
-    input.addEventListener("input", update);
+    (shared || input).addEventListener("input", update);
     minus.addEventListener("click", () => step(-1));
     plus.addEventListener("click", () => step(1));
     update();

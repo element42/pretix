@@ -285,3 +285,23 @@ class VoucherLinkInOwnCartTest(CartTestMixin, TestCase):
         assert (ticket['value'], ticket['max']) == ('2', '3')
         shirt = steppers['variation_%d_%d' % (self.shirt.id, self.shirt_blue.id)]
         assert (shirt['value'], shirt['max']) == ('0', '1')
+
+    def test_link_page_gives_its_script_the_uses_and_each_rows_own_limit(self):
+        # stepper.js shares the uses as the counts change: a row adds no more
+        # than the uses minus the other rows' counts, nor more than its own limit.
+        self.ticket.max_per_order = 2
+        self.ticket.save()
+        with scopes_disabled():
+            v = Voucher.objects.create(event=self.event, max_usages=3, code='LINK')
+            self.position(voucher=v)
+        doc = BeautifulSoup(self.client.get(self.link(v.code)).rendered_content, 'lxml')
+        [form] = doc.select('form[data-voucher-uses]')
+        assert form['data-voucher-uses'] == '3'
+        steppers = {i['name']: i for i in form.select('input[type=number]')}
+        assert steppers['item_%d' % self.ticket.id]['data-own-max'] == '2'
+        assert steppers['variation_%d_%d' % (self.shirt.id, self.shirt_blue.id)]['data-own-max'] == '2'
+
+    def test_event_page_steppers_share_nothing(self):
+        doc = BeautifulSoup(self.client.get('/%s/%s/' % (self.orga.slug, self.event.slug)).rendered_content, 'lxml')
+        assert doc.select('[data-voucher-uses]') == []
+        assert doc.select('[data-own-max]') == []

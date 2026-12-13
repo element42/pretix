@@ -97,6 +97,8 @@ class ProductRow:
     quota_left: Optional[int] = None
     count: int = 0
     max: Optional[int] = None
+    # On a voucher's page: the row's limit before the voucher's uses are shared (stepper.js).
+    own_max: Optional[int] = None
     min_per_order: Optional[int] = None
 
     @property
@@ -237,6 +239,7 @@ def product_rows(request, items_by_category, positions, allow_waitinglist: bool,
         for _category, rows in groups:
             for row in rows:
                 if row.buyable:
+                    row.own_max = row.max
                     row.max = row.count + left if row.max is None else min(row.max, row.count + left)
     return groups
 

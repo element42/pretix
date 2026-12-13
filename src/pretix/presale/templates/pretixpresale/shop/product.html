@@ -82,6 +82,7 @@
                      data-decrease="{% trans "Decrease quantity" %}" data-increase="{% trans "Increase quantity" %}">
                     <input type="number" name="{{ row.field }}" id="{{ row.field }}" min="0"
                            {% if row.max is not None %}max="{{ row.max|unlocalize }}"{% endif %}
+                           {% if voucher %}data-own-max="{% if row.own_max is not None %}{{ row.own_max|unlocalize }}{% endif %}"{% endif %}
                            value="{{ row.count|unlocalize }}" inputmode="numeric"
                            aria-label="{% trans "Quantity" %}"
                            {% if not sale_open %}disabled{% endif %}>

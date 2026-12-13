@@ -11,6 +11,7 @@ page submit a form or navigate by itself (PROCESS-6).
 | `basket` | the basket changes in place |
 | `amount` | a price the buyer chooses reserves only once its row counts a ticket |
 | `choice` | a one-use voucher's products as radios |
+| `shared` | a voucher's page: its rows share the voucher's uses as the counts change |
 | `expiry` | the basket's time running out |
 | `checkout` | the details and pay pages |
 | `check` | every page at 390 and 1280 pixels: screenshots, axe, and without JavaScript |
