@@ -59,11 +59,11 @@
         {% endif %}
     </p>
 
-    {% if not ev.presale_is_running %}
+    {% if not sale_open %}
         {% include "pretixpresale/shop/presale_alert.html" %}
     {% endif %}
 
-    {% if ev.presale_is_running or event.settings.show_items_outside_presale_period %}
+    {% if sale_open or event.settings.show_items_outside_presale_period %}
         <form method="post" class="flex flex-col gap-4"
               action="{% eventurl request.event "presale:event.cart.set" cart_namespace=cart_namespace|default_if_none:"" %}?next={{ shop_checkout_path|urlencode }}&amp;next_error={{ request.get_full_path|urlencode }}{% if "iframe" in request.GET and not new_tab %}&amp;iframe={{ request.GET.iframe }}{% endif %}{% if "take_cart_id" in request.GET and new_tab %}&amp;take_cart_id={{ request.GET.take_cart_id }}{% endif %}"
               {% if new_tab %}target="_blank"{% else %}data-asynctask data-live-basket{% endif %}
@@ -89,7 +89,7 @@
                 </section>
             {% endfor %}
             {% eventsignal event "pretix.presale.signals.voucher_redeem_info" voucher=voucher %}
-            {% if ev.presale_is_running and itemnum > 0 and shop_any_buyable %}
+            {% if sale_open and itemnum > 0 and shop_any_buyable %}
                 <button class="btn-main" id="btn-add-to-cart" type="submit">{% trans "Proceed to checkout" %}</button>
                 <p class="under-button" aria-live="polite">
                     {% if voucher.min_usages_remaining > 1 %}

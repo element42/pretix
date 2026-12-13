@@ -706,8 +706,10 @@ def _cancel_order(order, user=None, send_mail: bool=True, api_token=None, device
     return order.pk
 
 
-def _check_date(event: Event, now_dt: datetime):
-    if event.presale_start and now_dt < event.presale_start:
+def _check_date(event: Event, now_dt: datetime, positions=()):
+    if event.presale_start and now_dt < event.presale_start and not (
+        positions and Voucher.all_allow_before_presale_start([p.voucher for p in positions if not p.is_bundled], now_dt)
+    ):
         raise OrderError(error_messages['not_started'])
     if event.presale_has_ended:
         raise OrderError(error_messages['ended'])
@@ -726,7 +728,7 @@ def _check_date(event: Event, now_dt: datetime):
 def _check_positions(event: Event, now_dt: datetime, time_machine_now_dt: datetime, positions: List[CartPosition],
                      sales_channel: SalesChannel, address: InvoiceAddress=None, customer=None):
     err = None
-    _check_date(event, time_machine_now_dt)
+    _check_date(event, time_machine_now_dt, positions)
 
     products_seen = Counter()
     v_usages = Counter()

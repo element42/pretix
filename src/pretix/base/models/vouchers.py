@@ -302,6 +302,12 @@ class Voucher(LoggedModel):
         verbose_name=_("Shows hidden products that match this voucher"),
         default=True
     )
+    allow_before_presale_start = models.BooleanField(
+        verbose_name=_("Allow buying before the sale start"),
+        help_text=_("With this voucher, its products can be bought before the event's presale period starts. "
+                    "The end of the presale period still applies."),
+        default=False
+    )
     all_addons_included = models.BooleanField(
         verbose_name=_("Offer all add-on products for free when redeeming this voucher"),
         default=False
@@ -566,6 +572,23 @@ class Voucher(LoggedModel):
         if self.valid_until and self.valid_until < now():
             return False
         return True
+
+    def allows_before_presale_start(self, now_dt) -> bool:
+        """
+        Returns True if this voucher may buy before the event's sale start at
+        ``now_dt``: it allows it, it is valid then and it has usages left.
+        """
+        if not self.allow_before_presale_start or self.redeemed >= self.max_usages:
+            return False
+        return not (self.valid_until and self.valid_until < now_dt)
+
+    @staticmethod
+    def all_allow_before_presale_start(vouchers, now_dt) -> bool:
+        """
+        Returns True if every one of ``vouchers`` (None for a line without a
+        voucher) may buy before the event's sale start at ``now_dt``.
+        """
+        return all(v is not None and v.allows_before_presale_start(now_dt) for v in vouchers)
 
     def calculate_price(self, original_price: Decimal, max_discount: Decimal=None) -> Decimal:
         """

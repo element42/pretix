@@ -77,6 +77,7 @@ TEST_VOUCHER_RES = {
     'tag': 'Foo',
     'comment': '',
     'show_hidden_items': True,
+    'allow_before_presale_start': False,
     'all_addons_included': False,
     'all_bundles_included': False,
     'subevent': None,

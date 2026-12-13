@@ -189,6 +189,8 @@ class EventIndex(EventViewMixin, EventListMixin, CartMixin, TemplateView):
         context = super().get_context_data(**kwargs)
 
         context['ev'] = self.subevent or self.request.event
+        # Whether the products can be bought: the voucher page widens it (presale/views/cart.py).
+        context['sale_open'] = context['ev'].presale_is_running
         context['subevent'] = self.subevent
         context['subevent_list_foldable'] = self.subevent and "date" not in self.request.GET and "filtered" not in self.request.GET
 

@@ -85,7 +85,7 @@ class VoucherForm(I18nModelForm):
         localized_fields = '__all__'
         fields = [
             'code', 'valid_until', 'block_quota', 'allow_ignore_quota', 'value', 'tag',
-            'comment', 'max_usages', 'min_usages', 'price_mode', 'subevent', 'show_hidden_items', 'all_addons_included',
+            'comment', 'max_usages', 'min_usages', 'price_mode', 'subevent', 'show_hidden_items', 'allow_before_presale_start', 'all_addons_included',
             'all_bundles_included', 'budget'
         ]
         field_classes = {
@@ -555,7 +555,7 @@ class VoucherBulkForm(VoucherForm):
         localized_fields = '__all__'
         fields = [
             'valid_until', 'block_quota', 'allow_ignore_quota', 'value', 'tag', 'comment',
-            'max_usages', 'min_usages', 'price_mode', 'subevent', 'show_hidden_items', 'all_addons_included',
+            'max_usages', 'min_usages', 'price_mode', 'subevent', 'show_hidden_items', 'allow_before_presale_start', 'all_addons_included',
             'all_bundles_included', 'budget'
         ]
         field_classes = {

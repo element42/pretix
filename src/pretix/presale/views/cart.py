@@ -771,6 +771,10 @@ class RedeemView(NoSearchIndexViewMixin, EventViewMixin, CartMixin, TemplateView
         context = super().get_context_data(**kwargs)
 
         context['voucher'] = self.voucher
+        ev = self.subevent or self.request.event
+        context['sale_open'] = ev.presale_is_running or (
+            not ev.presale_has_ended and self.voucher.allows_before_presale_start(time_machine_now())
+        )
         context['max_choices'] = self.voucher.max_usages - self.voucher.redeemed
         # One use left: the shop's rows are a choice of one (shop/product.html), as pretix's were.
         context['voucher_choice'] = context['max_choices'] == 1
@@ -908,8 +912,9 @@ class RedeemView(NoSearchIndexViewMixin, EventViewMixin, CartMixin, TemplateView
         if request.event.presale_has_ended or (
                 request.event.presale_end and time_machine_now() > request.event.presale_end):
             err = error_messages['ended']
-        elif not request.event.presale_is_running or (
-                request.event.presale_start and time_machine_now() < request.event.presale_start):
+        elif (not request.event.presale_is_running or (
+                request.event.presale_start and time_machine_now() < request.event.presale_start)) and not (
+                hasattr(self, 'voucher') and self.voucher.allows_before_presale_start(time_machine_now())):
             err = error_messages['not_started']
 
         self.subevent = None

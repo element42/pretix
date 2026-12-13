@@ -29,8 +29,10 @@ from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 from django.views.generic import View
 
+from pretix.base.models import Voucher
 from pretix.base.services.cart import CartError
 from pretix.base.signals import validate_cart
+from pretix.base.timemachine import time_machine_now
 from pretix.base.views.tasks import AsyncAction
 from pretix.helpers.http import redirect_to_url
 from pretix.multidomain.urlreverse import eventreverse
@@ -67,7 +69,7 @@ class CheckoutView(View):
             messages.error(request, _("Your cart is empty"))
             return self.redirect(self.get_index_url(self.request))
 
-        if not request.event.presale_is_running:
+        if not request.event.presale_is_running and not self._cart_allowed_before_start(request):
             messages.error(request, _("The booking period for this event is over or has not yet started."))
             return self.redirect(self.get_index_url(self.request))
 
@@ -107,6 +109,14 @@ class CheckoutView(View):
                 step.c_is_before = True
                 step.c_resolved_url = step.get_step_url(request) + '?dir=prev'
         raise Http404()
+
+    @staticmethod
+    def _cart_allowed_before_start(request):
+        """Before the sale start, a cart whose every line carries a voucher that allows it may check out."""
+        if request.event.presale_has_ended:
+            return False
+        vouchers = [p.voucher for p in get_cart(request) if not p.is_bundled]
+        return bool(vouchers) and Voucher.all_allow_before_presale_start(vouchers, time_machine_now())
 
     def redirect(self, url):
         if 'cart_id' in self.request.GET:
