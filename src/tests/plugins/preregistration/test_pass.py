@@ -1,0 +1,347 @@
+#
+# This file is part of pretix (Community Edition).
+#
+# Copyright (C) 2014-2020  Raphael Michel and contributors
+# Copyright (C) 2020-today pretix GmbH and contributors
+#
+# This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General
+# Public License as published by the Free Software Foundation in version 3 of the License.
+#
+# ADDITIONAL TERMS APPLY: Pursuant to Section 7 of the GNU Affero General Public License, additional terms are
+# applicable granting you additional permissions and placing additional restrictions on your usage of this software.
+# Please refer to the pretix LICENSE file to obtain the full terms applicable to this work. If you did not receive
+# this file, see <https://pretix.eu/about/en/license>.
+#
+# This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+# warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Affero General Public License for more
+# details.
+#
+# You should have received a copy of the GNU Affero General Public License along with this program.  If not, see
+# <https://www.gnu.org/licenses/>.
+#
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from bs4 import BeautifulSoup
+from django.core import mail as djmail
+from django.utils.timezone import now
+from django_scopes import scopes_disabled
+
+from pretix.base.models import LogEntry, Voucher
+from pretix.base.signals import periodic_task
+from pretix.plugins.preregistration import pass_, tasks
+from pretix.plugins.preregistration.models import Preregistration
+from pretix.plugins.preregistration.settings import OPENED, SENT, TAG
+
+from .conftest import SALE_START
+
+LINKS_AT = datetime(2030, 1, 8, 15, 0, tzinfo=timezone.utc)
+AT = LINKS_AT + timedelta(minutes=1)
+
+
+def set_up(event, size=100):
+    """Turns preregistration on with a quota of `size` holding one ticket."""
+    with scopes_disabled():
+        item = event.items.create(name='Regular ticket', default_price=25)
+        quota = event.quotas.create(name='Tickets', size=size)
+        quota.items.add(item)
+    event.settings.preregistration_enabled = True
+    event.settings.preregistration_links_at = LINKS_AT
+    event.settings.preregistration_quota = quota.pk
+    return quota
+
+
+@pytest.fixture
+def quota(event):
+    return set_up(event)
+
+
+def sign_up(event, *emails, locale='en'):
+    with scopes_disabled():
+        return [Preregistration.objects.create(event=event, email=e, locale=locale) for e in emails]
+
+
+def fresh(signup):
+    with scopes_disabled():
+        return Preregistration.objects.select_related('voucher').get(pk=signup.pk)
+
+
+def vouchers(event):
+    with scopes_disabled():
+        return list(Voucher.objects.filter(event=event).order_by('pk'))
+
+
+def mail_to(address):
+    [m] = [m for m in djmail.outbox if m.to == [address]]
+    return m
+
+
+@pytest.mark.django_db
+def test_nothing_before_link_time(event, quota):
+    sign_up(event, 'ann@example.org')
+    assert pass_.send_links(event, LINKS_AT - timedelta(seconds=1)) == 0
+    assert vouchers(event) == []
+    assert djmail.outbox == []
+
+
+@pytest.mark.django_db
+def test_each_signup_gets_one_link_at_link_time(event, quota):
+    ann, bob = sign_up(event, 'ann@example.org', 'bob@example.org')
+    assert pass_.send_links(event, LINKS_AT) == 2
+    for s in (ann, bob):
+        s = fresh(s)
+        v = s.voucher
+        assert s.sent == LINKS_AT
+        assert v.quota_id == quota.pk and v.item_id is None
+        assert v.max_usages == 4
+        assert v.valid_until == LINKS_AT + timedelta(hours=48)
+        assert v.allow_before_presale_start
+        assert v.tag == TAG
+        assert not v.block_quota
+        m = mail_to(s.email)
+        assert m.subject == 'Your personal ticket link for Dummy'
+        assert '/dummy/dummy/redeem?voucher={}'.format(v.code) in m.body
+        assert 'the code {} in the ticket shop'.format(v.code) in m.body
+        assert 'up to 4 tickets' in m.body and 'valid for 48 hours' in m.body
+    assert len(djmail.outbox) == 2
+    with scopes_disabled():
+        assert LogEntry.objects.get(event=event, action_type=SENT).parsed_data == {'count': 2}
+
+
+@pytest.mark.django_db
+def test_link_follows_the_settings(event, quota):
+    event.settings.preregistration_uses = 2
+    event.settings.preregistration_hours = 12
+    [ann] = sign_up(event, 'ann@example.org')
+    pass_.send_links(event, AT)
+    v = fresh(ann).voucher
+    assert (v.max_usages, v.valid_until) == (2, AT + timedelta(hours=12))
+    assert 'up to 2 tickets' in djmail.outbox[0].body and 'valid for 12 hours' in djmail.outbox[0].body
+
+
+@pytest.mark.django_db
+def test_link_email_is_in_the_signups_language(event, quota):
+    event.settings.locales = ['en', 'nl']
+    sign_up(event, 'ann@example.org', locale='nl')
+    sign_up(event, 'bob@example.org', locale='en')
+    pass_.send_links(event, AT)
+    assert mail_to('ann@example.org').subject == 'Uw persoonlijke ticketlink voor Dummy'
+    assert 'U staat ingeschreven' in mail_to('ann@example.org').body
+    assert mail_to('bob@example.org').subject == 'Your personal ticket link for Dummy'
+
+
+@pytest.mark.django_db
+def test_oldest_signups_hold_tickets_up_to_the_cap(event, quota):
+    event.settings.preregistration_reserve = 8
+    signups = sign_up(event, 'a@example.org', 'b@example.org', 'c@example.org')
+    pass_.send_links(event, AT)
+    assert [fresh(s).voucher.block_quota for s in signups] == [True, True, False]
+
+
+@pytest.mark.django_db
+def test_reserved_email_text_for_holding_links(event, quota):
+    event.settings.preregistration_reserve = 4
+    sign_up(event, 'a@example.org', 'b@example.org')
+    pass_.send_links(event, AT)
+    held, not_held = mail_to('a@example.org').body, mail_to('b@example.org').body
+    assert '4 tickets are waiting for you' in held and 'We hold them for you for 48 hours' in held
+    assert 'With your personal link you can buy up to 4 tickets' in not_held
+    assert 'We hold them' not in not_held
+
+
+@pytest.mark.django_db
+def test_no_hold_without_room_in_the_quota(event):
+    set_up(event, size=5)
+    event.settings.preregistration_reserve = 8
+    signups = sign_up(event, 'a@example.org', 'b@example.org')
+    pass_.send_links(event, AT)
+    # The first holds 4 of 5; one ticket is left, too few for the second.
+    assert [fresh(s).voucher.block_quota for s in signups] == [True, False]
+
+
+@pytest.mark.django_db
+def test_second_pass_sends_nothing_new(event, quota):
+    [ann] = sign_up(event, 'ann@example.org')
+    assert pass_.send_links(event, AT) == 1
+    first = fresh(ann).voucher
+    assert pass_.send_links(event, AT + timedelta(minutes=1)) == 0
+    assert fresh(ann).voucher == first
+    assert len(vouchers(event)) == 1 and len(djmail.outbox) == 1
+    with scopes_disabled():
+        assert LogEntry.objects.filter(event=event, action_type=SENT).count() == 1
+
+
+@pytest.mark.django_db
+def test_late_signup_gets_a_link_after_sale_start(event, quota):
+    # Signed up before the link time, and the passes until the sale start were missed.
+    [ann] = sign_up(event, 'ann@example.org')
+    later = SALE_START + timedelta(hours=1)
+    assert pass_.send_links(event, later) == 1
+    s = fresh(ann)
+    assert s.sent == later and s.voucher.valid_until == later + timedelta(hours=48)
+
+
+@pytest.mark.django_db
+def test_pass_rechecks_the_signup_under_the_lock(event, quota, monkeypatch):
+    ann, bob = sign_up(event, 'ann@example.org', 'bob@example.org')
+    with scopes_disabled():
+        other = Voucher.objects.create(event=event, quota=quota, tag=TAG)
+    locked = pass_.lock_objects
+    calls = []
+
+    def lock(objects, **kwargs):
+        if not calls:
+            # Another pass links bob after this one chose him, before its lock.
+            with scopes_disabled():
+                Preregistration.objects.filter(pk=bob.pk).update(voucher=other, sent=AT)
+        calls.append(objects)
+        return locked(objects, **kwargs)
+
+    monkeypatch.setattr(pass_, 'lock_objects', lock)
+    assert pass_.send_links(event, AT) == 1
+    assert calls[0] == [event]
+    assert fresh(bob).voucher == other
+    assert [m.to for m in djmail.outbox] == [['ann@example.org']]
+
+
+@pytest.mark.django_db
+def test_pass_counts_the_held_tickets_under_the_lock(event, quota, monkeypatch):
+    event.settings.preregistration_reserve = 8
+    [ann] = sign_up(event, 'ann@example.org')
+    locked = pass_.lock_objects
+
+    def lock(objects, **kwargs):
+        # Another pass's links hold the whole cap by the time this one has the lock.
+        with scopes_disabled():
+            Voucher.objects.create(event=event, quota=quota, tag=TAG, max_usages=8, block_quota=True)
+        return locked(objects, **kwargs)
+
+    monkeypatch.setattr(pass_, 'lock_objects', lock)
+    pass_.send_links(event, AT)
+    assert not fresh(ann).voucher.block_quota
+
+
+@pytest.mark.django_db
+def test_failure_on_one_signup_leaves_it_for_the_next_pass(event, quota, monkeypatch):
+    a, b, c = sign_up(event, 'a@example.org', 'b@example.org', 'c@example.org')
+    sent = pass_.mail
+
+    def failing(email, *args, **kwargs):
+        if email == 'b@example.org':
+            raise OSError('mail server down')
+        return sent(email, *args, **kwargs)
+
+    monkeypatch.setattr(pass_, 'mail', failing)
+    assert pass_.send_links(event, AT) == 2
+    assert fresh(b).voucher is None and fresh(b).sent is None
+    assert fresh(a).voucher and fresh(c).voucher
+    assert len(vouchers(event)) == 2  # b's voucher went with its transaction
+    monkeypatch.setattr(pass_, 'mail', sent)
+    assert pass_.send_links(event, AT + timedelta(minutes=1)) == 1
+    assert fresh(b).voucher is not None
+
+
+@pytest.mark.django_db
+def test_pass_skips_an_event_without_a_sale_start(event, quota):
+    event.presale_start = None
+    event.save()
+    sign_up(event, 'ann@example.org')
+    assert pass_.send_links(event, AT) == 0
+    assert vouchers(event) == []
+
+
+@pytest.mark.django_db
+def test_pass_skips_an_event_without_its_quota(event, quota):
+    sign_up(event, 'ann@example.org')
+    with scopes_disabled():
+        quota.delete()
+    assert pass_.send_links(event, AT) == 0
+    assert vouchers(event) == []
+
+
+@pytest.mark.django_db
+def test_opened_is_logged_once_per_sale_start(event, quota):
+    assert not pass_.log_opened(event, SALE_START - timedelta(seconds=1))
+    assert pass_.log_opened(event, SALE_START)
+    assert not pass_.log_opened(event, SALE_START + timedelta(minutes=1))
+    moved = SALE_START + timedelta(days=1)
+    event.presale_start = moved
+    event.save()
+    assert not pass_.log_opened(event, moved - timedelta(seconds=1))
+    assert pass_.log_opened(event, moved)
+    with scopes_disabled():
+        entries = LogEntry.objects.filter(event=event, action_type=OPENED).order_by('pk')
+        assert [e.parsed_data for e in entries] == [
+            {'presale_start': SALE_START.isoformat()}, {'presale_start': moved.isoformat()},
+        ]
+
+
+@pytest.mark.django_db
+def test_run_pass_sends_and_logs_the_opening(event, quota):
+    sign_up(event, 'ann@example.org')
+    pass_.run_pass(SALE_START)
+    assert len(djmail.outbox) == 1
+    with scopes_disabled():
+        assert LogEntry.objects.filter(event=event, action_type=OPENED).count() == 1
+
+
+@pytest.mark.django_db
+def test_failing_event_does_not_stop_the_others(event, other_event, quota, monkeypatch):
+    other_event.presale_start = SALE_START
+    other_event.save()
+    set_up(other_event)
+    sign_up(event, 'ann@example.org')
+    sign_up(other_event, 'bob@example.org')
+    sending = pass_.send_links
+
+    def failing(ev, now_dt):
+        if ev.pk == event.pk:
+            raise RuntimeError('broken event')
+        return sending(ev, now_dt)
+
+    monkeypatch.setattr(pass_, 'send_links', failing)
+    pass_.run_pass(AT)
+    assert [m.to for m in djmail.outbox] == [['bob@example.org']]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('how', ['disabled', 'not live', 'plugin off'])
+def test_disabled_or_inactive_event_is_skipped(event, quota, how):
+    if how == 'disabled':
+        event.settings.preregistration_enabled = False
+    elif how == 'not live':
+        event.live = False
+    else:
+        event.plugins = ''
+    event.save()
+    sign_up(event, 'ann@example.org')
+    pass_.run_pass(AT)
+    assert vouchers(event) == [] and djmail.outbox == []
+
+
+@pytest.mark.django_db
+def test_periodic_task_runs_the_pass(monkeypatch):
+    # Connected to pretix's periodic task (sending the signal itself would run
+    # pretix's other receivers too, some of them over the network).
+    assert any(key[0] == 'preregistration_pass' for key, *_ in periodic_task.receivers)
+    calls = []
+    monkeypatch.setattr(pass_, 'run_pass', lambda *a, **k: calls.append(a))
+    tasks.run_the_pass(sender=None)
+    assert calls == [()]
+
+
+@pytest.mark.django_db
+def test_link_page_lists_tickets_with_items_hidden_before_start(client, event, quota):
+    event.settings.show_items_outside_presale_period = False
+    event.settings.preregistration_links_at = now() - timedelta(hours=1)
+    event.presale_start = now() + timedelta(days=1)
+    event.save()
+    [ann] = sign_up(event, 'ann@example.org')
+    pass_.send_links(event, now())
+    code = fresh(ann).voucher.code
+    base = '/{}/{}/'.format(event.organizer.slug, event.slug)
+    page = BeautifulSoup(client.get(base).content.decode(), 'lxml')
+    assert page.select_one('article.ticket') is None
+    link = BeautifulSoup(client.get(base + 'redeem?voucher=' + code).content.decode(), 'lxml')
+    assert link.select_one('article.ticket') is not None
+    assert link.select_one('#btn-add-to-cart') is not None
