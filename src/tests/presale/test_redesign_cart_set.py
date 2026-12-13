@@ -24,8 +24,8 @@ quantity each product should have, and the cart is brought to it. Lines are
 matched by product, variation and voucher; pretix's checks apply as for adding.
 """
 from datetime import timedelta
-from urllib.parse import parse_qs, urlparse
 from decimal import Decimal
+from urllib.parse import parse_qs, urlparse
 
 from bs4 import BeautifulSoup
 from django.test import TestCase
