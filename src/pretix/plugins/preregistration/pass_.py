@@ -34,7 +34,7 @@ from pretix.base.i18n import language
 from pretix.base.models import Event, Voucher
 from pretix.base.services.locking import lock_objects
 from pretix.base.services.mail import mail
-from pretix.multidomain.urlreverse import build_absolute_uri
+from pretix.multidomain.urlreverse import eventreverse_absolute
 
 from .models import Preregistration
 from .settings import OPENED, PREFIX, SENT, TAG
@@ -75,15 +75,17 @@ def _send_one(event, quota, pk, now_dt):
     cap = event.settings.get(PREFIX + 'reserve', as_type=int)
     with transaction.atomic():
         lock_objects([event])
-        signup = Preregistration.objects.select_for_update().get(pk=pk)
-        if signup.voucher_id:
+        # Re-read under the lock: another pass may have linked it, or it was deleted.
+        signup = Preregistration.objects.select_for_update().filter(pk=pk).first()
+        if signup is None or signup.voucher_id:
             return False
         # Counted under the lock, so overlapping passes cannot exceed the cap.
         hold = _reserved(event, quota) + uses <= cap and _has_room(quota, uses)
         voucher = Voucher.objects.create(
             event=event, quota=quota, max_usages=uses, valid_until=now_dt + timedelta(hours=hours),
             allow_before_presale_start=True, block_quota=hold, tag=TAG,
-            comment='Preregistration: {}'.format(signup.email),
+            # No address here: it stays with the sign-up, so deleting that removes it.
+            comment='Preregistration',
         )
         voucher.log_action('pretix.voucher.added', data={
             'quota': quota.pk, 'max_usages': uses, 'valid_until': voucher.valid_until.isoformat(),
@@ -95,7 +97,7 @@ def _send_one(event, quota, pk, now_dt):
         with language(signup.locale, event.settings.region):
             context = {
                 'event': str(event.name),
-                'url': build_absolute_uri(event, 'presale:event.redeem') + '?voucher=' + voucher.code,
+                'url': eventreverse_absolute(event, 'presale:event.redeem') + '?voucher=' + voucher.code,
                 'code': voucher.code,
                 'uses': str(uses),
                 'hours': str(hours),

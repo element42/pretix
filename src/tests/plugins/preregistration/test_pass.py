@@ -98,6 +98,8 @@ def test_each_signup_gets_one_link_at_link_time(event, quota):
         assert v.allow_before_presale_start
         assert v.tag == TAG
         assert not v.block_quota
+        # The address stays with the sign-up only, so deleting the sign-up removes it.
+        assert s.email not in v.comment
         m = mail_to(s.email)
         assert m.subject == 'Your personal ticket link for Dummy'
         assert '/dummy/dummy/redeem?voucher={}'.format(v.code) in m.body
@@ -345,3 +347,23 @@ def test_link_page_lists_tickets_with_items_hidden_before_start(client, event, q
     link = BeautifulSoup(client.get(base + 'redeem?voucher=' + code).content.decode(), 'lxml')
     assert link.select_one('article.ticket') is not None
     assert link.select_one('#btn-add-to-cart') is not None
+
+
+@pytest.mark.django_db
+def test_signup_deleted_before_the_lock_is_skipped_quietly(event, quota, monkeypatch, caplog):
+    ann, bob = sign_up(event, 'ann@example.org', 'bob@example.org')
+    locked = pass_.lock_objects
+    calls = []
+
+    def lock(objects, **kwargs):
+        if not calls:
+            with scopes_disabled():
+                Preregistration.objects.filter(pk=bob.pk).delete()
+        calls.append(objects)
+        return locked(objects, **kwargs)
+
+    monkeypatch.setattr(pass_, 'lock_objects', lock)
+    assert pass_.send_links(event, AT) == 1
+    assert [m.to for m in djmail.outbox] == [['ann@example.org']]
+    assert len(vouchers(event)) == 1
+    assert not [r for r in caplog.records if r.levelname == 'ERROR']
