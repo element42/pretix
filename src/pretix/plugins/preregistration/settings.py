@@ -39,11 +39,13 @@ def phase(event, now_dt):
     links_at = event.settings.get(PREFIX + 'links_at', as_type=datetime)
     if not event.settings.get(PREFIX + 'enabled', as_type=bool) or not event.presale_start or not links_at:
         return 'off'
+    # The sale start first: the event's own settings may move it before the
+    # link time, and from then on the sale is open.
+    if now_dt >= event.presale_start:
+        return 'open'
     if now_dt < links_at:
         return 'signup'
-    if now_dt < event.presale_start:
-        return 'headstart'
-    return 'open'
+    return 'headstart'
 
 
 def links_sent(event):

@@ -23,6 +23,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from django.contrib.messages import get_messages
+from django.test import Client
 from django.utils.timezone import now
 from django_scopes import scopes_disabled
 
@@ -84,6 +85,11 @@ def test_phase_follows_the_settings_and_the_clock(event):
     assert phase(event, LINKS_AT) == 'headstart'
     assert phase(event, SALE_START - timedelta(seconds=1)) == 'headstart'
     assert phase(event, SALE_START) == 'open'
+    # The sale start moved before the link time (in the event's own settings):
+    # from the sale start on, the sale is open whatever the link time says.
+    event.presale_start = LINKS_AT - timedelta(days=3)
+    assert phase(event, LINKS_AT - timedelta(days=2)) == 'open'
+    assert phase(event, LINKS_AT - timedelta(days=4)) == 'signup'
     event.presale_start = None
     assert phase(event, before) == 'off'
 
@@ -144,8 +150,9 @@ def test_rate_limited_stores_nothing_and_confirms(client, open_event, monkeypatc
     assert_confirmed(r, open_event)
     assert signups(open_event) == []
     [(key, parameters, kwargs)] = calls
+    assert key == 'preregistration'
     assert parameters == (open_event.pk,)
-    assert kwargs['include_ip_from_request'] is not None
+    assert kwargs['include_ip_from_request'] is r.wsgi_request
     assert (kwargs['max_num'], kwargs['expire_time']) == (5, 3600)
 
 
@@ -159,13 +166,15 @@ def test_not_rate_limited_asks_and_stores(client, open_event, monkeypatch):
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize('email', ['not-an-address', ''])
-def test_invalid_address_shows_the_error_and_stores_nothing(client, open_event, email):
+@pytest.mark.parametrize('email,message', [
+    ('not-an-address', 'Enter a valid email address.'),
+    ('', 'Enter your email address.'),
+    ('   ', 'Enter your email address.'),
+])
+def test_invalid_address_shows_the_error_and_stores_nothing(client, open_event, email, message):
     r = client.post(url(open_event), {'email': email})
     assert r.status_code == 302
-    [message] = messages_of(r)
-    assert message != CONFIRMED
-    assert 'email address' in message
+    assert messages_of(r) == [message]
     assert signups(open_event) == []
 
 
@@ -198,3 +207,29 @@ def test_signup_on_event_without_plugin_is_404(client, open_event):
 @pytest.mark.django_db
 def test_get_is_not_allowed(client, open_event):
     assert client.get(url(open_event)).status_code == 405
+
+
+@pytest.mark.django_db
+def test_honeypot_while_closed_still_confirms(client, open_event):
+    open_event.settings.preregistration_links_at = now() - timedelta(hours=1)
+    r = client.post(url(open_event), {'email': 'bot@example.org', 'website': 'https://spam.example'})
+    assert_confirmed(r, open_event)
+    assert signups(open_event) == []
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('closed,email', [(True, 'ann@example.org'), (False, 'not-an-address')])
+def test_a_refused_signup_does_not_count_towards_the_limit(client, open_event, monkeypatch, closed, email):
+    calls = []
+    monkeypatch.setattr(views, 'rate_limit', lambda *a, **k: calls.append(a) or False)
+    if closed:
+        open_event.settings.preregistration_links_at = now() - timedelta(hours=1)
+    client.post(url(open_event), {'email': email})
+    assert calls == []
+
+
+@pytest.mark.django_db
+def test_signup_needs_the_csrf_token(open_event):
+    r = Client(enforce_csrf_checks=True).post(url(open_event), {'email': 'ann@example.org'})
+    assert r.status_code == 403
+    assert signups(open_event) == []
