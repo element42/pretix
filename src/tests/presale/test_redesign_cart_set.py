@@ -24,6 +24,7 @@ quantity each product should have, and the cart is brought to it. Lines are
 matched by product, variation and voucher; pretix's checks apply as for adding.
 """
 from datetime import timedelta
+from urllib.parse import parse_qs, urlparse
 from decimal import Decimal
 
 from bs4 import BeautifulSoup
@@ -305,3 +306,15 @@ class VoucherLinkInOwnCartTest(CartTestMixin, TestCase):
         doc = BeautifulSoup(self.client.get('/%s/%s/' % (self.orga.slug, self.event.slug)).rendered_content, 'lxml')
         assert doc.select('[data-voucher-uses]') == []
         assert doc.select('[data-own-max]') == []
+
+    def test_link_pages_basket_comes_back_to_the_link_page(self):
+        # basket.js takes the counts from the page a basket change comes back
+        # to; without the voucher in it, that is the voucher form, with no steppers.
+        v = self.voucher()
+        self.position(voucher=v)
+        doc = BeautifulSoup(self.client.get(self.link(v.code)).rendered_content, 'lxml')
+        forms = doc.select('#cart-dialog form[action*="/cart/"]')
+        assert forms
+        for form in forms:
+            query = parse_qs(urlparse(form['action']).query)
+            assert query['next'] == query['next_error'] == [self.link(v.code)]
