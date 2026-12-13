@@ -231,6 +231,13 @@ def product_rows(request, items_by_category, positions, allow_waitinglist: bool,
             for var in (item.available_variations if item.has_variations else [None]):
                 rows.append(_row(request, item, var, counts, price_inputs, allow_waitinglist))
         groups.append((category, rows))
+    if voucher is not None:
+        # A voucher's uses are shared by its rows: together they add no more than it has left.
+        left = max(voucher.max_usages - voucher.redeemed - sum(counts.values()), 0)
+        for _, rows in groups:
+            for row in rows:
+                if row.buyable:
+                    row.max = row.count + left if row.max is None else min(row.max, row.count + left)
     return groups
 
 

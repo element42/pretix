@@ -26,6 +26,7 @@ matched by product, variation and voucher; pretix's checks apply as for adding.
 from datetime import timedelta
 from decimal import Decimal
 
+from bs4 import BeautifulSoup
 from django.test import TestCase
 from django.utils.timezone import now
 from django_scopes import scopes_disabled
@@ -271,3 +272,16 @@ class VoucherLinkInOwnCartTest(CartTestMixin, TestCase):
         assert response.redirect_chain[-1][0].startswith(self.link(v.code))
         assert response.status_code == 200
         assert len(self.lines(voucher=v)) == 2
+
+    def test_link_page_steppers_add_no_more_than_the_link_has_left(self):
+        with scopes_disabled():
+            v = Voucher.objects.create(event=self.event, max_usages=3, code='LINK')
+            self.position(voucher=v)
+            self.position(voucher=v)
+        response = self.client.get(self.link(v.code))
+        doc = BeautifulSoup(response.rendered_content, 'lxml')
+        steppers = {i['name']: i for i in doc.select('input[type=number]')}
+        ticket = steppers['item_%d' % self.ticket.id]
+        assert (ticket['value'], ticket['max']) == ('2', '3')
+        shirt = steppers['variation_%d_%d' % (self.shirt.id, self.shirt_blue.id)]
+        assert (shirt['value'], shirt['max']) == ('0', '1')
