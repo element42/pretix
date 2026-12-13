@@ -40892,3 +40892,23 @@ msgstr "Quellcode auf GitHub"
 
 #~ msgid "Restricition by time"
 #~ msgstr "Zeitliche Beschränkung"
+
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+msgid "Sign up for the presale"
+msgstr "Melden Sie sich für den Vorverkauf an"
+
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+msgid "Before the public sale, you receive a personal link by email to buy tickets."
+msgstr "Vor dem öffentlichen Verkauf erhalten Sie per E-Mail einen persönlichen Link, um Tickets zu kaufen."
+
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+msgid "Sign up"
+msgstr "Anmelden"
+
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+msgid "The presale for those who signed up is running."
+msgstr "Der Vorverkauf für Angemeldete läuft"
+
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+msgid "The public sale starts on %(date)s at %(time)s. If you signed up, your personal link is in your email."
+msgstr "Der öffentliche Verkauf beginnt am %(date)s um %(time)s. Wenn Sie sich angemeldet haben, finden Sie Ihren persönlichen Link in Ihrer E-Mail."

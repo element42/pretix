@@ -39876,3 +39876,23 @@ msgstr "Broncode op GitHub"
 
 #~ msgid "The order has already been refunded."
 #~ msgstr "De bestelling is al terugbetaald."
+
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+msgid "Sign up for the presale"
+msgstr "Schrijf je in voor de voorverkoop"
+
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+msgid "Before the public sale, you receive a personal link by email to buy tickets."
+msgstr "Vóór de publieke verkoop krijg je per e-mail een persoonlijke link om tickets te kopen."
+
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+msgid "Sign up"
+msgstr "Inschrijven"
+
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+msgid "The presale for those who signed up is running."
+msgstr "Voorverkoop voor ingeschrevenen loopt"
+
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+msgid "The public sale starts on %(date)s at %(time)s. If you signed up, your personal link is in your email."
+msgstr "De publieke verkoop begint op %(date)s om %(time)s. Heb je je ingeschreven, dan staat je persoonlijke link in je e-mail."

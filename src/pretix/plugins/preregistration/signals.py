@@ -20,13 +20,17 @@
 # <https://www.gnu.org/licenses/>.
 #
 from django.dispatch import receiver
+from django.template.loader import get_template
 from django.urls import resolve, reverse
+from django.utils.timezone import now
 from django.utils.translation import gettext_lazy as _
 
 from pretix.control.signals import nav_event_settings
+from pretix.presale.signals import front_page_top
 
-# The importing of this module registers the plugin's settings defaults.
-from . import settings  # NOQA
+from .forms import SignupForm
+# The importing of settings also registers the plugin's settings defaults.
+from .settings import phase
 
 
 @receiver(nav_event_settings, dispatch_uid='preregistration_nav')
@@ -42,3 +46,19 @@ def navbar_settings(sender, request, **kwargs):
         }),
         'active': resolve(request.path_info).namespace == 'plugins:preregistration',
     }]
+
+
+@receiver(front_page_top, dispatch_uid='preregistration_front_page_top')
+def front_page_block(sender, request, subevent=None, **kwargs):
+    """The sign-up before the link time, the notice from the link time to the
+    sale start, nothing otherwise (and nothing for an event series)."""
+    if subevent or sender.has_subevents:
+        return ''
+    current = phase(sender, now())
+    if current == 'signup':
+        return get_template('pretixplugins/preregistration/signup_block.html').render(
+            {'event': sender, 'form': SignupForm()}, request)
+    if current == 'headstart':
+        return get_template('pretixplugins/preregistration/notice_block.html').render(
+            {'event': sender}, request)
+    return ''

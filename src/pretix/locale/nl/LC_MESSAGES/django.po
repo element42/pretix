@@ -40113,3 +40113,23 @@ msgstr "Broncode op GitHub"
 #~ msgid "This is a ticket presale system powered by <a %(a_attr)s>pretix</a>."
 #~ msgstr ""
 #~ "Dit is een ticketsysteem mogelijk gemaakt door <a %(a_attr)s>pretix</a>."
+
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+msgid "Sign up for the presale"
+msgstr "Schrijf u in voor de voorverkoop"
+
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+msgid "Before the public sale, you receive a personal link by email to buy tickets."
+msgstr "Vóór de publieke verkoop ontvangt u per e-mail een persoonlijke link om tickets te kopen."
+
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+msgid "Sign up"
+msgstr "Inschrijven"
+
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+msgid "The presale for those who signed up is running."
+msgstr "Voorverkoop voor ingeschrevenen loopt"
+
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+msgid "The public sale starts on %(date)s at %(time)s. If you signed up, your personal link is in your email."
+msgstr "De publieke verkoop begint op %(date)s om %(time)s. Heeft u zich ingeschreven, dan staat uw persoonlijke link in uw e-mail."

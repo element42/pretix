@@ -1,0 +1,20 @@
+{% load i18n %}
+{% load bootstrap3 %}
+{% load eventurl %}
+{% comment %}
+    Preregistration's sign-up on the event page, before the link time: one
+    email field and a button, posting to the plugin's own URL, which goes back
+    here with pretix's message. The honeypot field "website" is hidden from
+    people (the stylesheet's hidden class, out of the tab order, no autofill),
+    so only a bot fills it in.
+{% endcomment %}
+<section class="panel" id="preregistration-signup">
+    <h2 class="panel-title mb-4">{% trans "Sign up for the presale" %}</h2>
+    <form method="post" action="{% eventurl event "plugins:preregistration:signup" %}" class="flex flex-col gap-4">
+        {% csrf_token %}
+        <p class="panel-text">{% trans "Before the public sale, you receive a personal link by email to buy tickets." %}</p>
+        {% bootstrap_field form.email layout="shop" %}
+        <input type="text" name="website" class="hidden" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <button type="submit" class="btn-main">{% trans "Sign up" %}</button>
+    </form>
+</section>
