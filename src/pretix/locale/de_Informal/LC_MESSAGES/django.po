@@ -4044,6 +4044,19 @@ msgstr "Tag"
 msgid "Shows hidden products that match this voucher"
 msgstr "Zeigt versteckte Produkte an, die zu diesem Gutschein passen"
 
+#: pretix/base/models/vouchers.py
+msgid "Allow buying before the sale start"
+msgstr "Kauf vor Beginn des Vorverkaufs erlauben"
+
+#: pretix/base/models/vouchers.py
+msgid ""
+"With this voucher, its products can be bought before the event's presale "
+"period starts. The end of the presale period still applies."
+msgstr ""
+"Mit diesem Gutschein können die Produkte gekauft werden, bevor der "
+"Vorverkaufszeitraum der Veranstaltung beginnt. Das Ende des "
+"Vorverkaufszeitraums gilt weiterhin."
+
 #: pretix/base/modelimport_vouchers.py pretix/base/models/vouchers.py
 msgid "Offer all add-on products for free when redeeming this voucher"
 msgstr ""
