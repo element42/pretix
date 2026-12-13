@@ -90,7 +90,7 @@ def test_defaults(event):
 
 @pytest.mark.django_db
 @pytest.mark.parametrize('key', ['subject', 'text', 'text_reserved'])
-@pytest.mark.parametrize('language', ['nl', 'en', 'de'])
+@pytest.mark.parametrize('language', ['nl', 'nl-informal', 'de', 'de-informal', 'en'])
 def test_default_texts_have_the_placeholders(event, key, language):
     value = event.settings.get('preregistration_' + key, as_type=LazyI18nString).localize(language)
     assert value
@@ -100,5 +100,24 @@ def test_default_texts_have_the_placeholders(event, key, language):
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize('key', ['subject', 'text', 'text_reserved'])
+def test_default_texts_come_formal_and_informal(event, key):
+    value = event.settings.get('preregistration_' + key, as_type=LazyI18nString)
+    assert set(value.data) == {'nl', 'nl-informal', 'de', 'de-informal', 'en'}
+    words = lambda lng: set(value.data[lng].replace(',', ' ').replace('.', ' ').split())  # noqa: E731
+    assert not words('nl') & {'je', 'Je', 'jou'} and words('nl') & {'u', 'U', 'uw', 'Uw'}
+    assert not words('nl-informal') & {'u', 'U', 'uw', 'Uw'} and words('nl-informal') & {'je', 'Je'}
+    assert not words('de') & {'du', 'dich', 'dein', 'Dein', 'deinem'} and words('de') & {'Sie', 'Ihr', 'Ihrem'}
+    assert not words('de-informal') & {'Sie', 'Ihr', 'Ihrem'} and words('de-informal') & {'du', 'dich', 'Dein', 'deinem'}
+
+
+@pytest.mark.django_db
+def test_email_normalization_is_shared():
+    assert Preregistration.normalize_email('  Visitor@Example.ORG ') == 'visitor@example.org'
+
+
+@pytest.mark.django_db
 def test_plugin_is_listed_for_events(event):
-    assert 'pretix.plugins.preregistration' in event.get_available_plugins()
+    plugin = event.get_available_plugins()['pretix.plugins.preregistration']
+    assert (str(plugin.name), plugin.category) == ('Preregistration', 'FEATURE')
+    assert str(plugin.description) == 'Visitors sign up before the sale and get a personal link before the public sale opens.'

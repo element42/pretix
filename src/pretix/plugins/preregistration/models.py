@@ -41,6 +41,11 @@ class Preregistration(models.Model):
             models.UniqueConstraint(fields=['event', 'email'], name='preregistration_unique_event_email'),
         ]
 
+    @staticmethod
+    def normalize_email(email):
+        """The form an address is stored and looked up in."""
+        return email.strip().lower()
+
     def save(self, *args, **kwargs):
-        self.email = self.email.strip().lower()
+        self.email = self.normalize_email(self.email)
         super().save(*args, **kwargs)
