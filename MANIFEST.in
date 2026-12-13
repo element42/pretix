@@ -20,6 +20,7 @@ recursive-include src/pretix/plugins/paypal2/templates *
 recursive-include src/pretix/plugins/paypal2/static *
 recursive-include src/pretix/plugins/src/pretixdroid/templates *
 recursive-include src/pretix/plugins/src/pretixdroid/static *
+recursive-include src/pretix/plugins/preregistration/templates *
 recursive-include src/pretix/plugins/sendmail/templates *
 recursive-include src/pretix/plugins/statistics/templates *
 recursive-include src/pretix/plugins/statistics/static *

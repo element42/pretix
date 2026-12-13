@@ -1,0 +1,114 @@
+#
+# This file is part of pretix (Community Edition).
+#
+# Copyright (C) 2014-2020  Raphael Michel and contributors
+# Copyright (C) 2020-today pretix GmbH and contributors
+#
+# This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General
+# Public License as published by the Free Software Foundation in version 3 of the License.
+#
+# ADDITIONAL TERMS APPLY: Pursuant to Section 7 of the GNU Affero General Public License, additional terms are
+# applicable granting you additional permissions and placing additional restrictions on your usage of this software.
+# Please refer to the pretix LICENSE file to obtain the full terms applicable to this work. If you did not receive
+# this file, see <https://pretix.eu/about/en/license>.
+#
+# This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+# warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Affero General Public License for more
+# details.
+#
+# You should have received a copy of the GNU Affero General Public License along with this program.  If not, see
+# <https://www.gnu.org/licenses/>.
+#
+from django import forms
+from django.core.exceptions import ValidationError
+from django.utils.translation import gettext_lazy as _
+from i18nfield.forms import I18nFormField, I18nTextarea, I18nTextInput
+
+from pretix.base.forms import SettingsForm
+from pretix.base.models import Quota
+from pretix.control.forms import SplitDateTimeField, SplitDateTimePickerWidget
+
+from .settings import links_sent
+
+PLACEHOLDERS = _("Placeholders: {event}, {url}, {code}, {uses}, {hours}.")
+
+
+class PreregistrationSettingsForm(SettingsForm):
+    preregistration_enabled = forms.BooleanField(
+        label=_("Enable preregistration"),
+        help_text=_("Before the link time, the event page takes sign-ups. At the link time, every sign-up "
+                    "gets a personal link that opens the sale before the public sale start."),
+        required=False,
+    )
+    preregistration_links_at = SplitDateTimeField(
+        label=_("Link time"),
+        help_text=_("The sign-up closes and the links go out. It must lie before the sale start, and it "
+                    "can no longer change once links have gone out."),
+        widget=SplitDateTimePickerWidget(),
+        required=False,
+    )
+    preregistration_quota = forms.ModelChoiceField(
+        label=_("Quota"),
+        help_text=_("The links are for this quota's products."),
+        queryset=Quota.objects.none(),
+        required=False,
+    )
+    preregistration_uses = forms.IntegerField(
+        label=_("Tickets per link"),
+        min_value=1,
+        max_value=20,
+    )
+    preregistration_hours = forms.IntegerField(
+        label=_("Hours a link is valid"),
+        min_value=1,
+    )
+    preregistration_reserve = forms.IntegerField(
+        label=_("Reserved tickets"),
+        help_text=_("The oldest sign-ups' links hold their tickets for the link's hours, up to this many "
+                    "tickets in all. Later links hold nothing. 0: no link holds tickets."),
+        min_value=0,
+    )
+    preregistration_subject = I18nFormField(
+        label=_("Email subject"),
+        help_text=_("Placeholder: {event}."),
+        widget=I18nTextInput,
+    )
+    preregistration_text = I18nFormField(
+        label=_("Email text"),
+        help_text=PLACEHOLDERS,
+        widget=I18nTextarea,
+    )
+    preregistration_text_reserved = I18nFormField(
+        label=_("Email text for a link that holds tickets"),
+        help_text=PLACEHOLDERS,
+        widget=I18nTextarea,
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['preregistration_quota'].queryset = self.obj.quotas.filter(subevent__isnull=True)
+        self.links_sent = links_sent(self.obj)
+        if self.links_sent:
+            self.fields['preregistration_links_at'].disabled = True
+
+    def clean_preregistration_quota(self):
+        quota = self.cleaned_data['preregistration_quota']
+        return quota.pk if quota else None
+
+    def clean(self):
+        data = super().clean()
+        if not data.get('preregistration_enabled'):
+            return data
+        event = self.obj
+        if event.has_subevents:
+            raise ValidationError(_("An event with dates (an event series) cannot use preregistration."))
+        if not event.presale_start:
+            raise ValidationError(_("Preregistration needs the event's sale start: set it in the event's settings."))
+        links_at = data.get('preregistration_links_at')
+        if not links_at:
+            raise ValidationError(_("Preregistration needs a link time."))
+        # Once links are out, the sale start may still move (the link time is
+        # locked), so the order is checked only while the link time can change.
+        if not self.links_sent and links_at >= event.presale_start:
+            raise ValidationError(_("The link time must lie before the sale start."))
+        return data

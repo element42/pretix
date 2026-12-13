@@ -21,39 +21,16 @@
 #
 import pytest
 from django.db import IntegrityError, transaction
-from django.utils.timezone import now
 from django_scopes import scope, scopes_disabled
 from i18nfield.strings import LazyI18nString
 
-from pretix.base.models import Event, Organizer
 from pretix.plugins.preregistration.models import Preregistration
-
-
-@pytest.fixture
-def organizer():
-    return Organizer.objects.create(name='Dummy', slug='dummy')
 
 
 @pytest.fixture(autouse=True)
 def organizer_scope(organizer):
     with scope(organizer=organizer):
         yield
-
-
-@pytest.fixture
-def event(organizer):
-    return Event.objects.create(
-        organizer=organizer, name='Dummy', slug='dummy', date_from=now(), live=True,
-        plugins='pretix.plugins.preregistration',
-    )
-
-
-@pytest.fixture
-def other_event(organizer):
-    return Event.objects.create(
-        organizer=organizer, name='Other', slug='other', date_from=now(), live=True,
-        plugins='pretix.plugins.preregistration',
-    )
 
 
 @pytest.mark.django_db

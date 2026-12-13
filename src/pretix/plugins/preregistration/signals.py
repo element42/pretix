@@ -19,5 +19,26 @@
 # You should have received a copy of the GNU Affero General Public License along with this program.  If not, see
 # <https://www.gnu.org/licenses/>.
 #
+from django.dispatch import receiver
+from django.urls import resolve, reverse
+from django.utils.translation import gettext_lazy as _
+
+from pretix.control.signals import nav_event_settings
+
 # The importing of this module registers the plugin's settings defaults.
 from . import settings  # NOQA
+
+
+@receiver(nav_event_settings, dispatch_uid='preregistration_nav')
+def navbar_settings(sender, request, **kwargs):
+    if not request.user.has_event_permission(request.organizer, request.event, 'event.settings.general:write',
+                                             request=request):
+        return []
+    return [{
+        'label': _('Preregistration'),
+        'url': reverse('plugins:preregistration:settings', kwargs={
+            'event': request.event.slug,
+            'organizer': request.organizer.slug,
+        }),
+        'active': resolve(request.path_info).namespace == 'plugins:preregistration',
+    }]

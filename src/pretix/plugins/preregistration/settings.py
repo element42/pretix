@@ -23,12 +23,19 @@ from datetime import datetime
 
 from i18nfield.strings import LazyI18nString
 
+from pretix.base.models import LogEntry
 from pretix.base.settings import settings_hierarkey
 
 PREFIX = 'preregistration_'
 TAG = 'preregistration'
 SENT = 'pretix.plugins.preregistration.sent'
 OPENED = 'pretix.plugins.preregistration.opened'
+
+
+def links_sent(event):
+    """Whether the event's links have gone out: from then on the link time stays."""
+    return LogEntry.objects.filter(event=event, action_type=SENT).exists()
+
 
 # The defaults in pretix's languages, formal and informal, as pretix's own
 # email texts are.
