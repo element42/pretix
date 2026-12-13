@@ -743,4 +743,7 @@ def test_mail_encoding(env, mailoutbox):
     assert "Ä" not in mail_plain
     assert "Test =C3=B6=C3=A4=C3=BC" in mail_plain
     assert "Test <b>=C3=96=C3=84=C3=9C</b>" in mail_plain
-    assert max(len(x) for x in mail_plain.splitlines()) <= 76
+    # Quoted-printable keeps the body's lines to 76 characters. Headers are not
+    # held to it: the Message-ID carries the sending process's ID and cannot fold.
+    body = mail_plain.split("\n\n", 1)[1]
+    assert max(len(x) for x in body.splitlines()) <= 76
