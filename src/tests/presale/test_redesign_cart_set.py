@@ -224,3 +224,50 @@ class CartSetTest(CartTestMixin, TestCase):
         assert response.redirect_chain[-1][0].startswith(base + 'checkout/questions/')
         assert len(self.lines()) == 1
         assert [str(m) for m in response.context['messages']] == []
+
+
+class VoucherLinkInOwnCartTest(CartTestMixin, TestCase):
+    """The voucher page sets the cart (event.cart.set), so the voucher's places
+    in the buyer's own cart are theirs to change, not used up."""
+    url = CartSetTest.url
+    position = CartSetTest.position
+    lines = CartSetTest.lines
+
+    def link(self, code):
+        return '/%s/%s/redeem?voucher=%s' % (self.orga.slug, self.event.slug, code)
+
+    def voucher(self):
+        with scopes_disabled():
+            return Voucher.objects.create(item=self.ticket, event=self.event, max_usages=2, code='LINK')
+
+    def test_link_page_opens_with_all_its_uses_in_your_cart(self):
+        v = self.voucher()
+        self.position(voucher=v)
+        self.position(voucher=v)
+        response = self.client.get(self.link(v.code), follow=True)
+        assert response.redirect_chain == []
+        assert response.status_code == 200
+        assert 'currently locked' not in response.rendered_content
+
+    def test_link_page_refuses_when_another_cart_holds_its_uses(self):
+        v = self.voucher()
+        with scopes_disabled():
+            for _ in range(2):
+                CartPosition.objects.create(
+                    event=self.event, cart_id='someone-else', item=self.ticket, price=23, voucher=v,
+                    expires=now() + timedelta(minutes=10), max_extend=now() + timedelta(minutes=60),
+                )
+        response = self.client.get(self.link(v.code), follow=True)
+        assert response.redirect_chain[-1][0] == '/%s/%s/?voucher_invalid' % (self.orga.slug, self.event.slug)
+        assert 'currently locked' in response.rendered_content
+
+    def test_more_than_the_link_allows_comes_back_to_the_link_page(self):
+        v = self.voucher()
+        self.position(voucher=v)
+        self.position(voucher=v)
+        response = self.client.post(
+            self.url() + '?next_error=' + self.link(v.code).replace('?', '%3F').replace('=', '%3D'),
+            {'item_%d' % self.ticket.id: '3', '_voucher_code': v.code}, follow=True)
+        assert response.redirect_chain[-1][0].startswith(self.link(v.code))
+        assert response.status_code == 200
+        assert len(self.lines(voucher=v)) == 2

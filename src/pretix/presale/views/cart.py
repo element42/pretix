@@ -861,10 +861,11 @@ class RedeemView(NoSearchIndexViewMixin, EventViewMixin, CartMixin, TemplateView
                 if self.voucher.item is not None and self.voucher.item.is_available() is False:
                     err = error_messages['voucher_item_not_available']
 
+                # Other carts' places only: this page sets the buyer's own
+                # cart (event.cart.set), so its places are theirs to change.
                 redeemed_in_carts = CartPosition.objects.filter(
-                    Q(voucher=self.voucher) & Q(event=request.event) &
-                    (Q(expires__gte=now()) | Q(cart_id=get_or_create_cart_id(request)))
-                )
+                    Q(voucher=self.voucher) & Q(event=request.event) & Q(expires__gte=now())
+                ).exclude(cart_id=get_or_create_cart_id(request))
                 v_avail = self.voucher.max_usages - self.voucher.redeemed - redeemed_in_carts.count()
                 if v_avail < 1 and not err:
                     err = error_messages['voucher_redeemed_cart'] % self.request.event.settings.reservation_time
