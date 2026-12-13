@@ -57,6 +57,7 @@ INSTALLED_APPS = [
     'pretix.plugins.paypal2',
     'pretix.plugins.ticketoutputpdf',
     'pretix.plugins.sendmail',
+    'pretix.plugins.preregistration',
     'pretix.plugins.statistics',
     'pretix.plugins.reports',
     'pretix.plugins.checkinlists',
