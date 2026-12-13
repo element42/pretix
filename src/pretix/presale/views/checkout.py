@@ -69,7 +69,7 @@ class CheckoutView(View):
             messages.error(request, _("Your cart is empty"))
             return self.redirect(self.get_index_url(self.request))
 
-        if not request.event.presale_is_running and not self._cart_allowed_before_start(request):
+        if not request.event.presale_is_running and not self._allowed_before_start(request, is_asyncaction_call):
             messages.error(request, _("The booking period for this event is over or has not yet started."))
             return self.redirect(self.get_index_url(self.request))
 
@@ -111,11 +111,17 @@ class CheckoutView(View):
         raise Http404()
 
     @staticmethod
-    def _cart_allowed_before_start(request):
-        """Before the sale start, a cart whose every line carries a voucher that allows it may check out."""
+    def _allowed_before_start(request, is_asyncaction_call):
+        """
+        Before the sale start, a cart whose every main line carries a voucher that allows it
+        may check out. A task's result is let through: the task placed the order, which
+        checked the dates itself, and emptied the cart.
+        """
         if request.event.presale_has_ended:
             return False
-        vouchers = [p.voucher for p in get_cart(request) if not p.is_bundled]
+        if is_asyncaction_call:
+            return True
+        vouchers = [p.voucher for p in get_cart(request) if not p.addon_to_id]
         return bool(vouchers) and Voucher.all_allow_before_presale_start(vouchers, time_machine_now())
 
     def redirect(self, url):

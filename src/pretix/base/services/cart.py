@@ -458,16 +458,22 @@ class CartManager:
         return self._seated_cache[item, subevent]
 
     def _vouchers_in_hand(self):
-        """The vouchers of the lines the cart holds once its operations are done."""
+        """
+        The vouchers of the cart's main lines once its operations are done. An add-on or
+        bundled line carries no voucher of its own and goes with its main line.
+        """
         replaced = {
             op.position.pk for op in self._operations
             if isinstance(op, (self.RemoveOperation, self.VoucherOperation, self.ExtendOperation))
         }
         vouchers = [
             op.voucher for op in self._operations
-            if isinstance(op, (self.AddOperation, self.VoucherOperation, self.ExtendOperation))
+            if isinstance(op, self.AddOperation) and not op.addon_to
+        ] + [
+            op.voucher for op in self._operations
+            if isinstance(op, (self.VoucherOperation, self.ExtendOperation)) and not op.position.addon_to_id
         ]
-        return vouchers + [p.voucher for p in self.positions if p.pk not in replaced and not p.is_bundled]
+        return vouchers + [p.voucher for p in self.positions if p.pk not in replaced and not p.addon_to_id]
 
     def _check_presale_dates(self):
         now_dt = time_machine_now(self.real_now_dt)

@@ -25,15 +25,20 @@ end of the presale period, the products' own times and the voucher's validity
 still apply, and a cart before the start holds only such vouchers' lines.
 """
 from datetime import timedelta
+from decimal import Decimal
+from unittest import mock
 
 from bs4 import BeautifulSoup
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils.timezone import now
 from django_scopes import scopes_disabled
 from tests.presale.test_cart import CartTestMixin
 from tests.presale.test_checkout import BaseCheckoutTestCase
 
-from pretix.base.models import CartPosition, Order, Voucher
+from pretix.base.models import (
+    CartPosition, Item, ItemAddOn, ItemCategory, Order, Quota, Voucher,
+)
+from pretix.base.services.cart import CartManager
 
 
 class BeforeStartMixin:
@@ -47,6 +52,17 @@ class BeforeStartMixin:
         with scopes_disabled():
             return Voucher.objects.create(event=self.event, item=self.ticket,
                                           allow_before_presale_start=allow, **kwargs)
+
+
+class AddonsMixin:
+    """A workshop the ticket offers as an add-on; add-ons carry no voucher of their own."""
+    def setUp(self):
+        super().setUp()
+        with scopes_disabled():
+            category = ItemCategory.objects.create(name="Workshops", is_addon=True, event=self.event)
+            self.workshop = Item.objects.create(event=self.event, name='Workshop', category=category, default_price=12)
+            Quota.objects.create(event=self.event, name='Workshop', size=5).items.add(self.workshop)
+            ItemAddOn.objects.create(base_item=self.ticket, addon_category=category)
 
 
 class CartBeforeStartTest(BeforeStartMixin, CartTestMixin, TestCase):
@@ -114,7 +130,21 @@ class CartBeforeStartTest(BeforeStartMixin, CartTestMixin, TestCase):
         assert stepper is None or stepper.has_attr('disabled')
 
 
-class CheckoutBeforeStartTest(BeforeStartMixin, BaseCheckoutTestCase, TestCase):
+class AddonBeforeStartTest(AddonsMixin, BeforeStartMixin, CartTestMixin, TestCase):
+    def test_add_on_to_a_flagged_line_before_start(self):
+        with scopes_disabled():
+            parent = CartPosition.objects.create(
+                event=self.event, cart_id=self.session_key, item=self.ticket, price=Decimal('23.00'),
+                expires=now() + timedelta(minutes=10), voucher=self.voucher(),
+            )
+            cm = CartManager(event=self.event, cart_id=self.session_key,
+                             sales_channel=self.orga.sales_channels.get(identifier="web"))
+            cm.set_addons([{'addon_to': parent.pk, 'item': self.workshop.pk, 'variation': None}])
+            cm.commit()
+            assert parent.addons.get().item == self.workshop
+
+
+class CheckoutBeforeStartTest(AddonsMixin, BeforeStartMixin, BaseCheckoutTestCase, TestCase):
     def line(self, voucher=None):
         with scopes_disabled():
             return CartPosition.objects.create(
@@ -154,3 +184,47 @@ class CheckoutBeforeStartTest(BeforeStartMixin, BaseCheckoutTestCase, TestCase):
         self._set_payment()
         self.client.post('/%s/%s/checkout/confirm/' % (self.orga.slug, self.event.slug), follow=True)
         assert self.orders() == 0
+
+    def test_order_with_an_add_on_to_a_flagged_line_before_start_is_placed(self):
+        parent = self.line(self.voucher())
+        with scopes_disabled():
+            CartPosition.objects.create(
+                event=self.event, cart_id=self.session_key, item=self.workshop, price=12,
+                expires=now() + timedelta(minutes=10), addon_to=parent,
+            )
+        self._set_payment()
+        self.client.post('/%s/%s/checkout/confirm/' % (self.orga.slug, self.event.slug), follow=True)
+        assert self.orders() == 1
+
+    def finished(self, value):
+        result = mock.Mock(id='abc-123', state='SUCCESS', info=value)
+        result.ready.return_value = True
+        result.successful.return_value = True
+        return mock.patch('pretix.base.views.tasks.get_task_result', return_value=result)
+
+    def place_before_start(self):
+        v = self.voucher()
+        self.line(v)
+        self._set_payment()
+        self.client.post('/%s/%s/checkout/confirm/' % (self.orga.slug, self.event.slug))
+        with scopes_disabled():
+            return Order.objects.get(event=self.event)
+
+    @override_settings(HAS_CELERY=True)
+    def test_order_result_after_the_cart_is_gone_before_start_leads_to_the_order(self):
+        # With Celery the confirm post answers with a waiting page; by the time
+        # the task has placed the order the cart is empty, before the sale start too.
+        order = self.place_before_start()
+        with self.finished({'order_id': order.pk}):
+            response = self.client.get('/%s/%s/checkout/confirm/?async_id=abc-123' % (self.orga.slug, self.event.slug))
+        assert response.status_code == 302
+        assert '/order/%s/%s/' % (order.code, order.secret) in response['Location']
+
+    @override_settings(HAS_CELERY=True)
+    def test_order_result_as_json_after_the_cart_is_gone_before_start_leads_to_the_order(self):
+        order = self.place_before_start()
+        with self.finished({'order_id': order.pk}):
+            response = self.client.get(
+                '/%s/%s/checkout/confirm/?async_id=abc-123&ajax=1' % (self.orga.slug, self.event.slug))
+        assert response.status_code == 200
+        assert '/order/%s/%s/' % (order.code, order.secret) in response.json()['redirect']
