@@ -104,6 +104,21 @@ def _fee_label(fee) -> str:
     return str(fee.get_fee_type_display())
 
 
+def _cap_voucher_lines(settable, vouchers):
+    """A voucher's lines add no more than the voucher has left: its uses, less
+    those in orders and those in this basket's lines (event.cart.set refuses
+    more, with pretix's message about a voucher locked in a cart)."""
+    in_basket = {}
+    for (_, _, code, _), line in settable.items():
+        if code:
+            in_basket[code] = in_basket.get(code, 0) + line.count
+    for (_, _, code, _), line in settable.items():
+        if code:
+            voucher = vouchers[code]
+            left = max(voucher.max_usages - voucher.redeemed - in_basket[code], 0)
+            line.max = min(line.max, line.count + left)
+
+
 def shop_basket(request, cart) -> Optional[Basket]:
     """The basket of ``CartMixin.get_cart()``, or None while it is empty."""
     groups = cart.get('positions') or []
@@ -112,6 +127,7 @@ def shop_basket(request, cart) -> Optional[Basket]:
     net = request.event.settings.display_net_prices
     lines: List[BasketLine] = []
     settable = {}
+    vouchers = {}
     for pos in groups:
         total = pos.net_total if net else pos.total
         if pos.addon_to_id or pos.is_bundled:
@@ -122,6 +138,8 @@ def shop_basket(request, cart) -> Optional[Basket]:
                                     subevent=pos.subevent, remove_ids=[pos.pk]))
             continue
         code = pos.voucher.code if pos.voucher_id else ''
+        if code:
+            vouchers[code.lower()] = pos.voucher
         key = (pos.item_id, pos.variation_id, code.lower(), pos.subevent_id)
         if key in settable:
             line = settable[key]
@@ -140,6 +158,7 @@ def shop_basket(request, cart) -> Optional[Basket]:
         )
         settable[key] = line
         lines.append(line)
+    _cap_voucher_lines(settable, vouchers)
     fees = [(_fee_label(f), f.net_value if net else f.value) for f in cart.get('fees', [])]
     left = (cart.get('minutes_left') or 0) * 60 + (cart.get('seconds_left') or 0)
     return Basket(

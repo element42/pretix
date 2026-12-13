@@ -50,10 +50,8 @@
                     {% else %}
                         <button type="submit" class="trash" name="{{ line.field }}" value="0" aria-label="{% blocktrans trimmed with item=line.name %}Remove {{ item }} from your cart{% endblocktrans %}"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button>
                     {% endif %}
-                    {% if line.mixed_price %}
-                        <output>{{ line.count|unlocalize }}</output>
-                    {% elif line.max > 1 %}
-                        <output>{{ line.count|unlocalize }}</output>
+                    <output>{{ line.count|unlocalize }}</output>
+                    {% if not line.mixed_price and line.max > 1 %}
                         <button type="submit" class="plus" name="{{ line.field }}" value="{{ line.more|unlocalize }}" aria-label="{% trans "Increase quantity" %}"{% if not line.can_add %} disabled{% endif %}><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
                     {% endif %}
                 </form>

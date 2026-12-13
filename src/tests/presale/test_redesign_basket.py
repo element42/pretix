@@ -156,6 +156,42 @@ class BasketTest(EventTestMixin, TestCase):
         values = sorted(b['value'] for b in codes['FRIEND'].select('button[name="item_%d"]' % self.ticket.pk))
         assert values == ['1', '3']
 
+    def voucher_lines(self, code):
+        doc = self.get('cart/')
+        return [li for li in doc.select('main .basket-line')
+                if li.select_one('input[name="_voucher_code"][value="%s"]' % code)]
+
+    def test_voucher_lines_stop_at_the_vouchers_uses_left(self):
+        # A link for up to 4 tickets on a quota (preregistration's personal link),
+        # one use already in an order: 3 left, all in the cart over two products.
+        with scopes_disabled():
+            late = Item.objects.create(event=self.event, name='Late', default_price=Decimal('15.00'))
+            self.quota.items.add(late)
+            voucher = Voucher.objects.create(event=self.event, quota=self.quota, code='LINK', max_usages=4)
+            Voucher.objects.filter(pk=voucher.pk).update(redeemed=1)
+        self.add_to_cart({'item_%d' % self.ticket.pk: '2', '_voucher_code': 'LINK'})
+        self.add_to_cart({'item_%d' % late.pk: '1', '_voucher_code': 'LINK'})
+        lines = self.voucher_lines('LINK')
+        assert len(lines) == 2
+        for li in lines:
+            # No + at all on a line that can hold one, a disabled one otherwise.
+            plus = li.select_one('button.plus')
+            assert plus is None or plus.has_attr('disabled'), li.get_text(' ', strip=True)
+            assert li.select_one('output') is not None
+
+    def test_voucher_line_adds_while_uses_are_left(self):
+        with scopes_disabled():
+            Voucher.objects.create(event=self.event, quota=self.quota, code='LINK', max_usages=4)
+        self.add_to_cart({'item_%d' % self.ticket.pk: '3', '_voucher_code': 'LINK'})
+        [li] = self.voucher_lines('LINK')
+        plus = li.select_one('button.plus')
+        assert not plus.has_attr('disabled') and plus['value'] == '4'
+        # What + posts is taken: the line holds 4, and then + stops.
+        self.client.post(self.url + 'cart/set', {'item_%d' % self.ticket.pk: '4', '_voucher_code': 'LINK'})
+        [li] = self.voucher_lines('LINK')
+        assert '4 ×' in li.select_one('.what').get_text() or li.select_one('output').get_text(strip=True) == '4'
+        assert li.select_one('button.plus').has_attr('disabled')
+
     def test_header_shows_time_left_total_and_count(self):
         self.add_to_cart({'item_%d' % self.ticket.pk: '2'})
         header = self.get().select_one('header.shop-header')
