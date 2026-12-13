@@ -234,7 +234,7 @@ def product_rows(request, items_by_category, positions, allow_waitinglist: bool,
     if voucher is not None:
         # A voucher's uses are shared by its rows: together they add no more than it has left.
         left = max(voucher.max_usages - voucher.redeemed - sum(counts.values()), 0)
-        for _, rows in groups:
+        for _category, rows in groups:
             for row in rows:
                 if row.buyable:
                     row.max = row.count + left if row.max is None else min(row.max, row.count + left)
