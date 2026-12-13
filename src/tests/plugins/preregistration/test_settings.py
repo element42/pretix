@@ -28,6 +28,7 @@ from django.utils.formats import date_format
 from django.utils.timezone import localtime
 from django_scopes import scopes_disabled
 
+from pretix.base.models import Team, User
 from pretix.plugins.preregistration.settings import SENT
 
 from .conftest import SALE_START
@@ -89,9 +90,12 @@ def test_save_valid_settings(logged_in_client, event, quota):
     assert s.preregistration_subject.localize('en') == 'Your link for {event}'
 
 
-def assert_refused(r, event):
+def assert_refused(r, event, message):
+    """The page comes back with the message in its error block, and nothing is stored."""
     assert r.status_code == 200
-    assert 'has-error' in r.content.decode() or 'alert-danger' in r.content.decode()
+    content = r.content.decode()
+    errors = re.findall(r'<div class="alert alert-danger">.*?</div>|<div class="help-block">.*?</div>', content, re.S)
+    assert any(message in e for e in errors), message
     assert not settings_of(event).preregistration_enabled
 
 
@@ -100,23 +104,20 @@ def test_refuses_enabled_without_sale_start(logged_in_client, event, quota):
     event.presale_start = None
     event.save()
     r = logged_in_client.post(url(event), form_data(quota))
-    assert_refused(r, event)
-    assert 'sale start' in r.content.decode()
+    assert_refused(r, event, "Preregistration needs the event&#x27;s sale start")
 
 
 @pytest.mark.django_db
 def test_refuses_enabled_without_link_time(logged_in_client, event, quota):
     r = logged_in_client.post(url(event), form_data(quota, preregistration_links_at_0=None, preregistration_links_at_1=None))
-    assert_refused(r, event)
-    assert 'link time' in r.content.decode()
+    assert_refused(r, event, 'Preregistration needs a link time.')
 
 
 @pytest.mark.django_db
 @pytest.mark.parametrize('day,time', [('2030-01-10', '15:00:00'), ('2030-01-11', '09:00:00')])
 def test_refuses_link_time_not_before_sale_start(logged_in_client, event, quota, day, time):
     r = logged_in_client.post(url(event), form_data(quota, preregistration_links_at_0=day, preregistration_links_at_1=time))
-    assert_refused(r, event)
-    assert 'before the sale start' in r.content.decode()
+    assert_refused(r, event, 'The link time must lie before the sale start.')
 
 
 @pytest.mark.django_db
@@ -124,7 +125,7 @@ def test_refuses_quota_of_another_event(logged_in_client, event, other_event, qu
     with scopes_disabled():
         foreign = other_event.quotas.create(name='Theirs', size=10)
     r = logged_in_client.post(url(event), form_data(quota, preregistration_quota=foreign.pk))
-    assert_refused(r, event)
+    assert_refused(r, event, 'Select a valid choice.')
     assert settings_of(event).preregistration_quota is None
 
 
@@ -133,8 +134,59 @@ def test_refuses_event_with_subevents(logged_in_client, event, quota):
     event.has_subevents = True
     event.save()
     r = logged_in_client.post(url(event), form_data(quota))
-    assert_refused(r, event)
-    assert 'dates' in r.content.decode()
+    assert_refused(r, event, 'An event with dates (an event series) cannot use preregistration.')
+
+
+@pytest.mark.django_db
+def test_refuses_enabled_without_quota(logged_in_client, event, quota):
+    r = logged_in_client.post(url(event), form_data(quota, preregistration_quota=''))
+    assert_refused(r, event, 'Preregistration needs a quota.')
+
+
+@pytest.mark.django_db
+def test_saves_disabled_without_sale_start_link_time_or_quota(logged_in_client, event, quota):
+    event.presale_start = None
+    event.save()
+    r = logged_in_client.post(url(event), form_data(
+        quota, preregistration_enabled=None, preregistration_links_at_0=None, preregistration_links_at_1=None,
+        preregistration_quota='', preregistration_uses='3',
+    ))
+    assert r.status_code == 302
+    assert settings_of(event).preregistration_uses == 3
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('field,value,message', [
+    ('preregistration_text_0', 'Go to {urll}', 'Invalid placeholder: {urll}'),
+    ('preregistration_text_reserved_0', 'Held: {url} {code', 'There is an error with your placeholder syntax.'),
+    ('preregistration_subject_0', 'Your link: {url}', 'Invalid placeholder: {url}'),
+    ('preregistration_text_0', 'Use code {code} in the shop.', 'The text must hold the link: {url}.'),
+    ('preregistration_text_reserved_0', 'Held for you: code {code}.', 'The text must hold the link: {url}.'),
+])
+def test_refuses_texts_with_wrong_placeholders(logged_in_client, event, quota, field, value, message):
+    r = logged_in_client.post(url(event), form_data(quota, **{field: value}))
+    assert_refused(r, event, message)
+
+
+@pytest.mark.django_db
+def test_page_and_menu_need_the_settings_permission(client, event):
+    user = User.objects.create_user('orders@example.org', 'orders')
+    team = Team.objects.create(organizer=event.organizer, limit_event_permissions={'event.orders:read': True})
+    team.members.add(user)
+    team.limit_events.add(event)
+    client.force_login(user)
+    assert client.get(url(event)).status_code == 403
+    r = client.get('/control/event/{}/{}/'.format(event.organizer.slug, event.slug))
+    assert r.status_code == 200
+    assert url(event) not in r.content.decode()
+
+
+@pytest.mark.django_db
+def test_page_says_when_the_sale_start_is_not_set(logged_in_client, event):
+    event.presale_start = None
+    event.save()
+    content = logged_in_client.get(url(event)).content.decode()
+    assert 'not set' in content.split('Public sale start', 1)[1].split('</dd>', 1)[0]
 
 
 @pytest.mark.django_db

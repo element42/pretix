@@ -38,6 +38,8 @@ class PreregistrationSettings(EventSettingsViewMixin, EventSettingsFormView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         event = self.request.event
+        # The saved quota, not a posted one: after a refused save the page shows
+        # what the links are for now.
         pk = event.settings.preregistration_quota
         quota = event.quotas.filter(pk=pk).first() if pk else None
         ctx['quota'] = quota

@@ -23,14 +23,26 @@ from django import forms
 from django.core.exceptions import ValidationError
 from django.utils.translation import gettext_lazy as _
 from i18nfield.forms import I18nFormField, I18nTextarea, I18nTextInput
+from i18nfield.strings import LazyI18nString
 
 from pretix.base.forms import SettingsForm
+from pretix.base.forms.validators import PlaceholderValidator
 from pretix.base.models import Quota
 from pretix.control.forms import SplitDateTimeField, SplitDateTimePickerWidget
 
 from .settings import links_sent
 
 PLACEHOLDERS = _("Placeholders: {event}, {url}, {code}, {uses}, {hours}.")
+TEXT_PLACEHOLDERS = ['{event}', '{url}', '{code}', '{uses}', '{hours}']
+
+
+def require_link(value):
+    """Every language's text holds {url}: pretix leaves a mistyped placeholder as it is, so
+    without this check an email could go out without its link."""
+    texts = value.data.values() if isinstance(value, LazyI18nString) and isinstance(value.data, dict) else [str(value)]
+    for text in texts:
+        if text and '{url}' not in text:
+            raise ValidationError(_("The text must hold the link: {url}."), code='missing_link')
 
 
 class PreregistrationSettingsForm(SettingsForm):
@@ -72,16 +84,19 @@ class PreregistrationSettingsForm(SettingsForm):
         label=_("Email subject"),
         help_text=_("Placeholder: {event}."),
         widget=I18nTextInput,
+        validators=[PlaceholderValidator(['{event}'])],
     )
     preregistration_text = I18nFormField(
         label=_("Email text"),
         help_text=PLACEHOLDERS,
         widget=I18nTextarea,
+        validators=[PlaceholderValidator(TEXT_PLACEHOLDERS), require_link],
     )
     preregistration_text_reserved = I18nFormField(
         label=_("Email text for a link that holds tickets"),
         help_text=PLACEHOLDERS,
         widget=I18nTextarea,
+        validators=[PlaceholderValidator(TEXT_PLACEHOLDERS), require_link],
     )
 
     def __init__(self, *args, **kwargs):
@@ -107,6 +122,8 @@ class PreregistrationSettingsForm(SettingsForm):
         links_at = data.get('preregistration_links_at')
         if not links_at:
             raise ValidationError(_("Preregistration needs a link time."))
+        if not data.get('preregistration_quota'):
+            raise ValidationError(_("Preregistration needs a quota."))
         # Once links are out, the sale start may still move (the link time is
         # locked), so the order is checked only while the link time can change.
         if not self.links_sent and links_at >= event.presale_start:
