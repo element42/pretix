@@ -39894,5 +39894,10 @@ msgid "The presale for those who signed up is running."
 msgstr "Voorverkoop voor ingeschrevenen loopt"
 
 #: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
-msgid "The public sale starts on %(date)s at %(time)s. If you signed up, your personal link is in your email."
-msgstr "De publieke verkoop begint op %(date)s om %(time)s. Heb je je ingeschreven, dan staat je persoonlijke link in je e-mail."
+#, python-format
+msgid "The public sale starts on %(date)s at %(time)s."
+msgstr "De publieke verkoop begint op %(date)s om %(time)s."
+
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+msgid "If you signed up, your personal link is in your email."
+msgstr "Heb je je ingeschreven, dan staat je persoonlijke link in je e-mail."

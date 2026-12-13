@@ -19,7 +19,7 @@
 # You should have received a copy of the GNU Affero General Public License along with this program.  If not, see
 # <https://www.gnu.org/licenses/>.
 #
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from bs4 import BeautifulSoup
@@ -72,9 +72,14 @@ def test_signup_block_before_link_time(client, event, ticket):
     assert form.select_one('input[name="csrfmiddlewaretoken"]') is not None
     email = form.select_one('input[name="email"]')
     assert email['type'] == 'email' and email.has_attr('required')
+    assert email['autocomplete'] == 'email'
+    label = form.select_one('label[for="{}"]'.format(email['id']))
+    assert label.find(string=True).strip() == 'Email'  # the shop's renderer adds a "required" marker after it
     honeypot = form.select_one('input[name="website"]')
-    assert 'hidden' in honeypot['class']
+    # The attribute hides it whatever the stylesheet holds.
+    assert honeypot.has_attr('hidden') and 'hidden' in honeypot['class']
     assert honeypot['tabindex'] == '-1' and honeypot['autocomplete'] == 'off'
+    assert honeypot['aria-hidden'] == 'true'
     assert form.select_one('button[type="submit"]') is not None
     assert doc.select_one('#preregistration-notice') is None
 
@@ -86,9 +91,7 @@ def test_notice_during_head_start_with_public_time(client, event, ticket):
     notice = doc.select_one('#preregistration-notice')
     assert notice is not None
     assert 'The presale for those who signed up is running.' in notice.get_text(' ', strip=True)
-    start = event.presale_start.astimezone(event.timezone)
-    assert notice.select_one('time[datetime="{}"]'.format(start.strftime('%Y-%m-%d'))) is not None
-    assert notice.select_one('time[datetime="{}"]'.format(start.strftime('%H:%M'))) is not None
+    assert notice.select_one('time') is not None
     assert notice.select_one('form') is None
     assert doc.select_one('#preregistration-signup') is None
 
@@ -131,7 +134,7 @@ def test_no_block_without_the_plugin(client, event, ticket):
 
 @pytest.mark.django_db
 @pytest.mark.parametrize('name', ['signup', 'headstart'])
-def test_cards_show_not_available_yet_with_prices_before_start(client, event, ticket, name):
+def test_cards_show_prices_and_wait_for_the_sale_start(client, event, ticket, name):
     set_phase(event, name)
     doc = shop_page(client, event)
     card = doc.select_one('#product-item_{}'.format(ticket.pk))
@@ -164,3 +167,47 @@ def test_blocks_in_dutch(client, event, ticket, locale, signup, notice):
     assert shop_page(client, event).select_one('#preregistration-signup h2').get_text(strip=True) == signup
     set_phase(event, 'headstart')
     assert notice in shop_page(client, event).select_one('#preregistration-notice').get_text(' ', strip=True)
+
+
+@pytest.mark.django_db
+def test_notice_shows_the_public_time_in_the_events_timezone(client, event, ticket):
+    set_phase(event, 'headstart')
+    event.settings.timezone = 'Europe/Amsterdam'
+    # 23:30 in UTC is 00:30 the next day in Amsterdam (winter time).
+    event.presale_start = datetime(2030, 1, 9, 23, 30, tzinfo=timezone.utc)
+    event.save()
+    notice = shop_page(client, event).select_one('#preregistration-notice')
+    assert notice.select_one('time[datetime="2030-01-10"]') is not None
+    assert notice.select_one('time[datetime="00:30"]') is not None
+
+
+@pytest.mark.django_db
+def test_notice_leaves_out_the_date_when_the_event_hides_it(client, event, ticket):
+    set_phase(event, 'headstart')
+    event.settings.presale_start_show_date = False
+    notice = shop_page(client, event).select_one('#preregistration-notice')
+    assert 'The presale for those who signed up is running.' in notice.get_text(' ', strip=True)
+    assert 'If you signed up, your personal link is in your email.' in notice.get_text(' ', strip=True)
+    assert notice.select_one('time') is None
+
+
+@pytest.mark.django_db
+def test_wrong_address_comes_back_with_the_error_on_the_page(client, event, ticket):
+    set_phase(event, 'signup')
+    r = client.post('/{}/{}/preregistration/'.format(event.organizer.slug, event.slug),
+                    {'email': 'not-an-address'}, follow=True)
+    assert r.status_code == 200
+    doc = BeautifulSoup(r.content.decode(), 'lxml')
+    assert 'Enter a valid email address.' in doc.get_text(' ', strip=True)
+    assert doc.select_one('#preregistration-signup') is not None
+
+
+@pytest.mark.django_db
+def test_no_block_for_an_event_series(client, event, ticket):
+    set_phase(event, 'signup')
+    event.has_subevents = True
+    event.save()
+    with scopes_disabled():
+        event.subevents.create(name='One date', date_from=now() + timedelta(days=30), active=True)
+    doc = shop_page(client, event)
+    assert doc.select_one('#preregistration-signup') is None

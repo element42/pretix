@@ -50,6 +50,7 @@ class SignupForm(forms.Form):
         label=_("Email"),
         max_length=254,
         error_messages={'required': _("Enter your email address.")},
+        widget=forms.EmailInput(attrs={'autocomplete': 'email'}),
     )
     # The honeypot: hidden from people, so only a bot fills it in.
     website = forms.CharField(required=False)
