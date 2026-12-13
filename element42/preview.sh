@@ -71,17 +71,20 @@ from=preview@example.test
 [django]
 debug=true
 EOF
+  cp "$here/static_root.py" "$state/python/static_root.py"
   cat >"$state/python/preview_settings.py" <<'EOF'
-# The preview's settings: email to files, the frontend as built.
+# The preview's settings: email to files, the frontend as built, and a writable
+# root for django-compressor (element42/static_root.py).
 import os
 
 from pretix.settings import *  # noqa: F401,F403
-from pretix.settings import DATA_DIR
+from pretix.settings import DATA_DIR, STATIC_ROOT
+from static_root import writable_static_root
 
 EMAIL_BACKEND = 'django.core.mail.backends.filebased.EmailBackend'
 EMAIL_FILE_PATH = os.path.join(DATA_DIR, 'mail')
 VITE_DEV_MODE = False
-COMPRESS_ROOT = os.path.join(DATA_DIR, 'compress')
+COMPRESS_ROOT = writable_static_root(STATIC_ROOT, os.path.join(DATA_DIR, 'compress'))
 EOF
 }
 

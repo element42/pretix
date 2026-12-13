@@ -180,6 +180,9 @@ A page moves to the new frame in one change:
   By default it runs pretix's shop tests (`tests/presale`). `TEST_MEM`
   (default 3G) and `TEST_TIMEOUT` (default 30m) size the slot: the whole
   suite (`element42/test.sh tests`) takes `TEST_MEM=8G` and a few hours.
+  The built package's static files are in the read-only Nix store, so the
+  tests and the preview give django-compressor a writable root that links to
+  them (`element42/static_root.py`), where it writes the widget's CSS.
 - `element42/browser-check.sh [URL] [screenshot directory]`: a check of the
   shop in Chromium against a running preview, under eos's memory cap. `CHECK`
   names it (default `frame`); `CHECK=check` goes through every page at phone
