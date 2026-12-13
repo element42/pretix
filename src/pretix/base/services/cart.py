@@ -448,7 +448,7 @@ class CartManager:
     def positions(self):
         return self.event.cartposition_set.filter(
             Q(cart_id=self.cart_id)
-        ).select_related('item', 'subevent')
+        ).select_related('item', 'subevent', 'voucher')
 
     def _is_seated(self, item, subevent):
         if not self.event.settings.seating_choice:
@@ -464,22 +464,23 @@ class CartManager:
         """
         replaced = {
             op.position.pk for op in self._operations
-            if isinstance(op, (self.RemoveOperation, self.VoucherOperation, self.ExtendOperation))
+            if isinstance(op, (self.RemoveOperation, self.VoucherOperation))
         }
         vouchers = [
             op.voucher for op in self._operations
             if isinstance(op, self.AddOperation) and not op.addon_to
         ] + [
             op.voucher for op in self._operations
-            if isinstance(op, (self.VoucherOperation, self.ExtendOperation)) and not op.position.addon_to_id
+            if isinstance(op, self.VoucherOperation) and not op.position.addon_to_id
         ]
         return vouchers + [p.voucher for p in self.positions if p.pk not in replaced and not p.addon_to_id]
 
     def _check_presale_dates(self):
         now_dt = time_machine_now(self.real_now_dt)
-        if self.event.presale_start and now_dt < self.event.presale_start and not \
-                Voucher.all_allow_before_presale_start(self._vouchers_in_hand(), now_dt):
-            raise CartError(error_messages['not_started'])
+        if self.event.presale_start and now_dt < self.event.presale_start:
+            refusal = Voucher.presale_start_refusal(self._vouchers_in_hand(), now_dt)
+            if refusal:
+                raise CartError(error_messages[refusal])
         if self.event.presale_has_ended:
             raise CartError(error_messages['ended'])
         if not self.event.has_subevents:

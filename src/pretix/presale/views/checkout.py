@@ -30,7 +30,9 @@ from django.utils.translation import gettext_lazy as _
 from django.views.generic import View
 
 from pretix.base.models import Voucher
-from pretix.base.services.cart import CartError
+from pretix.base.services.cart import (
+    CartError, error_messages as cart_error_messages,
+)
 from pretix.base.signals import validate_cart
 from pretix.base.timemachine import time_machine_now
 from pretix.base.views.tasks import AsyncAction
@@ -69,8 +71,9 @@ class CheckoutView(View):
             messages.error(request, _("Your cart is empty"))
             return self.redirect(self.get_index_url(self.request))
 
-        if not request.event.presale_is_running and not self._allowed_before_start(request, is_asyncaction_call):
-            messages.error(request, _("The booking period for this event is over or has not yet started."))
+        refusal = None if request.event.presale_is_running else self._refusal_before_start(request, is_asyncaction_call)
+        if refusal:
+            messages.error(request, refusal)
             return self.redirect(self.get_index_url(self.request))
 
         cart_error = None
@@ -111,18 +114,23 @@ class CheckoutView(View):
         raise Http404()
 
     @staticmethod
-    def _allowed_before_start(request, is_asyncaction_call):
+    def _refusal_before_start(request, is_asyncaction_call):
         """
-        Before the sale start, a cart whose every main line carries a voucher that allows it
-        may check out. A task's result is let through: the task placed the order, which
-        checked the dates itself, and emptied the cart.
+        Outside the sale period, the message that refuses the checkout, or None. Before the
+        sale start, a cart whose every main line carries a voucher that allows it may check
+        out, and a used-up or expired one says so. A task's result is let through: the task
+        placed the order, which checked the dates itself, and emptied the cart.
         """
+        closed = _("The booking period for this event is over or has not yet started.")
         if request.event.presale_has_ended:
-            return False
+            return closed
         if is_asyncaction_call:
-            return True
+            return None
         vouchers = [p.voucher for p in get_cart(request) if not p.addon_to_id]
-        return bool(vouchers) and Voucher.all_allow_before_presale_start(vouchers, time_machine_now())
+        refusal = Voucher.presale_start_refusal(vouchers, time_machine_now()) if vouchers else 'not_started'
+        if refusal is None:
+            return None
+        return closed if refusal == 'not_started' else cart_error_messages[refusal]
 
     def redirect(self, url):
         if 'cart_id' in self.request.GET:

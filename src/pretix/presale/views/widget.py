@@ -63,6 +63,7 @@ from pretix.base.services.cart import error_messages
 from pretix.base.services.placeholders import PlaceholderContext
 from pretix.base.settings import GlobalSettingsObject
 from pretix.base.templatetags.rich_text import rich_text
+from pretix.base.timemachine import time_machine_now
 from pretix.helpers.daterange import daterange
 from pretix.helpers.thumb import get_thumbnail
 from pretix.multidomain.urlreverse import eventreverse_absolute
@@ -505,6 +506,16 @@ class WidgetAPIProductList(EventListMixin, View):
             availability['reason'] = 'soon'
         return availability
 
+    def _voucher_opens_sale(self, request, ev):
+        """
+        Whether the ``voucher`` in the request opens the event's sale before its start, as on
+        the voucher page (presale/views/cart.py); not a date's in an event series.
+        """
+        if self.subevent or ev.presale_has_ended or not request.GET.get('voucher'):
+            return False
+        voucher = request.event.vouchers.filter(code__iexact=request.GET.get('voucher').strip()).first()
+        return voucher is not None and voucher.allows_before_presale_start(time_machine_now())
+
     def _get_date_range(self, ev, event, tz=None):
         tz = tz or event.timezone
         dr = ev.get_date_range_display(tz)
@@ -819,7 +830,8 @@ class WidgetAPIProductList(EventListMixin, View):
             self.request.event.get_cache().set('vouchers_exist', vouchers_exist)
         data['vouchers_exist'] = vouchers_exist
 
-        if not ev.presale_is_running:
+        sale_open = ev.presale_is_running or self._voucher_opens_sale(request, ev)
+        if not sale_open:
             data['vouchers_exist'] = False
             if ev.presale_has_ended:
                 if request.event.settings.presale_has_ended_text:
@@ -864,9 +876,9 @@ class WidgetAPIProductList(EventListMixin, View):
                 data['error'] = error_messages['voucher_invalid']
                 fail = True
 
-        if not fail and (ev.presale_is_running or request.event.settings.show_items_outside_presale_period):
+        if not fail and (sale_open or request.event.settings.show_items_outside_presale_period):
             data['items_by_category'], data['display_add_to_cart'], data['itemnum'], items = self._get_items()
-            data['display_add_to_cart'] = data['display_add_to_cart'] and ev.presale_is_running
+            data['display_add_to_cart'] = data['display_add_to_cart'] and sale_open
         else:
             items = []
             data['items_by_category'] = []

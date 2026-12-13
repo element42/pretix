@@ -25,7 +25,7 @@ import pytest
 from django.utils.timezone import now
 from django_scopes import scopes_disabled
 
-from pretix.base.models import Event, Organizer
+from pretix.base.models import Event, Organizer, Voucher
 from pretix.control.forms.vouchers import VoucherBulkForm, VoucherForm
 
 
@@ -59,6 +59,19 @@ def test_an_expired_or_used_voucher_does_not_allow(event):
     used = event.vouchers.create(allow_before_presale_start=True, max_usages=1, redeemed=1)
     assert not expired.allows_before_presale_start(now())
     assert not used.allows_before_presale_start(now())
+
+
+@pytest.mark.django_db
+def test_the_refusal_names_a_used_up_or_expired_voucher(event):
+    flagged = event.vouchers.create(allow_before_presale_start=True)
+    expired = event.vouchers.create(allow_before_presale_start=True, valid_until=now() - timedelta(hours=1))
+    used = event.vouchers.create(allow_before_presale_start=True, max_usages=1, redeemed=1)
+    plain = event.vouchers.create()
+    assert Voucher.presale_start_refusal([flagged, flagged], now()) is None
+    assert Voucher.presale_start_refusal([flagged, used], now()) == 'voucher_redeemed'
+    assert Voucher.presale_start_refusal([expired], now()) == 'voucher_expired'
+    assert Voucher.presale_start_refusal([flagged, plain], now()) == 'not_started'
+    assert Voucher.presale_start_refusal([flagged, None], now()) == 'not_started'
 
 
 def test_control_voucher_form_has_the_checkbox():

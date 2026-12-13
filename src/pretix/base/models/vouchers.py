@@ -590,6 +590,24 @@ class Voucher(LoggedModel):
         """
         return all(v is not None and v.allows_before_presale_start(now_dt) for v in vouchers)
 
+    @staticmethod
+    def presale_start_refusal(vouchers, now_dt):
+        """
+        Returns None if ``vouchers`` may buy before the event's sale start at ``now_dt``
+        (see ``all_allow_before_presale_start``), otherwise the key of the error message
+        that says why: ``voucher_redeemed`` or ``voucher_expired`` for a voucher that
+        allows it but is used up or expired, ``not_started`` for anything else.
+        """
+        if Voucher.all_allow_before_presale_start(vouchers, now_dt):
+            return None
+        for v in vouchers:
+            if v is not None and v.allow_before_presale_start:
+                if v.redeemed >= v.max_usages:
+                    return 'voucher_redeemed'
+                if v.valid_until and v.valid_until < now_dt:
+                    return 'voucher_expired'
+        return 'not_started'
+
     def calculate_price(self, original_price: Decimal, max_discount: Decimal=None) -> Decimal:
         """
         Returns how the price given in original_price would be modified if this

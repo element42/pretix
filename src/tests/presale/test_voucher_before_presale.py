@@ -24,10 +24,12 @@ the cart, checked out and ordered before the event's presale period starts. The
 end of the presale period, the products' own times and the voucher's validity
 still apply, and a cart before the start holds only such vouchers' lines.
 """
+import json
 from datetime import timedelta
 from decimal import Decimal
 from unittest import mock
 
+import pytest
 from bs4 import BeautifulSoup
 from django.test import TestCase, override_settings
 from django.utils.timezone import now
@@ -38,7 +40,7 @@ from tests.presale.test_checkout import BaseCheckoutTestCase
 from pretix.base.models import (
     CartPosition, Item, ItemAddOn, ItemCategory, Order, Quota, Voucher,
 )
-from pretix.base.services.cart import CartManager
+from pretix.base.services.cart import CartError, CartManager
 
 
 class BeforeStartMixin:
@@ -106,6 +108,16 @@ class CartBeforeStartTest(BeforeStartMixin, CartTestMixin, TestCase):
         self.add(self.voucher(valid_until=now() - timedelta(hours=1)))
         assert self.lines() == 0
 
+    def test_used_up_flagged_voucher_before_start_says_it_is_used_up(self):
+        response = self.add(self.voucher(max_usages=1, redeemed=1))
+        assert 'maximum number of times' in response.content.decode()
+        assert self.lines() == 0
+
+    def test_expired_flagged_voucher_before_start_says_it_has_expired(self):
+        response = self.add(self.voucher(valid_until=now() - timedelta(hours=1)))
+        assert 'This voucher is expired.' in response.content.decode()
+        assert self.lines() == 0
+
     def test_removing_a_flagged_line_before_start(self):
         v = self.voucher()
         self.add(v)
@@ -129,6 +141,37 @@ class CartBeforeStartTest(BeforeStartMixin, CartTestMixin, TestCase):
         stepper = doc.select_one('input[name="item_%d"][type="number"]' % self.ticket.id)
         assert stepper is None or stepper.has_attr('disabled')
 
+    def widget(self, voucher):
+        response = self.client.get('/%s/%s/widget/product_list' % (self.orga.slug, self.event.slug),
+                                   {'voucher': voucher.code})
+        return json.loads(response.content.decode())
+
+    def test_widget_with_flagged_voucher_lists_products_before_start(self):
+        data = self.widget(self.voucher())
+        assert not data.get('error')
+        assert data['display_add_to_cart'] is True
+        assert self.ticket.pk in [i['id'] for c in data['items_by_category'] for i in c['items']]
+
+    def test_widget_with_plain_voucher_stays_closed_before_start(self):
+        data = self.widget(self.voucher(allow=False))
+        assert 'booking period for this event will start' in data['error']
+        assert data['display_add_to_cart'] is False
+
+
+class SeriesBeforeStartTest(BeforeStartMixin, CartTestMixin, TestCase):
+    """In an event series the voucher does not open a date: its own sale start still applies."""
+    def test_redeem_page_for_a_date_stays_closed_before_start(self):
+        with scopes_disabled():
+            self.event.has_subevents = True
+            self.event.save()
+            date = self.event.subevents.create(name='Night', date_from=now() + timedelta(days=30), active=True)
+            self.quota_tickets.subevent = date
+            self.quota_tickets.save()
+        response = self.client.get('/%s/%s/redeem' % (self.orga.slug, self.event.slug),
+                                   {'voucher': self.voucher().code, 'subevent': date.pk}, follow=True)
+        doc = BeautifulSoup(response.content.decode(), 'lxml')
+        assert doc.select_one('#btn-add-to-cart') is None
+
 
 class AddonBeforeStartTest(AddonsMixin, BeforeStartMixin, CartTestMixin, TestCase):
     def test_add_on_to_a_flagged_line_before_start(self):
@@ -142,6 +185,51 @@ class AddonBeforeStartTest(AddonsMixin, BeforeStartMixin, CartTestMixin, TestCas
             cm.set_addons([{'addon_to': parent.pk, 'item': self.workshop.pk, 'variation': None}])
             cm.commit()
             assert parent.addons.get().item == self.workshop
+
+
+class CartManagerBeforeStartTest(BeforeStartMixin, CartTestMixin, TestCase):
+    """The cart's own operations before the start: every main line keeps a flagged voucher."""
+    def manager(self):
+        return CartManager(event=self.event, cart_id=self.session_key,
+                           sales_channel=self.orga.sales_channels.get(identifier="web"))
+
+    def line(self, voucher=None):
+        return CartPosition.objects.create(
+            event=self.event, cart_id=self.session_key, item=self.ticket, price=Decimal('23.00'),
+            expires=now() + timedelta(minutes=10), voucher=voucher,
+        )
+
+    def test_adding_a_plain_line_to_a_flagged_cart_before_start_is_refused(self):
+        with scopes_disabled():
+            self.line(self.voucher())
+            cm = self.manager()
+            cm.add_new_items([{'item': self.ticket.pk, 'variation': None, 'count': 1}])
+            with pytest.raises(CartError) as refusal:
+                cm.commit()
+            assert 'not yet started' in str(refusal.value)
+            assert CartPosition.objects.filter(cart_id=self.session_key).count() == 1
+
+    def test_a_flagged_voucher_on_a_plain_line_before_start(self):
+        with scopes_disabled():
+            self.line(self.voucher())
+            plain = self.line()
+            flagged = self.voucher(code='FLAGGED')
+            cm = self.manager()
+            cm.apply_voucher(flagged.code)
+            cm.commit()
+            plain.refresh_from_db()
+            assert plain.voucher == flagged
+
+    def test_a_plain_voucher_on_a_plain_line_before_start_is_refused(self):
+        with scopes_disabled():
+            self.line(self.voucher())
+            plain = self.line()
+            cm = self.manager()
+            cm.apply_voucher(self.voucher(allow=False, code='PLAIN').code)
+            with pytest.raises(CartError):
+                cm.commit()
+            plain.refresh_from_db()
+            assert plain.voucher is None
 
 
 class CheckoutBeforeStartTest(AddonsMixin, BeforeStartMixin, BaseCheckoutTestCase, TestCase):
@@ -178,6 +266,26 @@ class CheckoutBeforeStartTest(AddonsMixin, BeforeStartMixin, BaseCheckoutTestCas
         response = self.client.post('/%s/%s/checkout/confirm/' % (self.orga.slug, self.event.slug), follow=True)
         assert len(BeautifulSoup(response.content.decode(), 'lxml').select('.thank-you')) == 1
         assert self.orders() == 1
+
+    def test_order_with_a_used_up_flagged_voucher_before_start_says_it_is_used_up(self):
+        v = self.voucher(max_usages=1)
+        self.line(v)
+        with scopes_disabled():
+            Voucher.objects.filter(pk=v.pk).update(redeemed=1)
+        self._set_payment()
+        response = self.client.post('/%s/%s/checkout/confirm/' % (self.orga.slug, self.event.slug), follow=True)
+        assert 'maximum number of times' in response.content.decode()
+        assert self.orders() == 0
+
+    def test_order_with_an_expired_flagged_voucher_before_start_says_it_has_expired(self):
+        v = self.voucher()
+        self.line(v)
+        with scopes_disabled():
+            Voucher.objects.filter(pk=v.pk).update(valid_until=now() - timedelta(minutes=1))
+        self._set_payment()
+        response = self.client.post('/%s/%s/checkout/confirm/' % (self.orga.slug, self.event.slug), follow=True)
+        assert 'This voucher is expired.' in response.content.decode()
+        assert self.orders() == 0
 
     def test_order_with_plain_voucher_before_start_is_refused(self):
         self.line(self.voucher(allow=False))

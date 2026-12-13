@@ -772,8 +772,9 @@ class RedeemView(NoSearchIndexViewMixin, EventViewMixin, CartMixin, TemplateView
 
         context['voucher'] = self.voucher
         ev = self.subevent or self.request.event
+        # The voucher opens the event's sale start, not a date's in an event series.
         context['sale_open'] = ev.presale_is_running or (
-            not ev.presale_has_ended and self.voucher.allows_before_presale_start(time_machine_now())
+            not self.subevent and not ev.presale_has_ended and self.voucher.allows_before_presale_start(time_machine_now())
         )
         context['max_choices'] = self.voucher.max_usages - self.voucher.redeemed
         # One use left: the shop's rows are a choice of one (shop/product.html), as pretix's were.

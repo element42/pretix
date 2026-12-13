@@ -707,11 +707,12 @@ def _cancel_order(order, user=None, send_mail: bool=True, api_token=None, device
 
 
 def _check_date(event: Event, now_dt: datetime, positions=()):
-    if event.presale_start and now_dt < event.presale_start and not (
+    if event.presale_start and now_dt < event.presale_start:
         # An add-on or bundled line goes with its main line, whose voucher decides.
-        positions and Voucher.all_allow_before_presale_start([p.voucher for p in positions if not p.addon_to_id], now_dt)
-    ):
-        raise OrderError(error_messages['not_started'])
+        refusal = Voucher.presale_start_refusal([p.voucher for p in positions if not p.addon_to_id], now_dt) \
+            if positions else 'not_started'
+        if refusal:
+            raise OrderError(error_messages[refusal])
     if event.presale_has_ended:
         raise OrderError(error_messages['ended'])
 
