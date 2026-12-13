@@ -91,10 +91,13 @@ EOF
 serve() {
   setsid env -i "${env_[@]}" "${cap[@]}" "$state/pretix/bin/pretix-manage" runserver --noreload "$listen" \
     </dev/null >>"$state/server.log" 2>&1 &
-  echo $! >"$pid_file"
+  local pid=$!
+  echo "$pid" >"$pid_file"
   for _ in $(seq 120); do
     curl -fs -o /dev/null "http://$listen/" && { echo "preview: http://$listen/nachtschaft/ (events before, headstart, open)"; return 0; }
-    alive || break
+    # Not alive(): until the child has exec'd, its cmdline is still this
+    # script's, without "runserver". The PID was just started, so it is ours.
+    kill -0 "$pid" 2>/dev/null || break
     sleep 0.5
   done
   echo "the server did not start; see $state/server.log" >&2
