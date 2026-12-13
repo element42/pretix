@@ -32,6 +32,20 @@ SENT = 'pretix.plugins.preregistration.sent'
 OPENED = 'pretix.plugins.preregistration.opened'
 
 
+def phase(event, now_dt):
+    """Where the event stands: "off" (switched off, or no sale start or link
+    time), "signup" (before the link time), "headstart" (from the link time to
+    the sale start) or "open" (from the sale start)."""
+    links_at = event.settings.get(PREFIX + 'links_at', as_type=datetime)
+    if not event.settings.get(PREFIX + 'enabled', as_type=bool) or not event.presale_start or not links_at:
+        return 'off'
+    if now_dt < links_at:
+        return 'signup'
+    if now_dt < event.presale_start:
+        return 'headstart'
+    return 'open'
+
+
 def links_sent(event):
     """Whether the event's links have gone out: from then on the link time stays."""
     return LogEntry.objects.filter(event=event, action_type=SENT).exists()

@@ -21,7 +21,11 @@
 #
 from django.urls import re_path
 
-from .views import PreregistrationSettings
+from .views import PreregistrationSettings, SignupView
+
+event_patterns = [
+    re_path(r'^preregistration/$', SignupView.as_view(), name='signup'),
+]
 
 urlpatterns = [
     re_path(r'^control/event/(?P<organizer>[^/]+)/(?P<event>[^/]+)/preregistration/$',

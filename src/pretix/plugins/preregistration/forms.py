@@ -45,6 +45,16 @@ def require_link(value):
             raise ValidationError(_("The text must hold the link: {url}."), code='missing_link')
 
 
+class SignupForm(forms.Form):
+    email = forms.EmailField(
+        label=_("Email"),
+        max_length=254,
+        error_messages={'required': _("Enter your email address.")},
+    )
+    # The honeypot: hidden from people, so only a bot fills it in.
+    website = forms.CharField(required=False)
+
+
 class PreregistrationSettingsForm(SettingsForm):
     preregistration_enabled = forms.BooleanField(
         label=_("Enable preregistration"),
