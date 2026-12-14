@@ -142,30 +142,34 @@ def _pending(event):
     return Preregistration.objects.filter(event=event, sent__isnull=True)
 
 
-def _end(event, start):
-    """When a link is of no more use, so the pass sends and reports nothing
-    after it: the sale end; without one (pretix then sells until the event is
-    switched off) the later of the event's date and the expiry of the links
-    sent when the sending began."""
+def _closed(event, now_dt):
+    """Whether pretix's shop has closed (Event.presale_has_ended, at
+    ``now_dt``): after the sale end; without one, after the event's end or the
+    end of its first day. A link is of no more use then, so the pass sends and
+    reports nothing."""
     if event.presale_end:
-        return event.presale_end
-    return max(event.date_to or event.date_from, start + timedelta(hours=setting(event, 'hours')))
+        return now_dt > event.presale_end
+    if event.date_to:
+        return now_dt > event.date_to
+    return now_dt.astimezone(event.timezone).date() > event.date_from.astimezone(event.timezone).date()
 
 
 def _send_links(event, now_dt, failures):
     start = send_from(event)
     quota = _quota(event)
-    if start is None or now_dt < start or now_dt > _end(event, start) or quota is None:
+    if start is None or now_dt < start or _closed(event, now_dt) or quota is None:
         return 0
     sent = 0
     try:
         for pk in list(_pending(event).order_by('created', 'pk').values_list('pk', flat=True)):
             try:
                 sent += _send_one(event, quota, pk, now_dt)
-            except LockTimeoutException:
+            except LockTimeoutException as e:
                 # The shop is busy: the next pass carries on, rather than waiting
-                # out the lock for each sign-up in turn.
+                # out the lock for each sign-up in turn. Not a failed send: the
+                # report names it only if sign-ups stay without a link.
                 logger.warning('Preregistration: event %s is busy, the next pass carries on', event.pk)
+                failures.append(e)
                 break
             except Exception as e:
                 # One sign-up's failure does not hold up the others; it has no
@@ -220,23 +224,30 @@ def _log_opened(event, now_dt):
 
 def _pending_late(event, now_dt):
     """The sign-ups still without a link once the sending has run for a while,
-    until the links' end (:func:`_end`)."""
+    until the shop closes (:func:`_closed`)."""
     start = send_from(event)
-    if start is None or now_dt < start + PENDING_ALERT or now_dt > _end(event, start):
+    if start is None or now_dt < start + PENDING_ALERT or _closed(event, now_dt):
         return 0
     return _pending(event).count()
 
 
 def _report(event, name, now_dt, failures):
     """The event's problem line, if any. A failed send gives its own line
-    only: its sign-ups are without a link for that reason."""
+    only: its sign-ups are without a link for that reason. A busy shop
+    (a lock timeout) is no failed send: it is named in the line for sign-ups
+    still without a link."""
+    busy = any(isinstance(e, LockTimeoutException) for e in failures)
+    failures = [e for e in failures if not isinstance(e, LockTimeoutException)]
     if failures:
         # The exception's type only: its message may hold an address.
         return '{}: {} link(s) failed to send ({}), see the log; {}'.format(
             name, len(failures), ', '.join(sorted({type(e).__name__ for e in failures})), STOP)
     with scope(organizer=event.organizer):
         if send_from(event) is None:
-            # Enabled with sign-ups, but no sale start or link time: no link would ever go out.
+            # Enabled with sign-ups, but no sale start or link time: no link would
+            # ever go out. Until the shop closes, as for the other lines.
+            if _closed(event, now_dt):
+                return None
             waiting = _pending(event).count()
             if waiting:
                 return ('{}: {} sign-up(s) waiting, but the event has no sale start or link time; '
@@ -248,6 +259,7 @@ def _report(event, name, now_dt, failures):
         causes = ''.join([
             '' if event.live else ', the event is not live',
             '' if _quota(event) else ', no quota is set',
+            ', the shop was too busy to send' if busy else '',
         ])
         return '{}: {} sign-up(s) without a link {} minutes after the sending began{}; {}'.format(
             name, late, int(PENDING_ALERT.total_seconds() // 60), causes, STOP)
@@ -263,16 +275,20 @@ def run_pass(now_dt=None):
         events = list(Event.objects.filter(plugins__contains=PLUGIN).select_related('organizer'))
     problems = []
     for event in events:
-        if PLUGIN not in event.get_plugins() or not setting(event, 'enabled'):
+        if PLUGIN not in event.get_plugins():
             continue
+        # An event series has no sign-up (phase is "off"), so no links.
+        active = setting(event, 'enabled') and not event.has_subevents
         name = '{}/{}'.format(event.organizer.slug, event.slug)
         try:
             failures = []
-            if event.live:
+            if event.live and active:
                 send_links(event, now_dt, failures)
-                release_holds(event, now_dt)
                 log_opened(event, now_dt)
-            problem = _report(event, name, now_dt, failures)
+            # Switched off too: switching off is the reports' advice, and the
+            # holds it leaves still end at the sale start.
+            release_holds(event, now_dt)
+            problem = _report(event, name, now_dt, failures) if active else None
             if problem:
                 problems.append(problem)
         except Exception as e:

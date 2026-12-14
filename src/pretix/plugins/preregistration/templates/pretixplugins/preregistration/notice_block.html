@@ -7,9 +7,10 @@
     code field takes the code from the email, for a link that does not open:
     during the head start the shop has no other place for it. An unknown code
     comes back here (?voucher_invalid) with pretix's message, and the field
-    marked and tied to it, as on pretix's voucher form. As there, the mark
-    follows any refused code (expired, used up, held in carts), and the field
-    comes back empty: pretix's redirect does not carry the code.
+    marked and tied to it while that message shows (marked, signals.py). As
+    on pretix's voucher form, the mark follows any refused code (expired, used
+    up, held in carts), and the field comes back empty: pretix's redirect does
+    not carry the code.
 {% endcomment %}
 <section class="panel" id="preregistration-notice">
     <h2 class="panel-title mb-4">{% trans "The presale for those who signed up is running" %}</h2>
@@ -18,10 +19,10 @@
         {% trans "If you signed up, your personal link is in your email." %}
     </p>
     <form method="get" action="{% eventurl event "presale:event.redeem" %}" class="flex flex-col gap-4">
-        <div class="form-group{% if "voucher_invalid" in request.GET %} has-error{% endif %}">
+        <div class="form-group{% if marked %} has-error{% endif %}">
             <label class="control-label" for="preregistration-code">{% trans "Voucher code" %}</label>
             <input class="form-control" id="preregistration-code" name="voucher" required autocomplete="off"
-                   {% if "voucher_invalid" in request.GET %}aria-invalid="true" aria-describedby="error-message"{% endif %}>
+                   {% if marked %}aria-invalid="true" aria-describedby="error-message"{% endif %}>
         </div>
         <button class="btn-main" type="submit">{% trans "Redeem voucher" %}</button>
     </form>

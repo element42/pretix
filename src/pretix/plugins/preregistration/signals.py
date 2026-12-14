@@ -19,7 +19,7 @@
 # You should have received a copy of the GNU Affero General Public License along with this program.  If not, see
 # <https://www.gnu.org/licenses/>.
 #
-from django.db.models import QuerySet
+from django.contrib import messages
 from django.db.models.signals import pre_delete
 from django.dispatch import receiver
 from django.template.loader import get_template
@@ -71,23 +71,30 @@ def front_page_block(sender, request, subevent=None, **kwargs):
         return get_template('pretixplugins/preregistration/signup_block.html').render(
             {'event': sender, 'form': form}, request)
     if current == 'headstart':
+        # The field is marked only with pretix's message on the page to point at:
+        # a reload keeps ?voucher_invalid, but the message was shown already.
+        marked = 'voucher_invalid' in request.GET and any(
+            m.level == messages.ERROR for m in messages.get_messages(request))
         return get_template('pretixplugins/preregistration/notice_block.html').render(
-            {'event': sender}, request)
+            {'event': sender, 'marked': marked}, request)
     return ''
 
 
 @receiver(pre_delete, sender=Preregistration, dispatch_uid='preregistration_release_on_delete')
-def release_on_delete(sender, instance, origin=None, **kwargs):
+def release_on_delete(sender, instance, **kwargs):
     """A deleted sign-up's link keeps working but holds nothing: the pass knows
     its holds by their sign-up (pass_._holds), so neither the cap nor the
-    release at the sale start would find it. Only when the sign-up itself is
-    deleted, not when its event is."""
-    if not instance.voucher_id:
-        return
-    if not (isinstance(origin, Preregistration) or (isinstance(origin, QuerySet) and origin.model is Preregistration)):
-        return
+    release at the sale start would find it. An event's deletion has removed
+    its vouchers first (Event.delete_sub_objects), so it finds none."""
     with scopes_disabled():
-        voucher = Voucher.objects.filter(pk=instance.voucher_id, tag=TAG, block_quota=True).first()
+        # From the database, under the row's lock, not the object in hand: it
+        # may have been read before its link went out, and a pass sending it
+        # now finishes first.
+        voucher_id = Preregistration.objects.select_for_update().filter(pk=instance.pk).values_list(
+            'voucher_id', flat=True).first()
+        if not voucher_id:
+            return
+        voucher = Voucher.objects.filter(pk=voucher_id, tag=TAG, block_quota=True).first()
         if voucher:
             voucher.block_quota = False
             voucher.save(update_fields=['block_quota'])

@@ -337,3 +337,10 @@ def test_a_sign_up_made_at_the_same_moment_is_confirmed(client, open_event, monk
     r = client.post(url(open_event), {'email': 'Ann@example.org'}, REMOTE_ADDR=VISITOR)
     assert_confirmed(r, open_event)
     assert len(signups(open_event)) == 1
+
+
+@pytest.mark.django_db
+def test_an_event_series_takes_no_sign_ups(client, open_event):
+    open_event.has_subevents = True
+    open_event.save()
+    assert phase(open_event, LINKS_AT - timedelta(days=1)) == 'off'

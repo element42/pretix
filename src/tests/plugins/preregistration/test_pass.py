@@ -668,17 +668,21 @@ def test_no_links_and_no_report_after_the_sale_end(event, quota):
 
 
 @pytest.mark.django_db
-def test_without_a_sale_end_the_report_runs_while_the_first_links_are_valid(event, quota):
-    # An event dated before its sale start (a test event, a same-day sale)
-    # still reports, until the links sent at the link time have expired.
-    sign_up(event, 'ann@example.org')
+def test_without_a_sale_end_the_pass_ends_when_pretix_closes_the_shop(event, quota):
+    # pretix's own end without a sale end: the event's end, or the end of its
+    # first day. Nothing is sent or reported after it.
+    [ann] = sign_up(event, 'ann@example.org')
+    event.date_from = LINKS_AT + timedelta(hours=1)
+    event.save()
     with scopes_disabled():
         quota.delete()
-    event.date_from = LINKS_AT - timedelta(hours=1)
-    event.save()
     [problem] = pass_.run_pass(LINKS_AT + timedelta(minutes=10))
     assert '1 sign-up(s) without a link' in problem
-    assert pass_.run_pass(LINKS_AT + timedelta(hours=48, seconds=1)) == []
+    next_day = datetime(2030, 1, 9, 0, 0, 1, tzinfo=timezone.utc)
+    assert pass_.run_pass(next_day) == []
+    new_quota = set_up(event)
+    assert new_quota and pass_.run_pass(next_day) == []
+    assert fresh(ann).sent is None and not djmail.outbox
 
 
 @pytest.mark.django_db
@@ -700,6 +704,76 @@ def test_the_report_names_a_missing_quota(event, quota):
         quota.delete()
     [problem] = pass_.run_pass(LINKS_AT + timedelta(minutes=10))
     assert ', no quota is set;' in problem
+
+
+@pytest.mark.django_db
+def test_switching_off_still_releases_the_holds_at_the_sale_start(event, quota):
+    # Switching off is the reports' advice: the holds it leaves still end.
+    event.settings.preregistration_reserve = 4
+    [ann] = sign_up(event, 'ann@example.org')
+    pass_.run_pass(AT)
+    assert fresh(ann).voucher.block_quota
+    event.settings.preregistration_enabled = False
+    assert pass_.run_pass(SALE_START) == []
+    assert not fresh(ann).voucher.block_quota
+
+
+@pytest.mark.django_db
+def test_deleting_a_signup_read_before_its_link_releases_the_hold(event, quota):
+    # The object in hand has no voucher yet: the hold is found in the database.
+    event.settings.preregistration_reserve = 4
+    [ann] = sign_up(event, 'ann@example.org')
+    pass_.send_links(event, AT)
+    with scopes_disabled():
+        voucher = fresh(ann).voucher
+        ann.delete()
+        voucher.refresh_from_db()
+        assert not voucher.block_quota
+
+
+@pytest.mark.django_db
+def test_deleting_the_event_logs_no_release(event, quota):
+    # The event's own deletion takes the vouchers with it: nothing to release.
+    event.settings.preregistration_reserve = 4
+    sign_up(event, 'ann@example.org')
+    pass_.send_links(event, AT)
+    with scopes_disabled():
+        before = LogEntry.objects.filter(action_type='pretix.voucher.changed').count()
+        # pretix's own deletion: the event's objects, then the event, which
+        # takes the sign-ups with it.
+        event.delete_sub_objects()
+        event.delete()
+        assert LogEntry.objects.filter(action_type='pretix.voucher.changed').count() == before
+
+
+@pytest.mark.django_db
+def test_a_busy_shop_is_named_in_the_report(event, quota, monkeypatch):
+    sign_up(event, 'ann@example.org')
+
+    def busy(*args):
+        raise LockTimeoutException()
+
+    monkeypatch.setattr(pass_, '_send_one', busy)
+    [problem] = pass_.run_pass(LINKS_AT + timedelta(minutes=10))
+    assert '1 sign-up(s) without a link' in problem and ', the shop was too busy to send' in problem
+
+
+@pytest.mark.django_db
+def test_an_event_series_gets_no_links(event, quota):
+    sign_up(event, 'ann@example.org')
+    event.has_subevents = True
+    event.save()
+    assert pass_.run_pass(LINKS_AT + timedelta(minutes=10)) == []
+    assert not djmail.outbox
+
+
+@pytest.mark.django_db
+def test_an_event_without_a_sale_start_is_reported_until_its_date(event, quota):
+    sign_up(event, 'ann@example.org')
+    event.presale_start = None
+    event.save()
+    assert pass_.run_pass(LINKS_AT)
+    assert pass_.run_pass(event.date_from + timedelta(days=1)) == []
 
 
 @pytest.mark.django_db

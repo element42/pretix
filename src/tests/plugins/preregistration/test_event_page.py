@@ -286,3 +286,13 @@ def test_a_mistyped_code_in_the_notice_says_the_code_is_unknown(client, event, t
     field = doc.select_one('#preregistration-code')
     assert field['aria-invalid'] == 'true'
     assert field['aria-describedby'] == 'error-message' and doc.select_one('#error-message')
+
+
+@pytest.mark.django_db
+def test_the_notice_field_is_marked_only_with_a_message_to_point_at(client, event, ticket):
+    # A reload keeps ?voucher_invalid, but the message has been shown.
+    set_phase(event, 'headstart')
+    path = '/{}/{}/?voucher_invalid'.format(event.organizer.slug, event.slug)
+    doc = BeautifulSoup(client.get(path).content.decode(), 'lxml')
+    field = doc.select_one('#preregistration-code')
+    assert not field.has_attr('aria-invalid') and not field.has_attr('aria-describedby')

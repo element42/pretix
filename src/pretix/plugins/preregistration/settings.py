@@ -50,9 +50,10 @@ def send_from(event):
 def phase(event, now_dt):
     """Where the event stands: "off" (switched off, or no sale start or link
     time), "signup" (before the link time), "headstart" (from the link time to
-    the sale start) or "open" (from the sale start)."""
+    the sale start) or "open" (from the sale start). An event series is "off":
+    a sign-up there would have no date to hold."""
     links_at = setting(event, 'links_at')
-    if not setting(event, 'enabled') or not event.presale_start or not links_at:
+    if not setting(event, 'enabled') or event.has_subevents or not event.presale_start or not links_at:
         return 'off'
     # The sale start first: the event's own settings may move it before the
     # link time, and from then on the sale is open.
