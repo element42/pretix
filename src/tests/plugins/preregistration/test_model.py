@@ -96,7 +96,7 @@ def test_email_normalization_is_shared():
 @pytest.mark.django_db
 def test_plugin_is_listed_for_events(event):
     plugin = event.get_available_plugins()['pretix.plugins.preregistration']
-    assert (str(plugin.name), plugin.category) == ('Preregistration', 'FEATURE')
+    assert (str(plugin.name), plugin.category, str(plugin.author)) == ('Preregistration', 'FEATURE', 'Nachtschaft')
     assert str(plugin.description) == 'Visitors sign up before the sale and get a personal link before the public sale opens.'
 
 

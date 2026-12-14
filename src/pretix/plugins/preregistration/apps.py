@@ -31,6 +31,7 @@ class PreregistrationApp(AppConfig):
 
     class PretixPluginMeta:
         name = _("Preregistration")
+        author = "Nachtschaft"
         category = 'FEATURE'
         version = version
         description = _("Visitors sign up before the sale and get a personal link before the public sale opens.")

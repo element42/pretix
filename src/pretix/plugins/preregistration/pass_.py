@@ -37,12 +37,13 @@ from pretix.base.services.locking import LockTimeoutException, lock_objects
 from pretix.base.services.mail import mail
 from pretix.multidomain.urlreverse import eventreverse_absolute
 
+from .apps import PreregistrationApp
 from .models import Preregistration
 from .settings import OPENED, PREFIX, SENT, TAG, send_from, setting
 
 logger = logging.getLogger(__name__)
 
-PLUGIN = 'pretix.plugins.preregistration'
+PLUGIN = PreregistrationApp.name
 
 # Sign-ups still without a link this long after the sending began are a
 # problem the command reports, so the host alerts.

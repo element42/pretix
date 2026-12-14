@@ -23,6 +23,7 @@ import re
 from datetime import datetime, timezone
 
 import pytest
+from bs4 import BeautifulSoup
 from django.utils import translation
 from django.utils.formats import date_format
 from django.utils.timezone import localtime
@@ -211,3 +212,26 @@ def test_page_shows_sale_start_and_quota_products(logged_in_client, event, quota
     assert 'Regular ticket' in content
     with translation.override('en'):
         assert date_format(localtime(SALE_START, event.timezone), 'SHORT_DATETIME_FORMAT') in content
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('day,time,instant', [
+    # Winter time: UTC+1.
+    ('2030-01-08', '15:00:00', datetime(2030, 1, 8, 14, 0, tzinfo=timezone.utc)),
+    # The night of the March change (31 March 2030, 02:00 becomes 03:00): before and after.
+    ('2030-03-31', '01:30:00', datetime(2030, 3, 31, 0, 30, tzinfo=timezone.utc)),
+    ('2030-03-31', '03:30:00', datetime(2030, 3, 31, 1, 30, tzinfo=timezone.utc)),
+])
+def test_link_time_is_the_events_local_time(logged_in_client, event, quota, day, time, instant):
+    event.settings.timezone = 'Europe/Amsterdam'
+    event.presale_start = datetime(2030, 4, 1, 15, 0, tzinfo=timezone.utc)
+    event.save()
+    r = logged_in_client.post(url(event), form_data(
+        quota, preregistration_links_at_0=day, preregistration_links_at_1=time))
+    assert r.status_code == 302
+    assert settings_of(event).preregistration_links_at == instant
+    # The page shows it back as entered.
+    doc = BeautifulSoup(logged_in_client.get(url(event)).content.decode(), 'lxml')
+    shown = (doc.select_one('input[name="preregistration_links_at_0"]')['value'],
+             doc.select_one('input[name="preregistration_links_at_1"]')['value'])
+    assert shown == (day, time)
