@@ -19,9 +19,10 @@
 # You should have received a copy of the GNU Affero General Public License along with this program.  If not, see
 # <https://www.gnu.org/licenses/>.
 #
-"""The pass: from the link time on, each sign-up gets its personal link; once
-the sale start has passed, the opening is logged. pretix's periodic task runs
-it every minute (tasks.py)."""
+"""The pass: from the link time (or an earlier sale start) on, each sign-up
+gets its personal link; once the sale start has passed, the links' holds are
+released and the opening is logged. The command `preregistration_pass` runs
+it every minute, on its own timer."""
 import logging
 from datetime import timedelta
 
@@ -32,30 +33,30 @@ from django_scopes import scope, scopes_disabled
 
 from pretix.base.i18n import language
 from pretix.base.models import Event, Voucher
-from pretix.base.services.locking import lock_objects
+from pretix.base.services.locking import LockTimeoutException, lock_objects
 from pretix.base.services.mail import mail
 from pretix.multidomain.urlreverse import eventreverse_absolute
 
 from .models import Preregistration
-from .settings import OPENED, PREFIX, SENT, TAG
+from .settings import OPENED, PREFIX, SENT, TAG, send_from, setting
 
 logger = logging.getLogger(__name__)
 
 PLUGIN = 'pretix.plugins.preregistration'
 
-
-def _setting(event, name):
-    return event.settings.get(PREFIX + name)
+# Sign-ups still without a link this long after the sending began are a
+# problem the command reports, so the host alerts.
+PENDING_ALERT = timedelta(minutes=10)
 
 
 def _quota(event):
-    pk = event.settings.get(PREFIX + 'quota', as_type=int)
+    pk = setting(event, 'quota')
     return event.quotas.filter(pk=pk).first() if pk else None
 
 
-def _reserved(event, quota):
-    """The tickets the event's links hold in the quota so far."""
-    total = Voucher.objects.filter(event=event, quota=quota, tag=TAG, block_quota=True).aggregate(
+def _reserved(event):
+    """The tickets the event's links hold so far, whatever their quota."""
+    total = Voucher.objects.filter(event=event, tag=TAG, block_quota=True).aggregate(
         total=Sum('max_usages'))['total']
     return total or 0
 
@@ -67,22 +68,27 @@ def _has_room(quota, count):
 
 
 def _send_one(event, quota, pk, now_dt):
-    """One sign-up's link, in its own transaction under the event's lock: the
+    """One sign-up's link, in its own transaction under the quota's lock: the
     voucher, the `sent` time and the email go together or not at all. Returns
     whether it sent."""
-    uses = event.settings.get(PREFIX + 'uses', as_type=int)
-    hours = event.settings.get(PREFIX + 'hours', as_type=int)
-    cap = event.settings.get(PREFIX + 'reserve', as_type=int)
+    uses, hours, cap = setting(event, 'uses'), setting(event, 'hours'), setting(event, 'reserve')
+    # Each link's own time, so the last links of a long pass are valid for
+    # their full hours too.
+    at = max(now_dt, now())
+    is_open = at >= event.presale_start
     with transaction.atomic():
-        lock_objects([event])
-        # Re-read under the lock: another pass may have linked it, or it was deleted.
+        # The quota: the cap and the room depend on it. The event only shared,
+        # as the shop's carts and orders take it, so a send does not stop them.
+        lock_objects([quota], shared_lock_objects=[event])
+        # Re-read under the lock: another pass may have sent it, or it was deleted.
         signup = Preregistration.objects.select_for_update().filter(pk=pk).first()
-        if signup is None or signup.voucher_id:
+        if signup is None or signup.sent:
             return False
         # Counted under the lock, so overlapping passes cannot exceed the cap.
-        hold = _reserved(event, quota) + uses <= cap and _has_room(quota, uses)
+        # After the sale start a link holds nothing: the holds are released then.
+        hold = not is_open and _reserved(event) + uses <= cap and _has_room(quota, uses)
         voucher = Voucher.objects.create(
-            event=event, quota=quota, max_usages=uses, valid_until=now_dt + timedelta(hours=hours),
+            event=event, quota=quota, max_usages=uses, valid_until=at + timedelta(hours=hours),
             allow_before_presale_start=True, block_quota=hold, tag=TAG,
             # No address here: it stays with the sign-up, so deleting that removes it.
             comment='Preregistration',
@@ -92,7 +98,7 @@ def _send_one(event, quota, pk, now_dt):
             'allow_before_presale_start': True, 'block_quota': hold, 'tag': TAG,
             'source': 'preregistration',
         })
-        signup.voucher, signup.sent = voucher, now_dt
+        signup.voucher, signup.sent = voucher, at
         signup.save(update_fields=['voucher', 'sent'])
         with language(signup.locale, event.settings.region):
             context = {
@@ -102,34 +108,45 @@ def _send_one(event, quota, pk, now_dt):
                 'uses': str(uses),
                 'hours': str(hours),
             }
+        text = 'text_open' if is_open else 'text_reserved' if hold else 'text'
         # Inside the transaction: pretix queues the email when it commits, and
         # a failure here leaves the sign-up without a link for the next pass.
+        # Sensitive: the link is a bearer link, so no BCC copy and no body in the log.
         mail(
-            signup.email, _setting(event, 'subject'),
-            _setting(event, 'text_reserved' if hold else 'text'),
-            context, event=event, locale=signup.locale,
+            signup.email, setting(event, 'subject'), setting(event, text),
+            context, event=event, locale=signup.locale, sensitive=True,
         )
     return True
 
 
 def send_links(event, now_dt):
-    """From the link time on, each sign-up without a link gets one, oldest
-    first. Sending does not stop at the sale start, so a sign-up a pass missed
-    still gets its link. Returns the number of links sent."""
+    """From the link time, or an earlier sale start, each sign-up without a
+    link gets one, oldest first. Sending does not stop at the sale start, so a
+    sign-up a pass missed still gets its link. Returns the number sent."""
     with scope(organizer=event.organizer):
         return _send_links(event, now_dt)
 
 
+def _pending(event):
+    # Sent is the `sent` time, not the voucher: deleting a voucher revokes the
+    # link and sends no new one.
+    return Preregistration.objects.filter(event=event, sent__isnull=True)
+
+
 def _send_links(event, now_dt):
-    links_at = _setting(event, 'links_at')
+    start = send_from(event)
     quota = _quota(event)
-    if not event.presale_start or not links_at or now_dt < links_at or quota is None:
+    if start is None or now_dt < start or quota is None:
         return 0
-    pending = Preregistration.objects.filter(event=event, voucher__isnull=True).order_by('created', 'pk')
     sent = 0
-    for pk in list(pending.values_list('pk', flat=True)):
+    for pk in list(_pending(event).order_by('created', 'pk').values_list('pk', flat=True)):
         try:
             sent += _send_one(event, quota, pk, now_dt)
+        except LockTimeoutException:
+            # The shop is busy: the next pass carries on, rather than waiting
+            # out the lock for each sign-up in turn.
+            logger.warning('Preregistration: event %s is busy, the next pass carries on', event.pk)
+            break
         except Exception:
             # One sign-up's failure does not hold up the others; it has no
             # link, so the next pass tries again.
@@ -137,6 +154,23 @@ def _send_links(event, now_dt):
     if sent:
         event.log_action(SENT, data={'count': sent})
     return sent
+
+
+def release_holds(event, now_dt):
+    """Once the sale start has passed, the links hold no tickets from the
+    public sale; they keep working for their hours. Returns the number released."""
+    with scope(organizer=event.organizer):
+        if not event.presale_start or now_dt < event.presale_start:
+            return 0
+        released = 0
+        for voucher in Voucher.objects.filter(event=event, tag=TAG, block_quota=True):
+            voucher.block_quota = False
+            voucher.save(update_fields=['block_quota'])
+            voucher.log_action('pretix.voucher.changed', data={
+                'block_quota': False, 'source': 'preregistration',
+            })
+            released += 1
+        return released
 
 
 def log_opened(event, now_dt):
@@ -148,25 +182,43 @@ def log_opened(event, now_dt):
 
 def _log_opened(event, now_dt):
     start = event.presale_start
-    if not start or now_dt < start or _setting(event, 'opened') == start:
+    if not start or now_dt < start or setting(event, 'opened') == start:
         return False
     event.log_action(OPENED, data={'presale_start': start.isoformat()})
     event.settings.set(PREFIX + 'opened', start)
     return True
 
 
+def _pending_late(event, now_dt):
+    """The sign-ups still without a link once the sending has run for a while."""
+    with scope(organizer=event.organizer):
+        start = send_from(event)
+        if start is None or now_dt < start + PENDING_ALERT:
+            return 0
+        return _pending(event).count()
+
+
 def run_pass(now_dt=None):
     """The pass over every live event with the plugin on and preregistration
-    enabled. One event's failure is logged; the others carry on, and the next
-    pass tries it again."""
+    enabled. One event's failure does not stop the others. Returns the
+    problems, one line per event, for the command to report."""
     now_dt = now_dt or now()
     with scopes_disabled():
         events = list(Event.objects.filter(live=True, plugins__contains=PLUGIN).select_related('organizer'))
+    problems = []
     for event in events:
-        if PLUGIN not in event.get_plugins() or not event.settings.get(PREFIX + 'enabled', as_type=bool):
+        if PLUGIN not in event.get_plugins() or not setting(event, 'enabled'):
             continue
+        name = '{}/{}'.format(event.organizer.slug, event.slug)
         try:
             send_links(event, now_dt)
+            release_holds(event, now_dt)
             log_opened(event, now_dt)
-        except Exception:
+            late = _pending_late(event, now_dt)
+            if late:
+                problems.append('{}: {} sign-up(s) without a link {} minutes after the sending began'.format(
+                    name, late, int(PENDING_ALERT.total_seconds() // 60)))
+        except Exception as e:
             logger.exception('Preregistration: the pass for event %s failed', event.pk)
+            problems.append('{}: the pass failed: {}'.format(name, e))
+    return problems

@@ -87,8 +87,8 @@ class PreregistrationSettingsForm(SettingsForm):
     )
     preregistration_reserve = forms.IntegerField(
         label=_("Reserved tickets"),
-        help_text=_("The oldest sign-ups' links hold their tickets for the link's hours, up to this many "
-                    "tickets in all. Later links hold nothing. 0: no link holds tickets."),
+        help_text=_("The oldest sign-ups' links hold their tickets until the public sale start, up to "
+                    "this many tickets in all. Later links hold nothing. 0: no link holds tickets."),
         min_value=0,
     )
     preregistration_subject = I18nFormField(
@@ -106,6 +106,12 @@ class PreregistrationSettingsForm(SettingsForm):
     preregistration_text_reserved = I18nFormField(
         label=_("Email text for a link that holds tickets"),
         help_text=PLACEHOLDERS,
+        widget=I18nTextarea,
+        validators=[PlaceholderValidator(TEXT_PLACEHOLDERS), require_link],
+    )
+    preregistration_text_open = I18nFormField(
+        label=_("Email text for a link sent after the sale start"),
+        help_text=_("For a sign-up whose link goes out once the public sale is open. ") + PLACEHOLDERS,
         widget=I18nTextarea,
         validators=[PlaceholderValidator(TEXT_PLACEHOLDERS), require_link],
     )

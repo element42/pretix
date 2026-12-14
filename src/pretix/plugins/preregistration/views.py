@@ -36,7 +36,7 @@ from pretix.multidomain.urlreverse import eventreverse
 
 from .forms import PreregistrationSettingsForm, SignupForm
 from .models import Preregistration
-from .settings import phase
+from .settings import phase, setting
 
 CONFIRMED = _("You are signed up. We will email you a personal link before the public sale.")
 CLOSED = _("Signing up has closed.")
@@ -58,7 +58,7 @@ class PreregistrationSettings(EventSettingsViewMixin, EventSettingsFormView):
         event = self.request.event
         # The saved quota, not a posted one: after a refused save the page shows
         # what the links are for now.
-        pk = event.settings.preregistration_quota
+        pk = setting(event, 'quota')
         quota = event.quotas.filter(pk=pk).first() if pk else None
         ctx['quota'] = quota
         ctx['quota_items'] = list(quota.items.order_by('position', 'pk')) if quota else []

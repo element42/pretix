@@ -19,13 +19,17 @@
 # You should have received a copy of the GNU Affero General Public License along with this program.  If not, see
 # <https://www.gnu.org/licenses/>.
 #
-from django.dispatch import receiver
+from django.core.management.base import BaseCommand, CommandError
 
-from pretix.base.signals import periodic_task
-
-from . import pass_
+from pretix.plugins.preregistration import pass_
 
 
-@receiver(periodic_task, dispatch_uid='preregistration_pass')
-def run_the_pass(sender, **kwargs):
-    pass_.run_pass()
+class Command(BaseCommand):
+    help = ("Sends the preregistration links that are due, releases the links' holds at the sale "
+            "start and logs the opening. Fails when an event's pass failed or sign-ups are still "
+            "without a link, so the timer's unit fails and the host alerts.")
+
+    def handle(self, *args, **options):
+        problems = pass_.run_pass()
+        if problems:
+            raise CommandError('Preregistration: ' + '; '.join(problems))

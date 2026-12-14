@@ -24,14 +24,18 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from bs4 import BeautifulSoup
 from django.core import mail as djmail
+from django.core.management import CommandError, call_command
 from django.utils.timezone import now
 from django_scopes import scopes_disabled
 
 from pretix.base.models import LogEntry, Voucher
+from pretix.base.services.locking import LockTimeoutException
 from pretix.base.signals import periodic_task
-from pretix.plugins.preregistration import pass_, tasks
+from pretix.plugins.preregistration import pass_
 from pretix.plugins.preregistration.models import Preregistration
-from pretix.plugins.preregistration.settings import OPENED, SENT, TAG
+from pretix.plugins.preregistration.settings import (
+    OPENED, SENT, TAG, links_sent,
+)
 
 from .conftest import SALE_START
 
@@ -196,12 +200,14 @@ def test_pass_rechecks_the_signup_under_the_lock(event, quota, monkeypatch):
             # Another pass links bob after this one chose him, before its lock.
             with scopes_disabled():
                 Preregistration.objects.filter(pk=bob.pk).update(voucher=other, sent=AT)
-        calls.append(objects)
+        calls.append((objects, kwargs))
         return locked(objects, **kwargs)
 
     monkeypatch.setattr(pass_, 'lock_objects', lock)
     assert pass_.send_links(event, AT) == 1
-    assert calls[0] == [event]
+    # The quota, which the cap and the room depend on; the event only shared,
+    # as the shop's carts and orders take it.
+    assert calls[0] == ([quota], {'shared_lock_objects': [event]})
     assert fresh(bob).voucher == other
     assert [m.to for m in djmail.outbox] == [['ann@example.org']]
 
@@ -322,17 +328,6 @@ def test_disabled_or_inactive_event_is_skipped(event, quota, how):
 
 
 @pytest.mark.django_db
-def test_periodic_task_runs_the_pass(monkeypatch):
-    # Connected to pretix's periodic task (sending the signal itself would run
-    # pretix's other receivers too, some of them over the network).
-    assert any(key[0] == 'preregistration_pass' for key, *_ in periodic_task.receivers)
-    calls = []
-    monkeypatch.setattr(pass_, 'run_pass', lambda *a, **k: calls.append(a))
-    tasks.run_the_pass(sender=None)
-    assert calls == [()]
-
-
-@pytest.mark.django_db
 def test_link_page_lists_tickets_with_items_hidden_before_start(client, event, quota):
     event.settings.show_items_outside_presale_period = False
     event.settings.preregistration_links_at = now() - timedelta(hours=1)
@@ -367,3 +362,165 @@ def test_signup_deleted_before_the_lock_is_skipped_quietly(event, quota, monkeyp
     assert [m.to for m in djmail.outbox] == [['ann@example.org']]
     assert len(vouchers(event)) == 1
     assert not [r for r in caplog.records if r.levelname == 'ERROR']
+
+
+@pytest.mark.django_db
+def test_a_deleted_voucher_does_not_send_again(event, quota):
+    # Deleting a link's voucher revokes the link; it does not send a new one.
+    [ann] = sign_up(event, 'ann@example.org')
+    pass_.send_links(event, AT)
+    with scopes_disabled():
+        fresh(ann).voucher.delete()
+    assert pass_.send_links(event, AT + timedelta(minutes=1)) == 0
+    assert len(djmail.outbox) == 1
+
+
+@pytest.mark.django_db
+def test_link_email_goes_to_no_bcc_address(event, quota):
+    event.settings.mail_bcc = 'archive@example.org'
+    sign_up(event, 'ann@example.org')
+    pass_.send_links(event, AT)
+    [m] = djmail.outbox
+    assert m.bcc == []
+
+
+@pytest.mark.django_db
+def test_links_go_out_from_an_earlier_sale_start(event, quota):
+    # The sale start moved before the link time: sign-up closed then, so the links go out then.
+    start = LINKS_AT - timedelta(days=1)
+    event.presale_start = start
+    event.save()
+    sign_up(event, 'ann@example.org')
+    assert pass_.send_links(event, start - timedelta(seconds=1)) == 0
+    assert pass_.send_links(event, start) == 1
+
+
+@pytest.mark.django_db
+def test_link_after_the_sale_start_holds_nothing_and_says_the_sale_is_open(event, quota):
+    event.settings.preregistration_reserve = 8
+    [ann] = sign_up(event, 'ann@example.org')
+    pass_.send_links(event, SALE_START + timedelta(hours=1))
+    assert not fresh(ann).voucher.block_quota
+    body = djmail.outbox[0].body
+    assert 'The ticket sale for Dummy is open' in body
+    assert 'before the sale opens to everyone' not in body
+
+
+@pytest.mark.django_db
+def test_holds_are_released_at_the_sale_start(event, quota):
+    event.settings.preregistration_reserve = 4
+    [ann] = sign_up(event, 'ann@example.org')
+    pass_.send_links(event, AT)
+    assert fresh(ann).voucher.block_quota
+    assert pass_.release_holds(event, SALE_START - timedelta(seconds=1)) == 0
+    assert fresh(ann).voucher.block_quota
+    assert pass_.release_holds(event, SALE_START) == 1
+    v = fresh(ann).voucher
+    assert not v.block_quota and v.valid_until == AT + timedelta(hours=48)
+    with scopes_disabled():
+        assert LogEntry.objects.filter(action_type='pretix.voucher.changed', object_id=v.pk).count() == 1
+    assert pass_.release_holds(event, SALE_START + timedelta(minutes=1)) == 0
+
+
+@pytest.mark.django_db
+def test_run_pass_releases_the_holds(event, quota):
+    event.settings.preregistration_reserve = 4
+    [ann] = sign_up(event, 'ann@example.org')
+    pass_.run_pass(AT)
+    pass_.run_pass(SALE_START)
+    assert not fresh(ann).voucher.block_quota
+
+
+@pytest.mark.django_db
+def test_cap_counts_holds_whatever_their_quota(event, quota):
+    event.settings.preregistration_reserve = 4
+    with scopes_disabled():
+        before = event.quotas.create(name='Before', size=10)
+        Voucher.objects.create(event=event, quota=before, tag=TAG, max_usages=4, block_quota=True)
+    [ann] = sign_up(event, 'ann@example.org')
+    pass_.send_links(event, AT)
+    assert not fresh(ann).voucher.block_quota
+
+
+@pytest.mark.django_db
+def test_each_link_counts_from_its_own_time(event, quota, monkeypatch):
+    # A long pass: the later links are valid for their full hours too.
+    [ann] = sign_up(event, 'ann@example.org')
+    later = AT + timedelta(minutes=5)
+    monkeypatch.setattr(pass_, 'now', lambda: later)
+    pass_.send_links(event, AT)
+    s = fresh(ann)
+    assert s.sent == later and s.voucher.valid_until == later + timedelta(hours=48)
+
+
+@pytest.mark.django_db
+def test_a_lock_timeout_stops_the_events_sending(event, quota, monkeypatch, caplog):
+    sign_up(event, 'ann@example.org', 'bob@example.org')
+    calls = []
+
+    def busy(objects, **kwargs):
+        calls.append(objects)
+        raise LockTimeoutException()
+
+    monkeypatch.setattr(pass_, 'lock_objects', busy)
+    assert pass_.send_links(event, AT) == 0
+    assert len(calls) == 1
+    assert len([r for r in caplog.records if r.levelname == 'WARNING']) == 1
+    assert not [r for r in caplog.records if r.levelname == 'ERROR']
+
+
+@pytest.mark.django_db
+def test_links_sent_by_the_signups_sent_time(event, quota):
+    # A pass stopped before its log entry has still sent links.
+    [ann] = sign_up(event, 'ann@example.org')
+    assert not links_sent(event)
+    with scopes_disabled():
+        Preregistration.objects.filter(pk=ann.pk).update(sent=AT)
+    assert links_sent(event)
+
+
+@pytest.mark.django_db
+def test_run_pass_reports_nothing_when_all_is_well(event, quota):
+    sign_up(event, 'ann@example.org')
+    assert pass_.run_pass(AT) == []
+
+
+@pytest.mark.django_db
+def test_run_pass_reports_signups_pending_ten_minutes_after_the_link_time(event, quota):
+    sign_up(event, 'ann@example.org')
+    with scopes_disabled():
+        quota.delete()
+    assert pass_.run_pass(LINKS_AT + timedelta(minutes=9)) == []
+    [problem] = pass_.run_pass(LINKS_AT + timedelta(minutes=10))
+    assert 'dummy' in problem and '1 sign-up' in problem
+
+
+@pytest.mark.django_db
+def test_run_pass_reports_a_failing_event(event, quota, monkeypatch):
+    def failing(ev, now_dt):
+        raise RuntimeError('broken event')
+
+    monkeypatch.setattr(pass_, 'send_links', failing)
+    [problem] = pass_.run_pass(AT)
+    assert 'dummy' in problem and 'broken event' in problem
+
+
+@pytest.mark.django_db
+def test_command_runs_the_pass(monkeypatch):
+    calls = []
+    monkeypatch.setattr(pass_, 'run_pass', lambda: calls.append(1) or [])
+    call_command('preregistration_pass')
+    assert calls == [1]
+
+
+@pytest.mark.django_db
+def test_command_fails_on_a_problem(monkeypatch):
+    # A failing unit is how the host alerts.
+    monkeypatch.setattr(pass_, 'run_pass', lambda: ['dummy/dummy: 1 sign-up without a link'])
+    with pytest.raises(CommandError, match='1 sign-up without a link'):
+        call_command('preregistration_pass')
+
+
+def test_pass_is_not_on_pretixs_periodic_task():
+    # Its own timer runs it; runperiodic would swallow its failures.
+    assert not any(key[0] == 'preregistration_pass' for key, *_ in periodic_task.receivers)

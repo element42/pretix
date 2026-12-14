@@ -21,6 +21,7 @@
 #
 from datetime import datetime
 
+from django_scopes import scopes_disabled
 from i18nfield.strings import LazyI18nString
 
 from pretix.base.models import LogEntry
@@ -32,12 +33,26 @@ SENT = 'pretix.plugins.preregistration.sent'
 OPENED = 'pretix.plugins.preregistration.opened'
 
 
+def setting(event, name):
+    """The event's preregistration setting `name`, typed by its default below."""
+    return event.settings.get(PREFIX + name)
+
+
+def send_from(event):
+    """When the links go out: the link time, or the sale start if that moved
+    earlier (sign-up closes then too). None without either."""
+    links_at = setting(event, 'links_at')
+    if not links_at or not event.presale_start:
+        return None
+    return min(links_at, event.presale_start)
+
+
 def phase(event, now_dt):
     """Where the event stands: "off" (switched off, or no sale start or link
     time), "signup" (before the link time), "headstart" (from the link time to
     the sale start) or "open" (from the sale start)."""
-    links_at = event.settings.get(PREFIX + 'links_at', as_type=datetime)
-    if not event.settings.get(PREFIX + 'enabled', as_type=bool) or not event.presale_start or not links_at:
+    links_at = setting(event, 'links_at')
+    if not setting(event, 'enabled') or not event.presale_start or not links_at:
         return 'off'
     # The sale start first: the event's own settings may move it before the
     # link time, and from then on the sale is open.
@@ -49,8 +64,16 @@ def phase(event, now_dt):
 
 
 def links_sent(event):
-    """Whether the event's links have gone out: from then on the link time stays."""
-    return LogEntry.objects.filter(event=event, action_type=SENT).exists()
+    """Whether the event's links have gone out: from then on the link time
+    stays. A sign-up's `sent` time says so even when a pass stopped before its
+    log entry; the log entry still says so once the sign-ups are deleted."""
+    from .models import Preregistration
+
+    with scopes_disabled():
+        return (
+            Preregistration.objects.filter(event=event, sent__isnull=False).exists()
+            or LogEntry.objects.filter(event=event, action_type=SENT).exists()
+        )
 
 
 # The defaults in pretix's languages, formal and informal, as pretix's own
@@ -166,6 +189,55 @@ TEXT_RESERVED = LazyI18nString({
         'See you there!'
     ),
 })
+# A link sent once the public sale is open, because a pass was missed or the
+# sale start moved earlier: it holds nothing and opens nothing early.
+TEXT_OPEN = LazyI18nString({
+    'nl': (
+        'Hallo,\n\n'
+        'U staat ingeschreven voor de voorregistratie van {event}. De ticketverkoop voor {event} '
+        'is open, en met uw persoonlijke link koopt u tot {uses} tickets:\n\n'
+        '{url}\n\n'
+        'De link is {hours} uur geldig. U kunt in de ticketshop ook de code '
+        '{code} invullen.\n\n'
+        'Tot ziens!'
+    ),
+    'nl-informal': (
+        'Hallo,\n\n'
+        'Je staat ingeschreven voor de voorregistratie van {event}. De ticketverkoop voor {event} '
+        'is open, en met je persoonlijke link koop je tot {uses} tickets:\n\n'
+        '{url}\n\n'
+        'De link is {hours} uur geldig. Je kunt in de ticketshop ook de code '
+        '{code} invullen.\n\n'
+        'Tot dan!'
+    ),
+    'de': (
+        'Guten Tag,\n\n'
+        'Sie sind zur Vorregistrierung für {event} angemeldet. Der Ticketverkauf für {event} '
+        'ist geöffnet, und mit Ihrem persönlichen Link kaufen Sie bis zu {uses} Tickets:\n\n'
+        '{url}\n\n'
+        'Der Link ist {hours} Stunden gültig. Sie können im Ticketshop auch den '
+        'Code {code} eingeben.\n\n'
+        'Wir freuen uns auf Sie!'
+    ),
+    'de-informal': (
+        'Hallo,\n\n'
+        'du bist zur Vorregistrierung für {event} angemeldet. Der Ticketverkauf für {event} '
+        'ist geöffnet, und mit deinem persönlichen Link kaufst du bis zu {uses} Tickets:\n\n'
+        '{url}\n\n'
+        'Der Link ist {hours} Stunden gültig. Du kannst im Ticketshop auch den '
+        'Code {code} eingeben.\n\n'
+        'Bis dann!'
+    ),
+    'en': (
+        'Hello,\n\n'
+        'You have preregistered for {event}. The ticket sale for {event} is open, and with '
+        'your personal link you can buy up to {uses} tickets:\n\n'
+        '{url}\n\n'
+        'The link is valid for {hours} hours. You can also enter the code {code} '
+        'in the ticket shop.\n\n'
+        'See you there!'
+    ),
+})
 
 settings_hierarkey.add_default(PREFIX + 'enabled', False, bool)
 settings_hierarkey.add_default(PREFIX + 'links_at', None, datetime)
@@ -177,3 +249,4 @@ settings_hierarkey.add_default(PREFIX + 'opened', None, datetime)
 settings_hierarkey.add_default(PREFIX + 'subject', SUBJECT, LazyI18nString)
 settings_hierarkey.add_default(PREFIX + 'text', TEXT, LazyI18nString)
 settings_hierarkey.add_default(PREFIX + 'text_reserved', TEXT_RESERVED, LazyI18nString)
+settings_hierarkey.add_default(PREFIX + 'text_open', TEXT_OPEN, LazyI18nString)

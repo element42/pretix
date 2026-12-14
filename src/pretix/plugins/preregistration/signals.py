@@ -28,7 +28,6 @@ from django.utils.translation import gettext_lazy as _
 from pretix.control.signals import nav_event_settings
 from pretix.presale.signals import front_page_top
 
-from . import tasks  # NOQA: connects the pass to pretix's periodic task
 from .forms import SignupForm
 # The importing of settings also registers the plugin's settings defaults.
 from .settings import phase

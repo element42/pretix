@@ -61,6 +61,7 @@ def form_data(quota, **changes):
         'preregistration_subject_0': 'Your link for {event}',
         'preregistration_text_0': 'Go to {url}, code {code}, {uses} tickets, {hours} hours.',
         'preregistration_text_reserved_0': 'Held: {url}, code {code}, {uses} tickets, {hours} hours.',
+        'preregistration_text_open_0': 'Open: {url}, code {code}, {uses} tickets, {hours} hours.',
     }
     data.update(changes)
     return {k: v for k, v in data.items() if v is not None}
@@ -161,6 +162,7 @@ def test_saves_disabled_without_sale_start_link_time_or_quota(logged_in_client, 
     ('preregistration_text_reserved_0', 'Held: {url} {code', 'There is an error with your placeholder syntax.'),
     ('preregistration_subject_0', 'Your link: {url}', 'Invalid placeholder: {url}'),
     ('preregistration_text_0', 'Use code {code} in the shop.', 'The text must hold the link: {url}.'),
+    ('preregistration_text_open_0', 'Open: code {code}.', 'The text must hold the link: {url}.'),
     ('preregistration_text_reserved_0', 'Held for you: code {code}.', 'The text must hold the link: {url}.'),
 ])
 def test_refuses_texts_with_wrong_placeholders(logged_in_client, event, quota, field, value, message):
