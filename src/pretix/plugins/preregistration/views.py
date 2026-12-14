@@ -19,6 +19,8 @@
 # You should have received a copy of the GNU Affero General Public License along with this program.  If not, see
 # <https://www.gnu.org/licenses/>.
 #
+import ipaddress
+
 from django.contrib import messages
 from django.shortcuts import redirect
 from django.urls import reverse
@@ -31,10 +33,10 @@ from pretix.base.models import Event
 from pretix.control.views.event import (
     EventSettingsFormView, EventSettingsViewMixin,
 )
-from pretix.helpers.ratelimit import rate_limit
+from pretix.helpers.ratelimit import _get_ip, rate_limit
 from pretix.multidomain.urlreverse import eventreverse
 
-from .forms import PreregistrationSettingsForm, SignupForm
+from .forms import SESSION_KEY, PreregistrationSettingsForm, SignupForm
 from .models import Preregistration
 from .settings import phase, setting
 
@@ -45,6 +47,19 @@ CLOSED = _("Signing up has closed.")
 # address can sign up a few people.
 SIGNUPS_PER_IP = 5
 SIGNUP_WINDOW = 3600
+
+
+def client_network(request):
+    """What the rate limit counts per: the visitor's address, or for IPv6 its
+    /64, which one visitor holds whole. None when pretix cannot tell the
+    address, as its own rate limit then does not limit."""
+    ip = _get_ip(request)
+    if ip is None:
+        return None
+    address = ipaddress.ip_address(ip)
+    if address.version == 6:
+        return str(ipaddress.ip_network((address, 64), strict=False))
+    return ip
 
 
 class PreregistrationSettings(EventSettingsViewMixin, EventSettingsFormView):
@@ -75,7 +90,9 @@ class PreregistrationSettings(EventSettingsViewMixin, EventSettingsFormView):
 class SignupView(View):
     """The sign-up block's POST. It goes back to the event page with a message, and
     never says whether the address was new: a sign-up that trips the honeypot or
-    the rate limit gets the same confirmation, and nothing is stored."""
+    the rate limit gets the same confirmation, and nothing is stored. A refused
+    address goes back to the block, which shows it with its error at the field.
+    Only a new address counts towards the limit."""
     http_method_names = ['post']
 
     def post(self, request, *args, **kwargs):
@@ -89,15 +106,19 @@ class SignupView(View):
             messages.error(request, CLOSED)
             return back
         if not form.is_valid():
-            messages.error(request, form.errors['email'][0])
+            request.session[SESSION_KEY] = {'event': event.pk, 'email': form.data.get('email', '')}
             return back
-        if rate_limit('preregistration', event.pk, include_ip_from_request=request,
-                      max_num=SIGNUPS_PER_IP, expire_time=SIGNUP_WINDOW):
+        email = Preregistration.normalize_email(form.cleaned_data['email'])
+        if Preregistration.objects.filter(event=event, email=email).exists():
+            messages.success(request, CONFIRMED)
+            return back
+        network = client_network(request)
+        if network and rate_limit('preregistration', event.pk, network,
+                                  max_num=SIGNUPS_PER_IP, expire_time=SIGNUP_WINDOW):
             messages.success(request, CONFIRMED)
             return back
         Preregistration.objects.get_or_create(
-            event=event, email=Preregistration.normalize_email(form.cleaned_data['email']),
-            defaults={'locale': get_language_without_region()},
+            event=event, email=email, defaults={'locale': get_language_without_region()},
         )
         messages.success(request, CONFIRMED)
         return back

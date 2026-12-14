@@ -20,6 +20,7 @@
 # <https://www.gnu.org/licenses/>.
 #
 from django.db import models
+from django.db.models.functions import Lower
 from django_scopes import ScopedManager
 
 from pretix.base.models import Event, Voucher
@@ -38,7 +39,8 @@ class Preregistration(models.Model):
 
     class Meta:
         constraints = [
-            models.UniqueConstraint(fields=['event', 'email'], name='preregistration_unique_event_email'),
+            # Lower-cased in the database too: bulk_create and update skip save().
+            models.UniqueConstraint(Lower('email'), 'event', name='preregistration_unique_event_lower_email'),
         ]
 
     @staticmethod

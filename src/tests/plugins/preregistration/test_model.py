@@ -98,3 +98,13 @@ def test_plugin_is_listed_for_events(event):
     plugin = event.get_available_plugins()['pretix.plugins.preregistration']
     assert (str(plugin.name), plugin.category) == ('Preregistration', 'FEATURE')
     assert str(plugin.description) == 'Visitors sign up before the sale and get a personal link before the public sale opens.'
+
+
+@pytest.mark.django_db
+def test_the_database_keeps_one_signup_per_lower_cased_address(event):
+    # bulk_create skips save(), so the database itself has to compare lower-cased.
+    with pytest.raises(IntegrityError), transaction.atomic():
+        Preregistration.objects.bulk_create([
+            Preregistration(event=event, email='Visitor@example.org', locale='nl'),
+            Preregistration(event=event, email='visitor@example.org', locale='nl'),
+        ])

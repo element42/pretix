@@ -1,12 +1,15 @@
 {% load i18n %}
 {% load bootstrap3 %}
 {% load eventurl %}
+{% load safelink %}
 {% comment %}
     Preregistration's sign-up on the event page, before the link time: one
     email field and a button, posting to the plugin's own URL, which goes back
     here with pretix's message. The honeypot field "website" is hidden from
     people (the hidden attribute and class, out of the tab order and the
-    accessibility tree, no autofill), so only a bot fills it in.
+    accessibility tree, no autofill), so only a bot fills it in. A refused
+    address comes back bound, with its error at the field. The privacy line
+    links the event's privacy policy when it has one.
 {% endcomment %}
 <section class="panel" id="preregistration-signup">
     <h2 class="panel-title mb-4">{% trans "Sign up for the presale" %}</h2>
@@ -15,6 +18,12 @@
         <p class="panel-text">{% trans "Before the public sale, you receive a personal link by email to buy tickets." %}</p>
         {% bootstrap_field form.email layout="shop" %}
         <input type="text" name="website" class="hidden" hidden tabindex="-1" autocomplete="off" aria-hidden="true">
-        <button type="submit" class="btn-main">{% trans "Sign up" %}</button>
+        <p class="panel-text">
+            {% trans "We use your email address only to send you the link." %}
+            {% if event.settings.privacy_url %}
+                <a href="{% safelink event.settings.privacy_url %}" target="_blank" rel="noopener">{% trans "Privacy policy" %}</a>
+            {% endif %}
+        </p>
+        <button type="submit" class="btn-main">{% trans "Sign up" context "preregistration" %}</button>
     </form>
 </section>

@@ -40791,11 +40791,12 @@ msgid "Before the public sale, you receive a personal link by email to buy ticke
 msgstr "Vor dem öffentlichen Verkauf bekommst du per E-Mail einen persönlichen Link, um Tickets zu kaufen."
 
 #: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+msgctxt "preregistration"
 msgid "Sign up"
 msgstr "Anmelden"
 
 #: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
-msgid "The presale for those who signed up is running."
+msgid "The presale for those who signed up is running"
 msgstr "Der Vorverkauf für Angemeldete läuft"
 
 #: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
@@ -40806,3 +40807,19 @@ msgstr "Der öffentliche Verkauf beginnt am %(date)s um %(time)s."
 #: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
 msgid "If you signed up, your personal link is in your email."
 msgstr "Wenn du dich angemeldet hast, findest du deinen persönlichen Link in deiner E-Mail."
+
+#: pretix/plugins/preregistration/views.py
+msgid "You are signed up. We will email you a personal link before the public sale."
+msgstr "Du bist angemeldet. Vor dem öffentlichen Verkauf senden wir dir einen persönlichen Link per E-Mail."
+
+#: pretix/plugins/preregistration/views.py
+msgid "Signing up has closed."
+msgstr "Die Anmeldung ist geschlossen."
+
+#: pretix/plugins/preregistration/forms.py
+msgid "Enter your email address."
+msgstr "Gib deine E-Mail-Adresse ein."
+
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+msgid "We use your email address only to send you the link."
+msgstr "Wir verwenden deine E-Mail-Adresse nur, um dir den Link zu senden."

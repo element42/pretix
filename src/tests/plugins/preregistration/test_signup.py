@@ -24,6 +24,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from django.contrib.messages import get_messages
 from django.test import Client
+from django.utils import translation
 from django.utils.timezone import now
 from django_scopes import scopes_disabled
 
@@ -35,6 +36,9 @@ from .conftest import SALE_START
 
 CONFIRMED = "You are signed up. We will email you a personal link before the public sale."
 CLOSED = "Signing up has closed."
+# A public address (not a documentation range, which Python counts as private):
+# pretix does not rate-limit an address it cannot tell.
+VISITOR = '93.184.216.34'
 LINKS_AT = datetime(2030, 1, 8, 15, 0, tzinfo=timezone.utc)
 
 
@@ -146,13 +150,13 @@ def test_rate_limited_stores_nothing_and_confirms(client, open_event, monkeypatc
         return True
 
     monkeypatch.setattr(views, 'rate_limit', limited)
-    r = client.post(url(open_event), {'email': 'ann@example.org'})
+    r = client.post(url(open_event), {'email': 'ann@example.org'}, REMOTE_ADDR=VISITOR)
     assert_confirmed(r, open_event)
     assert signups(open_event) == []
     [(key, parameters, kwargs)] = calls
     assert key == 'preregistration'
-    assert parameters == (open_event.pk,)
-    assert kwargs['include_ip_from_request'] is r.wsgi_request
+    assert parameters == (open_event.pk, VISITOR)
+    assert 'include_ip_from_request' not in kwargs
     assert (kwargs['max_num'], kwargs['expire_time']) == (5, 3600)
 
 
@@ -160,7 +164,39 @@ def test_rate_limited_stores_nothing_and_confirms(client, open_event, monkeypatc
 def test_not_rate_limited_asks_and_stores(client, open_event, monkeypatch):
     calls = []
     monkeypatch.setattr(views, 'rate_limit', lambda *a, **k: calls.append(a) or False)
-    client.post(url(open_event), {'email': 'ann@example.org'})
+    client.post(url(open_event), {'email': 'ann@example.org'}, REMOTE_ADDR=VISITOR)
+    assert len(calls) == 1
+    assert len(signups(open_event)) == 1
+
+
+@pytest.mark.django_db
+def test_an_ipv6_visitor_is_limited_per_64(client, open_event, monkeypatch):
+    # A visitor holds a whole /64 and could rotate through it.
+    calls = []
+    monkeypatch.setattr(views, 'rate_limit', lambda *a, **k: calls.append(a) or False)
+    client.post(url(open_event), {'email': 'ann@example.org'}, REMOTE_ADDR='2a01:4f8:1:2::1')
+    client.post(url(open_event), {'email': 'bob@example.org'}, REMOTE_ADDR='2a01:4f8:1:2:ffff::9')
+    assert calls == [('preregistration', open_event.pk, '2a01:4f8:1:2::/64')] * 2
+
+
+@pytest.mark.django_db
+def test_an_address_pretix_cannot_tell_is_not_limited(client, open_event, monkeypatch):
+    calls = []
+    monkeypatch.setattr(views, 'rate_limit', lambda *a, **k: calls.append(a) or True)
+    client.post(url(open_event), {'email': 'ann@example.org'}, REMOTE_ADDR='10.0.0.1')
+    assert calls == []
+    assert len(signups(open_event)) == 1
+
+
+@pytest.mark.django_db
+def test_a_repeated_signup_does_not_count_towards_the_limit(client, open_event, monkeypatch):
+    # Pressing the button again must not keep a housemate from signing up.
+    calls = []
+    monkeypatch.setattr(views, 'rate_limit', lambda *a, **k: calls.append(a) or False)
+    for _ in range(3):
+        r = client.post(url(open_event), {'email': 'Ann@example.org'}, REMOTE_ADDR=VISITOR)
+        assert_confirmed(r, open_event)
+        client.get(r['Location'])
     assert len(calls) == 1
     assert len(signups(open_event)) == 1
 
@@ -172,9 +208,11 @@ def test_not_rate_limited_asks_and_stores(client, open_event, monkeypatch):
     ('   ', 'Enter your email address.'),
 ])
 def test_invalid_address_shows_the_error_and_stores_nothing(client, open_event, email, message):
+    # The error goes to the field, not to the page's messages (see test_event_page).
     r = client.post(url(open_event), {'email': email})
     assert r.status_code == 302
-    assert messages_of(r) == [message]
+    assert messages_of(r) == []
+    assert client.session['preregistration_form'] == {'event': open_event.pk, 'email': email}
     assert signups(open_event) == []
 
 
@@ -233,3 +271,24 @@ def test_signup_needs_the_csrf_token(open_event):
     r = Client(enforce_csrf_checks=True).post(url(open_event), {'email': 'ann@example.org'})
     assert r.status_code == 403
     assert signups(open_event) == []
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('locale,confirmed,closed,required', [
+    ('nl', 'U bent ingeschreven. Vóór de publieke verkoop sturen we u een persoonlijke link per e-mail.',
+     'De inschrijving is gesloten.', 'Vul uw e-mailadres in.'),
+    ('nl-informal', 'Je bent ingeschreven. Vóór de publieke verkoop sturen we je een persoonlijke link per e-mail.',
+     'De inschrijving is gesloten.', 'Vul je e-mailadres in.'),
+    ('de', 'Sie sind angemeldet. Vor dem öffentlichen Verkauf senden wir Ihnen einen persönlichen Link per E-Mail.',
+     'Die Anmeldung ist geschlossen.', 'Geben Sie Ihre E-Mail-Adresse ein.'),
+    ('de-informal', 'Du bist angemeldet. Vor dem öffentlichen Verkauf senden wir dir einen persönlichen Link per E-Mail.',
+     'Die Anmeldung ist geschlossen.', 'Gib deine E-Mail-Adresse ein.'),
+])
+def test_signup_texts_are_translated(client, open_event, locale, confirmed, closed, required):
+    open_event.settings.locales = ['en', locale]
+    client.cookies['pretix_language'] = locale
+    _, shown = sign_up(client, open_event, {'email': 'ann@example.org'})
+    assert shown == [confirmed]
+    with translation.override(locale):
+        assert str(views.CLOSED) == closed
+        assert str(views.SignupForm().fields['email'].error_messages['required']) == required

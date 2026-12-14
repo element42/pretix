@@ -90,7 +90,7 @@ def test_notice_during_head_start_with_public_time(client, event, ticket):
     doc = shop_page(client, event)
     notice = doc.select_one('#preregistration-notice')
     assert notice is not None
-    assert 'The presale for those who signed up is running.' in notice.get_text(' ', strip=True)
+    assert notice.select_one('h2').get_text(strip=True) == 'The presale for those who signed up is running'
     assert notice.select_one('time') is not None
     assert notice.select_one('form') is None
     assert doc.select_one('#preregistration-signup') is None
@@ -186,7 +186,7 @@ def test_notice_leaves_out_the_date_when_the_event_hides_it(client, event, ticke
     set_phase(event, 'headstart')
     event.settings.presale_start_show_date = False
     notice = shop_page(client, event).select_one('#preregistration-notice')
-    assert 'The presale for those who signed up is running.' in notice.get_text(' ', strip=True)
+    assert notice.select_one('h2').get_text(strip=True) == 'The presale for those who signed up is running'
     assert 'If you signed up, your personal link is in your email.' in notice.get_text(' ', strip=True)
     assert notice.select_one('time') is None
 
@@ -198,8 +198,46 @@ def test_wrong_address_comes_back_with_the_error_on_the_page(client, event, tick
                     {'email': 'not-an-address'}, follow=True)
     assert r.status_code == 200
     doc = BeautifulSoup(r.content.decode(), 'lxml')
-    assert 'Enter a valid email address.' in doc.get_text(' ', strip=True)
-    assert doc.select_one('#preregistration-signup') is not None
+    block = doc.select_one('#preregistration-signup')
+    # What was typed stays, and the error is at the field, named by it.
+    email = block.select_one('input[name="email"]')
+    assert email['value'] == 'not-an-address'
+    error = block.select_one('.field-error')
+    assert 'Enter a valid email address.' in error.get_text(' ', strip=True)
+    assert error['id'] in email['aria-describedby'].split()
+    assert not [a for a in doc.select('.alert-danger') if 'Enter a valid' in a.get_text()]
+    # Once: the next visit has an empty form.
+    again = shop_page(client, event).select_one('#preregistration-signup')
+    assert not again.select_one('input[name="email"]').get('value') and again.select_one('.field-error') is None
+
+
+@pytest.mark.django_db
+def test_signup_block_says_what_the_address_is_for(client, event, ticket):
+    set_phase(event, 'signup')
+    block = shop_page(client, event).select_one('#preregistration-signup')
+    assert 'We use your email address only to send you the link.' in block.get_text(' ', strip=True)
+    assert block.select_one('a') is None
+    event.settings.privacy_url = 'https://example.org/privacy'
+    link = shop_page(client, event).select_one('#preregistration-signup a')
+    assert link.get_text(strip=True) == 'Privacy policy'
+    assert 'example.org%2Fprivacy' in link['href'] or 'example.org/privacy' in link['href']
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('locale,button,privacy', [
+    ('nl', 'Inschrijven', 'We gebruiken uw e-mailadres alleen om u de link te sturen.'),
+    ('nl-informal', 'Inschrijven', 'We gebruiken je e-mailadres alleen om je de link te sturen.'),
+    ('de', 'Anmelden', 'Wir verwenden Ihre E-Mail-Adresse nur, um Ihnen den Link zu senden.'),
+    ('de-informal', 'Anmelden', 'Wir verwenden deine E-Mail-Adresse nur, um dir den Link zu senden.'),
+])
+def test_signup_button_has_its_own_translation(client, event, ticket, locale, button, privacy):
+    # In context: German "Anmelden" also means "log in".
+    event.settings.locales = ['en', locale]
+    client.cookies['pretix_language'] = locale
+    set_phase(event, 'signup')
+    block = shop_page(client, event).select_one('#preregistration-signup')
+    assert block.select_one('button[type="submit"]').get_text(strip=True) == button
+    assert privacy in block.get_text(' ', strip=True)
 
 
 @pytest.mark.django_db

@@ -28,7 +28,7 @@ from django.utils.translation import gettext_lazy as _
 from pretix.control.signals import nav_event_settings
 from pretix.presale.signals import front_page_top
 
-from .forms import SignupForm
+from .forms import SESSION_KEY, SignupForm
 # The importing of settings also registers the plugin's settings defaults.
 from .settings import phase
 
@@ -56,8 +56,14 @@ def front_page_block(sender, request, subevent=None, **kwargs):
         return ''
     current = phase(sender, now())
     if current == 'signup':
+        # A refused address comes back once, bound, so the field shows it with its error.
+        refused = request.session.pop(SESSION_KEY, None)
+        if refused and refused.get('event') == sender.pk:
+            form = SignupForm({'email': refused.get('email', '')})
+        else:
+            form = SignupForm()
         return get_template('pretixplugins/preregistration/signup_block.html').render(
-            {'event': sender, 'form': SignupForm()}, request)
+            {'event': sender, 'form': form}, request)
     if current == 'headstart':
         return get_template('pretixplugins/preregistration/notice_block.html').render(
             {'event': sender}, request)

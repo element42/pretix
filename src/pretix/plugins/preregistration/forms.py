@@ -35,6 +35,9 @@ from .settings import links_sent
 PLACEHOLDERS = _("Placeholders: {event}, {url}, {code}, {uses}, {hours}.")
 TEXT_PLACEHOLDERS = ['{event}', '{url}', '{code}', '{uses}', '{hours}']
 
+# A refused address and its event, for the sign-up block's next render.
+SESSION_KEY = 'preregistration_form'
+
 
 def require_link(value):
     """Every language's text holds {url}: pretix leaves a mistyped placeholder as it is, so
