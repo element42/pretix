@@ -31,14 +31,14 @@ from django_scopes import scopes_disabled
 from pretix.api.signals import register_webhook_events
 from pretix.base.logentrytypes import EventLogEntryType, log_entry_types
 from pretix.base.models import Voucher
-from pretix.base.signals import register_data_shredders
+from pretix.base.signals import event_copy_data, register_data_shredders
 from pretix.control.signals import nav_event, nav_event_settings
 from pretix.presale.signals import front_page_top
 
 from .forms import SESSION_KEY, SignupForm
 from .models import Preregistration
 # The importing of settings also registers the plugin's settings defaults.
-from .settings import DELETED, OPENED, RESENT, SENT, TAG, phase
+from .settings import DELETED, OPENED, PREFIX, RESENT, SENT, TAG, phase
 from .shredder import PreregistrationShredder
 from .webhooks import webhook_events
 
@@ -123,6 +123,22 @@ class SentLogEntryType(EventLogEntryType):
 @log_entry_types.new(RESENT, _("Preregistration: a sign-up's link was sent again."))
 class PreregistrationLogEntryType(EventLogEntryType):
     pass
+
+
+@receiver(event_copy_data, dispatch_uid='preregistration_copy')
+def copy_settings(sender, other, quota_map, **kwargs):
+    """pretix has copied the settings: the copy's quota is the copied quota
+    (none when it was not copied), and the copy starts with preregistration
+    off and the sale not yet opened, so it shows nothing until it is set up.
+    Sign-ups stay with their event. It only deletes, so an event that never
+    used the plugin gets no settings from it."""
+    quota = quota_map.get(other.settings.get(PREFIX + 'quota', as_type=int))
+    if quota is None:
+        sender.settings.delete(PREFIX + 'quota')
+    else:
+        sender.settings.set(PREFIX + 'quota', quota.pk)
+    sender.settings.delete(PREFIX + 'enabled')   # off, the default
+    sender.settings.delete(PREFIX + 'opened')
 
 
 @receiver(register_data_shredders, dispatch_uid='preregistration_shredder')
