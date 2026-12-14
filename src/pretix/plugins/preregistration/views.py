@@ -94,7 +94,7 @@ class PreregistrationSettings(EventSettingsViewMixin, EventSettingsFormView):
         ctx['quota_items'] = list(quota.items.order_by('position', 'pk')) if quota else []
         ctx['links_sent'] = ctx['form'].links_sent
         ctx['signups'] = Preregistration.objects.filter(event=event).count()
-        ctx['problems'] = problems(event, now())
+        ctx['problems'] = problems(event, now(), quota=quota, sent=ctx['links_sent'])
         ctx.update(links(self.request))
         return ctx
 
