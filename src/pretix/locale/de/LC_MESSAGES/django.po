@@ -40968,3 +40968,83 @@ msgid "Preregistration: {count} link sent."
 msgid_plural "Preregistration: {count} links sent."
 msgstr[0] "Vorregistrierung: {count} Link versendet."
 msgstr[1] "Vorregistrierung: {count} Links versendet."
+
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+msgid "Sign-ups"
+msgstr "Anmeldungen"
+
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+msgid "Download as CSV"
+msgstr "Als CSV herunterladen"
+
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+msgid "Deleting a sign-up removes its address. A link already sent keeps working until it expires, but no longer holds tickets. Sending again mails the same link, as long as it works."
+msgstr "Das Löschen einer Anmeldung entfernt ihre Adresse. Ein bereits versendeter Link funktioniert weiter, bis er abläuft, hält aber keine Tickets mehr. Erneut senden verschickt denselben Link, solange er funktioniert."
+
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+msgid "Signed up"
+msgstr "Angemeldet"
+
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+msgid "Link sent"
+msgstr "Link versendet"
+
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+msgid "Email state"
+msgstr "E-Mail-Status"
+
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+msgid "Tickets bought"
+msgstr "Gekaufte Tickets"
+
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+msgid "link revoked"
+msgstr "Link widerrufen"
+
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+msgid "Send the link again"
+msgstr "Den Link erneut senden"
+
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+msgid "Send again"
+msgstr "Erneut senden"
+
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+msgid "Nobody has signed up yet."
+msgstr "Noch niemand hat sich angemeldet."
+
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+#, python-format
+msgid "%(count)s sign-up"
+msgid_plural "%(count)s sign-ups"
+msgstr[0] "%(count)s Anmeldung"
+msgstr[1] "%(count)s Anmeldungen"
+
+#: pretix/plugins/preregistration/views.py
+msgid "The sign-up has been deleted. Its link, if sent, keeps working."
+msgstr "Die Anmeldung wurde gelöscht. Ein bereits versendeter Link funktioniert weiter."
+
+#: pretix/plugins/preregistration/views.py
+msgid "This sign-up has no working link to send again."
+msgstr "Diese Anmeldung hat keinen funktionierenden Link, der erneut gesendet werden kann."
+
+#: pretix/plugins/preregistration/views.py
+msgid "The link has been sent again."
+msgstr "Der Link wurde erneut gesendet."
+
+#: pretix/plugins/preregistration/shredder.py
+msgid "Preregistration sign-ups"
+msgstr "Anmeldungen zur Vorregistrierung"
+
+#: pretix/plugins/preregistration/shredder.py
+#, python-brace-format
+msgid "This will delete all sign-ups for preregistration, with their email addresses. The links already sent keep working until they expire. The link emails themselves are removed by the \"{emails}\" shredder."
+msgstr "Dies löscht alle Anmeldungen zur Vorregistrierung mit ihren E-Mail-Adressen. Bereits versendete Links funktionieren weiter, bis sie ablaufen. Die E-Mails mit den Links selbst entfernt der Datenvernichter „{emails}“."
+
+#: pretix/plugins/preregistration/signals.py
+msgid "Preregistration: a sign-up was deleted."
+msgstr "Vorregistrierung: eine Anmeldung wurde gelöscht."
+
+#: pretix/plugins/preregistration/signals.py
+msgid "Preregistration: a sign-up's link was sent again."
+msgstr "Vorregistrierung: der Link einer Anmeldung wurde erneut gesendet."

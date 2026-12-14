@@ -21,7 +21,10 @@
 #
 from django.urls import re_path
 
-from .views import PreregistrationSettings, SignupView
+from .views import (
+    PreregistrationSettings, SignupDelete, SignupExport, SignupList,
+    SignupSend, SignupView,
+)
 
 event_patterns = [
     re_path(r'^preregistration/$', SignupView.as_view(), name='signup'),
@@ -30,4 +33,12 @@ event_patterns = [
 urlpatterns = [
     re_path(r'^control/event/(?P<organizer>[^/]+)/(?P<event>[^/]+)/preregistration/$',
             PreregistrationSettings.as_view(), name='settings'),
+    re_path(r'^control/event/(?P<organizer>[^/]+)/(?P<event>[^/]+)/preregistration/signups/$',
+            SignupList.as_view(), name='signups'),
+    re_path(r'^control/event/(?P<organizer>[^/]+)/(?P<event>[^/]+)/preregistration/signups/export/$',
+            SignupExport.as_view(), name='export'),
+    re_path(r'^control/event/(?P<organizer>[^/]+)/(?P<event>[^/]+)/preregistration/signups/(?P<signup>[0-9]+)/delete/$',
+            SignupDelete.as_view(), name='delete'),
+    re_path(r'^control/event/(?P<organizer>[^/]+)/(?P<event>[^/]+)/preregistration/signups/(?P<signup>[0-9]+)/send/$',
+            SignupSend.as_view(), name='send'),
 ]

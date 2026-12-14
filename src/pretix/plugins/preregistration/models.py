@@ -23,7 +23,7 @@ from django.db import models
 from django.db.models.functions import Lower
 from django_scopes import ScopedManager
 
-from pretix.base.models import Event, Voucher
+from pretix.base.models import Event, OutgoingMail, Voucher
 
 
 class Preregistration(models.Model):
@@ -34,6 +34,9 @@ class Preregistration(models.Model):
     created = models.DateTimeField(auto_now_add=True)
     voucher = models.ForeignKey(Voucher, null=True, on_delete=models.SET_NULL)
     sent = models.DateTimeField(null=True)
+    # The link's latest email, for its state in the list of sign-ups; pretix's
+    # email shredder and its clean-up of old mails delete it.
+    mail = models.ForeignKey(OutgoingMail, null=True, on_delete=models.SET_NULL, related_name='+')
 
     objects = ScopedManager(organizer='event__organizer')
 

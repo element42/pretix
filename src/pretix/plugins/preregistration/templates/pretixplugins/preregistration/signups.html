@@ -1,0 +1,87 @@
+{% extends "pretixcontrol/event/settings_base.html" %}
+{% load i18n %}
+{% block inside %}
+    <h1>{% trans "Preregistration" %} <small>{% trans "Sign-ups" %}</small></h1>
+    <p>
+        <a href="{% url "plugins:preregistration:settings" organizer=request.organizer.slug event=request.event.slug %}">{% trans "Settings" %}</a>
+        &middot;
+        <a href="{% url "plugins:preregistration:export" organizer=request.organizer.slug event=request.event.slug %}">
+            <span class="fa fa-download" aria-hidden="true"></span> {% trans "Download as CSV" %}</a>
+    </p>
+    <p class="text-muted">
+        {% blocktrans trimmed %}
+            Deleting a sign-up removes its address. A link already sent keeps working until it expires, but
+            no longer holds tickets. Sending again mails the same link, as long as it works.
+        {% endblocktrans %}
+    </p>
+    {% if signups %}
+        <div class="table-responsive">
+            <table class="table table-condensed table-hover signups">
+                <thead>
+                <tr>
+                    <th>{% trans "Email" %}</th>
+                    <th>{% trans "Language" %}</th>
+                    <th>{% trans "Signed up" %}</th>
+                    <th>{% trans "Link sent" %}</th>
+                    <th>{% trans "Email state" %}</th>
+                    <th>{% trans "Tickets bought" %}</th>
+                    <th></th>
+                </tr>
+                </thead>
+                <tbody>
+                {% for s in signups %}
+                    <tr>
+                        <td>{{ s.email }}</td>
+                        <td>{{ s.locale }}</td>
+                        <td>{{ s.created|date:"SHORT_DATETIME_FORMAT" }}</td>
+                        <td>
+                            {% if s.sent %}
+                                {{ s.sent|date:"SHORT_DATETIME_FORMAT" }}
+                                {% if s.voucher %}
+                                    <br><a href="{% url "control:event.voucher" organizer=request.organizer.slug event=request.event.slug voucher=s.voucher.pk %}"><code>{{ s.voucher.code }}</code></a>
+                                    {% if s.voucher.valid_until and s.voucher.valid_until <= now %}<span class="text-muted">({% trans "expired" %})</span>{% endif %}
+                                {% else %}
+                                    <br><span class="text-muted">{% trans "link revoked" %}</span>
+                                {% endif %}
+                            {% else %}
+                                &ndash;
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if s.mail %}
+                                {% if can_see_mail %}
+                                    <a href="{% url "control:organizer.outgoingmail" organizer=request.organizer.slug mail=s.mail.pk %}">{{ s.mail.get_status_display }}</a>
+                                {% else %}
+                                    {{ s.mail.get_status_display }}
+                                {% endif %}
+                            {% else %}
+                                &ndash;
+                            {% endif %}
+                        </td>
+                        <td>{% if s.voucher %}{{ s.voucher.redeemed }}{% else %}0{% endif %}</td>
+                        <td class="text-right flip">
+                            {% if can_change %}
+                                {% if s.sent and s.voucher %}
+                                    <form action="{% url "plugins:preregistration:send" organizer=request.organizer.slug event=request.event.slug signup=s.pk %}" method="post" class="form-inline helper-display-inline">
+                                        {% csrf_token %}
+                                        <button type="submit" class="btn btn-default btn-sm" title="{% trans "Send the link again" %}">
+                                            <span class="fa fa-envelope" aria-hidden="true"></span> {% trans "Send again" %}</button>
+                                    </form>
+                                {% endif %}
+                                <form action="{% url "plugins:preregistration:delete" organizer=request.organizer.slug event=request.event.slug signup=s.pk %}" method="post" class="form-inline helper-display-inline">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-danger btn-sm" title="{% trans "Delete" %}">
+                                        <span class="fa fa-trash" aria-hidden="true"></span> <span class="sr-only">{% trans "Delete" %}</span></button>
+                                </form>
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% include "pretixcontrol/pagination.html" %}
+    {% else %}
+        <p><em>{% trans "Nobody has signed up yet." %}</em></p>
+    {% endif %}
+{% endblock %}

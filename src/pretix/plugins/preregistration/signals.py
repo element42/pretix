@@ -31,13 +31,15 @@ from django_scopes import scopes_disabled
 from pretix.api.signals import register_webhook_events
 from pretix.base.logentrytypes import EventLogEntryType, log_entry_types
 from pretix.base.models import Voucher
+from pretix.base.signals import register_data_shredders
 from pretix.control.signals import nav_event_settings
 from pretix.presale.signals import front_page_top
 
 from .forms import SESSION_KEY, SignupForm
 from .models import Preregistration
 # The importing of settings also registers the plugin's settings defaults.
-from .settings import OPENED, SENT, TAG, phase
+from .settings import DELETED, OPENED, RESENT, SENT, TAG, phase
+from .shredder import PreregistrationShredder
 from .webhooks import webhook_events
 
 
@@ -97,8 +99,15 @@ class SentLogEntryType(EventLogEntryType):
 
 
 @log_entry_types.new(OPENED, _('Preregistration: the public sale opened.'))
-class OpenedLogEntryType(EventLogEntryType):
+@log_entry_types.new(DELETED, _('Preregistration: a sign-up was deleted.'))
+@log_entry_types.new(RESENT, _("Preregistration: a sign-up's link was sent again."))
+class PreregistrationLogEntryType(EventLogEntryType):
     pass
+
+
+@receiver(register_data_shredders, dispatch_uid='preregistration_shredder')
+def register_shredder(sender, **kwargs):
+    return PreregistrationShredder
 
 
 @receiver(pre_delete, sender=Preregistration, dispatch_uid='preregistration_release_on_delete')

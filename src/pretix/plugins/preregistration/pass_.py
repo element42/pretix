@@ -107,24 +107,31 @@ def _send_one(event, quota, pk, now_dt):
             'source': 'preregistration',
         })
         signup.voucher, signup.sent = voucher, at
-        signup.save(update_fields=['voucher', 'sent'])
-        with language(signup.locale, event.settings.region):
-            context = {
-                'event': str(event.name),
-                'url': eventreverse_absolute(event, 'presale:event.redeem') + '?voucher=' + voucher.code,
-                'code': voucher.code,
-                'uses': str(uses),
-                'hours': str(hours),
-            }
-        text = 'text_open' if is_open else 'text_reserved' if hold else 'text'
         # Inside the transaction: pretix queues the email when it commits, and
         # a failure here leaves the sign-up without a link for the next pass.
-        # Sensitive: the link is a bearer link, so no BCC copy and no body in the log.
-        mail(
-            signup.email, setting(event, 'subject'), setting(event, text),
-            context, event=event, locale=signup.locale, sensitive=True,
-        )
+        signup.mail = link_mail(event, signup, voucher, is_open, hours)
+        signup.save(update_fields=['voucher', 'sent', 'mail'])
     return True
+
+
+def link_mail(event, signup, voucher, is_open, hours):
+    """Queues the email with a sign-up's link, the text after the moment and
+    whether the link holds tickets, and returns pretix's outgoing mail.
+    ``hours``: how long the link is valid from now."""
+    with language(signup.locale, event.settings.region):
+        context = {
+            'event': str(event.name),
+            'url': eventreverse_absolute(event, 'presale:event.redeem') + '?voucher=' + voucher.code,
+            'code': voucher.code,
+            'uses': str(voucher.max_usages),
+            'hours': str(hours),
+        }
+    text = 'text_open' if is_open else 'text_reserved' if voucher.block_quota else 'text'
+    # Sensitive: the link is a bearer link, so no BCC copy and no body in the log.
+    return mail(
+        signup.email, setting(event, 'subject'), setting(event, text),
+        context, event=event, locale=signup.locale, sensitive=True,
+    )
 
 
 def send_links(event, now_dt, failures=None):

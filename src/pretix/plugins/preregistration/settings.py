@@ -31,6 +31,8 @@ PREFIX = 'preregistration_'
 TAG = 'preregistration'
 SENT = 'pretix.plugins.preregistration.sent'
 OPENED = 'pretix.plugins.preregistration.opened'
+DELETED = 'pretix.plugins.preregistration.deleted'
+RESENT = 'pretix.plugins.preregistration.resent'
 
 
 def setting(event, name):
