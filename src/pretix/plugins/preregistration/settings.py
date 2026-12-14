@@ -144,8 +144,8 @@ TEXT_RESERVED = LazyI18nString({
         'Voor u liggen {uses} tickets klaar, die u met uw persoonlijke link koopt, nog voordat de '
         'verkoop voor iedereen opengaat:\n\n'
         '{url}\n\n'
-        'We houden ze {hours} uur voor u vast, zolang de link geldig is. U kunt in de '
-        'ticketshop ook de code {code} invullen.\n\n'
+        'We houden ze voor u vast tot de verkoop voor iedereen opengaat. De link is {hours} uur '
+        'geldig. U kunt in de ticketshop ook de code {code} invullen.\n\n'
         'Tot ziens!'
     ),
     'nl-informal': (
@@ -154,8 +154,8 @@ TEXT_RESERVED = LazyI18nString({
         'Voor jou liggen {uses} tickets klaar, die je met je persoonlijke link koopt, nog voordat de '
         'verkoop voor iedereen opengaat:\n\n'
         '{url}\n\n'
-        'We houden ze {hours} uur voor je vast, zolang de link geldig is. Je kunt in de '
-        'ticketshop ook de code {code} invullen.\n\n'
+        'We houden ze voor je vast tot de verkoop voor iedereen opengaat. De link is {hours} uur '
+        'geldig. Je kunt in de ticketshop ook de code {code} invullen.\n\n'
         'Tot dan!'
     ),
     'de': (
@@ -164,8 +164,8 @@ TEXT_RESERVED = LazyI18nString({
         'begonnen. Für Sie liegen {uses} Tickets bereit, die Sie mit Ihrem persönlichen Link '
         'kaufen, noch bevor der Verkauf für alle öffnet:\n\n'
         '{url}\n\n'
-        'Wir halten sie {hours} Stunden für Sie zurück, solange der Link gültig ist. Sie '
-        'können im Ticketshop auch den Code {code} eingeben.\n\n'
+        'Wir halten sie für Sie zurück, bis der Verkauf für alle öffnet. Der Link ist {hours} '
+        'Stunden gültig. Sie können im Ticketshop auch den Code {code} eingeben.\n\n'
         'Wir freuen uns auf Sie!'
     ),
     'de-informal': (
@@ -174,8 +174,8 @@ TEXT_RESERVED = LazyI18nString({
         'begonnen. Für dich liegen {uses} Tickets bereit, die du mit deinem persönlichen Link '
         'kaufst, noch bevor der Verkauf für alle öffnet:\n\n'
         '{url}\n\n'
-        'Wir halten sie {hours} Stunden für dich zurück, solange der Link gültig ist. Du '
-        'kannst im Ticketshop auch den Code {code} eingeben.\n\n'
+        'Wir halten sie für dich zurück, bis der Verkauf für alle öffnet. Der Link ist {hours} '
+        'Stunden gültig. Du kannst im Ticketshop auch den Code {code} eingeben.\n\n'
         'Bis dann!'
     ),
     'en': (
@@ -184,8 +184,8 @@ TEXT_RESERVED = LazyI18nString({
         '{uses} tickets are waiting for you, to buy with your personal link before the sale '
         'opens to everyone:\n\n'
         '{url}\n\n'
-        'We hold them for you for {hours} hours, as long as the link is valid. You can also '
-        'enter the code {code} in the ticket shop.\n\n'
+        'We hold them for you until the sale opens to everyone. The link is valid for {hours} '
+        'hours. You can also enter the code {code} in the ticket shop.\n\n'
         'See you there!'
     ),
 })

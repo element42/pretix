@@ -22,11 +22,12 @@
 from datetime import datetime, timezone
 
 import pytest
-from django.utils.timezone import now
 
 from pretix.base.models import Event, Organizer, Team, User
 
 SALE_START = datetime(2030, 1, 10, 15, 0, tzinfo=timezone.utc)
+# The event itself, after its sale start.
+EVENT_DATE = datetime(2030, 2, 1, 20, 0, tzinfo=timezone.utc)
 
 
 @pytest.fixture
@@ -37,7 +38,7 @@ def organizer():
 @pytest.fixture
 def event(organizer):
     return Event.objects.create(
-        organizer=organizer, name='Dummy', slug='dummy', date_from=now(), live=True,
+        organizer=organizer, name='Dummy', slug='dummy', date_from=EVENT_DATE, live=True,
         presale_start=SALE_START, plugins='pretix.plugins.preregistration',
     )
 
@@ -45,7 +46,7 @@ def event(organizer):
 @pytest.fixture
 def other_event(organizer):
     return Event.objects.create(
-        organizer=organizer, name='Other', slug='other', date_from=now(), live=True,
+        organizer=organizer, name='Other', slug='other', date_from=EVENT_DATE, live=True,
         plugins='pretix.plugins.preregistration',
     )
 

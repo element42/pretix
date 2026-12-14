@@ -55,11 +55,15 @@ def _quota(event):
     return event.quotas.filter(pk=pk).first() if pk else None
 
 
+def _holds(event):
+    """The links' vouchers that hold tickets: those of a sign-up, not every voucher
+    someone gave the tag."""
+    return Voucher.objects.filter(event=event, tag=TAG, block_quota=True, preregistration__isnull=False)
+
+
 def _reserved(event):
     """The tickets the event's links hold so far, whatever their quota."""
-    total = Voucher.objects.filter(event=event, tag=TAG, block_quota=True).aggregate(
-        total=Sum('max_usages'))['total']
-    return total or 0
+    return _holds(event).aggregate(total=Sum('max_usages'))['total'] or 0
 
 
 def _has_room(quota, count):
@@ -78,8 +82,9 @@ def _send_one(event, quota, pk, now_dt):
     at = max(now_dt, now())
     is_open = at >= event.presale_start
     with transaction.atomic():
-        # The quota: the cap and the room depend on it. The event only shared,
-        # as the shop's carts and orders take it, so a send does not stop them.
+        # The quota: the cap and the room depend on it, and the shop's carts
+        # and orders for its products wait on it too, for the send's moment.
+        # The event only shared, as the shop takes it.
         lock_objects([quota], shared_lock_objects=[event])
         # Re-read under the lock: another pass may have sent it, or it was deleted.
         signup = Preregistration.objects.select_for_update().filter(pk=pk).first()
@@ -120,12 +125,13 @@ def _send_one(event, quota, pk, now_dt):
     return True
 
 
-def send_links(event, now_dt):
+def send_links(event, now_dt, failures=None):
     """From the link time, or an earlier sale start, each sign-up without a
     link gets one, oldest first. Sending does not stop at the sale start, so a
-    sign-up a pass missed still gets its link. Returns the number sent."""
+    sign-up a pass missed still gets its link. Returns the number sent; each
+    failed send's exception goes to ``failures``, when given."""
     with scope(organizer=event.organizer):
-        return _send_links(event, now_dt)
+        return _send_links(event, now_dt, [] if failures is None else failures)
 
 
 def _pending(event):
@@ -134,26 +140,30 @@ def _pending(event):
     return Preregistration.objects.filter(event=event, sent__isnull=True)
 
 
-def _send_links(event, now_dt):
+def _send_links(event, now_dt, failures):
     start = send_from(event)
     quota = _quota(event)
     if start is None or now_dt < start or quota is None:
         return 0
     sent = 0
-    for pk in list(_pending(event).order_by('created', 'pk').values_list('pk', flat=True)):
-        try:
-            sent += _send_one(event, quota, pk, now_dt)
-        except LockTimeoutException:
-            # The shop is busy: the next pass carries on, rather than waiting
-            # out the lock for each sign-up in turn.
-            logger.warning('Preregistration: event %s is busy, the next pass carries on', event.pk)
-            break
-        except Exception:
-            # One sign-up's failure does not hold up the others; it has no
-            # link, so the next pass tries again.
-            logger.exception('Preregistration: the link for sign-up %s failed', pk)
-    if sent:
-        event.log_action(SENT, data={'count': sent})
+    try:
+        for pk in list(_pending(event).order_by('created', 'pk').values_list('pk', flat=True)):
+            try:
+                sent += _send_one(event, quota, pk, now_dt)
+            except LockTimeoutException:
+                # The shop is busy: the next pass carries on, rather than waiting
+                # out the lock for each sign-up in turn.
+                logger.warning('Preregistration: event %s is busy, the next pass carries on', event.pk)
+                break
+            except Exception as e:
+                # One sign-up's failure does not hold up the others; it has no
+                # link, so the next pass tries again.
+                logger.exception('Preregistration: the link for sign-up %s failed', pk)
+                failures.append(e)
+    finally:
+        # Also when the pass is stopped part-way: the links it sent are counted.
+        if sent:
+            event.log_action(SENT, data={'count': sent})
     return sent
 
 
@@ -164,12 +174,14 @@ def release_holds(event, now_dt):
         if not event.presale_start or now_dt < event.presale_start:
             return 0
         released = 0
-        for voucher in Voucher.objects.filter(event=event, tag=TAG, block_quota=True):
-            voucher.block_quota = False
-            voucher.save(update_fields=['block_quota'])
-            voucher.log_action('pretix.voucher.changed', data={
-                'block_quota': False, 'source': 'preregistration',
-            })
+        for voucher in _holds(event):
+            # The release and its log entry go together.
+            with transaction.atomic():
+                voucher.block_quota = False
+                voucher.save(update_fields=['block_quota'])
+                voucher.log_action('pretix.voucher.changed', data={
+                    'block_quota': False, 'source': 'preregistration',
+                })
             released += 1
         return released
 
@@ -191,34 +203,49 @@ def _log_opened(event, now_dt):
 
 
 def _pending_late(event, now_dt):
-    """The sign-ups still without a link once the sending has run for a while."""
+    """The sign-ups still without a link once the sending has run for a while,
+    until the event's sale has ended, when a link could no longer be used."""
     with scope(organizer=event.organizer):
         start = send_from(event)
         if start is None or now_dt < start + PENDING_ALERT:
+            return 0
+        end = event.presale_end or event.date_to or event.date_from
+        if end and now_dt > end:
             return 0
         return _pending(event).count()
 
 
 def run_pass(now_dt=None):
-    """The pass over every live event with the plugin on and preregistration
-    enabled. One event's failure does not stop the others. Returns the
+    """The pass over every event with the plugin on and preregistration
+    enabled: a live event's links are sent, and for any of them sign-ups still
+    without a link after a while are reported, with an event that is not live
+    as the reason. One event's failure does not stop the others. Returns the
     problems, one line per event, for the command to report."""
     now_dt = now_dt or now()
     with scopes_disabled():
-        events = list(Event.objects.filter(live=True, plugins__contains=PLUGIN).select_related('organizer'))
+        events = list(Event.objects.filter(plugins__contains=PLUGIN).select_related('organizer'))
     problems = []
+    minutes = int(PENDING_ALERT.total_seconds() // 60)
     for event in events:
         if PLUGIN not in event.get_plugins() or not setting(event, 'enabled'):
             continue
         name = '{}/{}'.format(event.organizer.slug, event.slug)
         try:
-            send_links(event, now_dt)
-            release_holds(event, now_dt)
-            log_opened(event, now_dt)
+            if event.live:
+                failures = []
+                send_links(event, now_dt, failures)
+                if failures:
+                    # The exception's type only: its message may hold an address.
+                    problems.append('{}: {} link(s) failed to send ({}), see the log'.format(
+                        name, len(failures), ', '.join(sorted({type(e).__name__ for e in failures}))))
+                release_holds(event, now_dt)
+                log_opened(event, now_dt)
             late = _pending_late(event, now_dt)
             if late:
-                problems.append('{}: {} sign-up(s) without a link {} minutes after the sending began'.format(
-                    name, late, int(PENDING_ALERT.total_seconds() // 60)))
+                problems.append(
+                    '{}: {} sign-up(s) without a link {} minutes after the sending began{}; to stop this '
+                    'report, delete the sign-ups or switch preregistration off'.format(
+                        name, late, minutes, '' if event.live else ', the event is not live'))
         except Exception as e:
             logger.exception('Preregistration: the pass for event %s failed', event.pk)
             problems.append('{}: the pass failed: {}'.format(name, e))

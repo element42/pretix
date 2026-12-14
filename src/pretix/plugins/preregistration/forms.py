@@ -21,6 +21,7 @@
 #
 from django import forms
 from django.core.exceptions import ValidationError
+from django.utils.text import format_lazy
 from django.utils.translation import gettext_lazy as _
 from i18nfield.forms import I18nFormField, I18nTextarea, I18nTextInput
 from i18nfield.strings import LazyI18nString
@@ -91,7 +92,8 @@ class PreregistrationSettingsForm(SettingsForm):
     preregistration_reserve = forms.IntegerField(
         label=_("Reserved tickets"),
         help_text=_("The oldest sign-ups' links hold their tickets until the public sale start, up to "
-                    "this many tickets in all. Later links hold nothing. 0: no link holds tickets."),
+                    "this many tickets in all. Later links hold nothing. 0: no link holds tickets. The "
+                    "holds end at the first sale start; a sale start moved later does not restore them."),
         min_value=0,
     )
     preregistration_subject = I18nFormField(
@@ -114,7 +116,8 @@ class PreregistrationSettingsForm(SettingsForm):
     )
     preregistration_text_open = I18nFormField(
         label=_("Email text for a link sent after the sale start"),
-        help_text=_("For a sign-up whose link goes out once the public sale is open. ") + PLACEHOLDERS,
+        help_text=format_lazy('{} {}', _("For a sign-up whose link goes out once the public sale is open."),
+                              PLACEHOLDERS),
         widget=I18nTextarea,
         validators=[PlaceholderValidator(TEXT_PLACEHOLDERS), require_link],
     )

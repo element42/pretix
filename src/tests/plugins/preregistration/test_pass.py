@@ -32,9 +32,12 @@ from pretix.base.models import LogEntry, Voucher
 from pretix.base.services.locking import LockTimeoutException
 from pretix.base.signals import periodic_task
 from pretix.plugins.preregistration import pass_
+from pretix.plugins.preregistration.forms import (
+    PreregistrationSettingsForm, require_link,
+)
 from pretix.plugins.preregistration.models import Preregistration
 from pretix.plugins.preregistration.settings import (
-    OPENED, SENT, TAG, links_sent,
+    OPENED, SENT, TAG, TEXT, TEXT_OPEN, TEXT_RESERVED, links_sent,
 )
 
 from .conftest import SALE_START
@@ -150,7 +153,9 @@ def test_reserved_email_text_for_holding_links(event, quota):
     sign_up(event, 'a@example.org', 'b@example.org')
     pass_.send_links(event, AT)
     held, not_held = mail_to('a@example.org').body, mail_to('b@example.org').body
-    assert '4 tickets are waiting for you' in held and 'We hold them for you for 48 hours' in held
+    # Held until the public sale opens (the pass releases them then), valid for the link's hours.
+    assert '4 tickets are waiting for you' in held
+    assert 'We hold them for you until the sale opens to everyone. The link is valid for 48 hours.' in held
     assert 'With your personal link you can buy up to 4 tickets' in not_held
     assert 'We hold them' not in not_held
 
@@ -221,7 +226,8 @@ def test_pass_counts_the_held_tickets_under_the_lock(event, quota, monkeypatch):
     def lock(objects, **kwargs):
         # Another pass's links hold the whole cap by the time this one has the lock.
         with scopes_disabled():
-            Voucher.objects.create(event=event, quota=quota, tag=TAG, max_usages=8, block_quota=True)
+            held = Voucher.objects.create(event=event, quota=quota, tag=TAG, max_usages=8, block_quota=True)
+            Preregistration.objects.create(event=event, email='other@example.org', voucher=held, sent=AT)
         return locked(objects, **kwargs)
 
     monkeypatch.setattr(pass_, 'lock_objects', lock)
@@ -302,10 +308,10 @@ def test_failing_event_does_not_stop_the_others(event, other_event, quota, monke
     sign_up(other_event, 'bob@example.org')
     sending = pass_.send_links
 
-    def failing(ev, now_dt):
+    def failing(ev, now_dt, *args):
         if ev.pk == event.pk:
             raise RuntimeError('broken event')
-        return sending(ev, now_dt)
+        return sending(ev, now_dt, *args)
 
     monkeypatch.setattr(pass_, 'send_links', failing)
     pass_.run_pass(AT)
@@ -436,7 +442,9 @@ def test_cap_counts_holds_whatever_their_quota(event, quota):
     event.settings.preregistration_reserve = 4
     with scopes_disabled():
         before = event.quotas.create(name='Before', size=10)
-        Voucher.objects.create(event=event, quota=before, tag=TAG, max_usages=4, block_quota=True)
+        held = Voucher.objects.create(event=event, quota=before, tag=TAG, max_usages=4, block_quota=True)
+        # A link sent while the setting named the other quota.
+        Preregistration.objects.create(event=event, email='old@example.org', voucher=held, sent=AT)
     [ann] = sign_up(event, 'ann@example.org')
     pass_.send_links(event, AT)
     assert not fresh(ann).voucher.block_quota
@@ -497,7 +505,7 @@ def test_run_pass_reports_signups_pending_ten_minutes_after_the_link_time(event,
 
 @pytest.mark.django_db
 def test_run_pass_reports_a_failing_event(event, quota, monkeypatch):
-    def failing(ev, now_dt):
+    def failing(ev, now_dt, *args):
         raise RuntimeError('broken event')
 
     monkeypatch.setattr(pass_, 'send_links', failing)
@@ -524,3 +532,106 @@ def test_command_fails_on_a_problem(monkeypatch):
 def test_pass_is_not_on_pretixs_periodic_task():
     # Its own timer runs it; runperiodic would swallow its failures.
     assert not any(key[0] == 'preregistration_pass' for key, *_ in periodic_task.receivers)
+
+
+@pytest.mark.django_db
+def test_run_pass_reports_failed_sends_without_the_address(event, quota, monkeypatch):
+    sign_up(event, 'ann@example.org', 'bob@example.org')
+
+    def failing(email, *args, **kwargs):
+        raise OSError('refused for ' + email)
+
+    monkeypatch.setattr(pass_, 'mail', failing)
+    [problem] = pass_.run_pass(AT)
+    assert problem == 'dummy/dummy: 2 link(s) failed to send (OSError), see the log'
+
+
+@pytest.mark.django_db
+def test_run_pass_reports_an_event_that_is_not_live(event, quota):
+    [ann] = sign_up(event, 'ann@example.org')
+    event.live = False
+    event.save()
+    assert pass_.run_pass(LINKS_AT + timedelta(minutes=9)) == []
+    [problem] = pass_.run_pass(LINKS_AT + timedelta(minutes=10))
+    assert problem.startswith('dummy/dummy: 1 sign-up(s) without a link') and 'the event is not live' in problem
+    assert fresh(ann).sent is None
+
+
+@pytest.mark.django_db
+def test_run_pass_reports_nothing_with_preregistration_switched_off(event, quota):
+    sign_up(event, 'ann@example.org')
+    event.settings.preregistration_enabled = False
+    assert pass_.run_pass(LINKS_AT + timedelta(minutes=10)) == []
+
+
+@pytest.mark.django_db
+def test_pending_alert_says_how_to_clear_it_and_ends_with_the_sale(event, quota):
+    sign_up(event, 'ann@example.org')
+    with scopes_disabled():
+        quota.delete()
+    [problem] = pass_.run_pass(LINKS_AT + timedelta(minutes=10))
+    assert 'delete the sign-ups or switch preregistration off' in problem
+    event.presale_end = SALE_START + timedelta(days=1)
+    event.save()
+    assert pass_.run_pass(SALE_START + timedelta(days=1, seconds=1)) == []
+
+
+@pytest.mark.django_db
+def test_a_pass_stopped_part_way_logs_what_it_sent(event, quota, monkeypatch):
+    sign_up(event, 'ann@example.org', 'bob@example.org')
+    sent = pass_.mail
+
+    def stopped(email, *args, **kwargs):
+        if email == 'bob@example.org':
+            raise KeyboardInterrupt()
+        return sent(email, *args, **kwargs)
+
+    monkeypatch.setattr(pass_, 'mail', stopped)
+    with pytest.raises(KeyboardInterrupt):
+        pass_.send_links(event, AT)
+    with scopes_disabled():
+        [entry] = LogEntry.objects.filter(action_type=SENT)
+    assert entry.parsed_data == {'count': 1}
+
+
+@pytest.mark.django_db
+def test_release_keeps_hand_made_vouchers_with_the_tag(event, quota):
+    with scopes_disabled():
+        own = Voucher.objects.create(event=event, quota=quota, tag=TAG, max_usages=2, block_quota=True)
+    with scopes_disabled():
+        assert pass_._reserved(event) == 0
+    assert pass_.release_holds(event, SALE_START) == 0
+    own.refresh_from_db()
+    assert own.block_quota
+
+
+@pytest.mark.django_db
+def test_a_release_and_its_log_entry_go_together(event, quota, monkeypatch):
+    event.settings.preregistration_reserve = 4
+    [ann] = sign_up(event, 'ann@example.org')
+    pass_.send_links(event, AT)
+
+    def broken(self, *args, **kwargs):
+        raise RuntimeError('log failed')
+
+    monkeypatch.setattr(Voucher, 'log_action', broken)
+    with pytest.raises(RuntimeError):
+        pass_.release_holds(event, SALE_START)
+    assert fresh(ann).voucher.block_quota
+
+
+@pytest.mark.parametrize('text', [TEXT, TEXT_RESERVED, TEXT_OPEN])
+def test_default_texts_pass_the_settings_validators_in_every_language(text):
+    field = PreregistrationSettingsForm.base_fields['preregistration_text']
+    [placeholders] = [v for v in field.validators if v is not require_link]
+    assert set(text.data) == {'en', 'nl', 'nl-informal', 'de', 'de-informal'}
+    for lang, value in text.data.items():
+        placeholders(value)
+        require_link(value)
+        assert all(p in value for p in ('{event}', '{url}', '{code}', '{uses}', '{hours}')), lang
+
+
+def test_help_texts_stay_translatable():
+    from django.utils.functional import Promise
+    for name, field in PreregistrationSettingsForm.base_fields.items():
+        assert not field.help_text or isinstance(field.help_text, Promise), name
