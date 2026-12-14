@@ -1,22 +1,23 @@
 {% load i18n %}
+{% load eventurl %}
 {% comment %}
     Preregistration's notice on the event page, from the link time to the
-    sale start: the presale for those who signed up runs, and when the public
-    sale opens (unless the event hides the sale start's date, as pretix's own
-    alert does). The sign-ups' personal links open the shop.
+    sale start: the presale for those who signed up runs and signing up has
+    closed. pretix's own alert above gives the public sale's start. The
+    code field takes the code from the email, for a link that does not open:
+    during the head start the shop has no other place for it.
 {% endcomment %}
 <section class="panel" id="preregistration-notice">
     <h2 class="panel-title mb-4">{% trans "The presale for those who signed up is running" %}</h2>
-    <p class="panel-text">
-        {% if event.settings.presale_start_show_date %}
-            {% with start=event.presale_start %}
-            {% with date=start|date:"SHORT_DATE_FORMAT" date_normalized=start|date:"Y-m-d" time=start|time:"TIME_FORMAT" time_24h=start|time:"H:i" %}
-                {% blocktrans trimmed with date="<time datetime='"|add:date_normalized|add:"'>"|add:date|add:"</time>"|safe time="<time datetime='"|add:time_24h|add:"'>"|add:time|add:"</time>"|safe %}
-                    The public sale starts on {{ date }} at {{ time }}.
-                {% endblocktrans %}
-            {% endwith %}
-            {% endwith %}
-        {% endif %}
+    <p class="panel-text mb-4">
+        {% trans "Signing up has closed." %}
         {% trans "If you signed up, your personal link is in your email." %}
     </p>
+    <form method="get" action="{% eventurl event "presale:event.redeem" %}" class="flex flex-col gap-4">
+        <div class="form-group">
+            <label class="control-label" for="preregistration-code">{% trans "Voucher code" %}</label>
+            <input class="form-control" id="preregistration-code" name="voucher" required autocomplete="off">
+        </div>
+        <button class="btn-main" type="submit">{% trans "Redeem voucher" %}</button>
+    </form>
 </section>

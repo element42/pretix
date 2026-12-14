@@ -85,15 +85,39 @@ def test_signup_block_before_link_time(client, event, ticket):
 
 
 @pytest.mark.django_db
-def test_notice_during_head_start_with_public_time(client, event, ticket):
+def test_notice_during_head_start(client, event, ticket):
     set_phase(event, 'headstart')
     doc = shop_page(client, event)
     notice = doc.select_one('#preregistration-notice')
     assert notice is not None
     assert notice.select_one('h2').get_text(strip=True) == 'The presale for those who signed up is running'
-    assert notice.select_one('time') is not None
-    assert notice.select_one('form') is None
+    text = notice.get_text(' ', strip=True)
+    assert 'Signing up has closed.' in text
+    assert 'If you signed up, your personal link is in your email.' in text
     assert doc.select_one('#preregistration-signup') is None
+
+
+@pytest.mark.django_db
+def test_notice_takes_the_code_from_the_email(client, event, ticket):
+    # The email says the code can be typed into the shop; during the head start
+    # the shop has no other place for it.
+    set_phase(event, 'headstart')
+    form = shop_page(client, event).select_one('#preregistration-notice form')
+    assert form['method'] == 'get'
+    assert form['action'] == '/{}/{}/redeem'.format(event.organizer.slug, event.slug)
+    code = form.select_one('input[name="voucher"]')
+    assert code.has_attr('required')
+    assert form.select_one('label[for="{}"]'.format(code['id'])).get_text(strip=True) == 'Voucher code'
+    assert form.select_one('button[type="submit"]').get_text(strip=True) == 'Redeem voucher'
+
+
+@pytest.mark.django_db
+def test_notice_code_opens_the_link_page(client, event, ticket):
+    set_phase(event, 'headstart')
+    with scopes_disabled():
+        voucher = Voucher.objects.create(event=event, item=ticket, max_usages=4, allow_before_presale_start=True)
+    doc = shop_page(client, event, 'redeem?voucher={}'.format(voucher.code.lower()))
+    assert doc.select_one('input[name="item_{}"][type="number"]'.format(ticket.pk)) is not None
 
 
 @pytest.mark.django_db
@@ -157,8 +181,8 @@ def test_personal_link_page_sells_during_head_start(client, event, ticket):
 
 @pytest.mark.django_db
 @pytest.mark.parametrize('locale,signup,notice', [
-    ('nl-informal', 'Schrijf je in voor de voorverkoop', 'Voorverkoop voor ingeschrevenen loopt'),
-    ('nl', 'Schrijf u in voor de voorverkoop', 'Voorverkoop voor ingeschrevenen loopt'),
+    ('nl-informal', 'Schrijf je in voor de voorverkoop', 'De inschrijving is gesloten.'),
+    ('nl', 'Schrijf u in voor de voorverkoop', 'De inschrijving is gesloten.'),
 ])
 def test_blocks_in_dutch(client, event, ticket, locale, signup, notice):
     event.settings.locales = ['en', locale]
@@ -170,25 +194,14 @@ def test_blocks_in_dutch(client, event, ticket, locale, signup, notice):
 
 
 @pytest.mark.django_db
-def test_notice_shows_the_public_time_in_the_events_timezone(client, event, ticket):
+def test_notice_leaves_the_sale_start_to_pretixs_alert(client, event, ticket):
+    # pretix's alert above gives the date and time; the notice does not repeat them.
     set_phase(event, 'headstart')
-    event.settings.timezone = 'Europe/Amsterdam'
-    # 23:30 in UTC is 00:30 the next day in Amsterdam (winter time).
-    event.presale_start = datetime(2030, 1, 9, 23, 30, tzinfo=timezone.utc)
-    event.save()
-    notice = shop_page(client, event).select_one('#preregistration-notice')
-    assert notice.select_one('time[datetime="2030-01-10"]') is not None
-    assert notice.select_one('time[datetime="00:30"]') is not None
-
-
-@pytest.mark.django_db
-def test_notice_leaves_out_the_date_when_the_event_hides_it(client, event, ticket):
-    set_phase(event, 'headstart')
-    event.settings.presale_start_show_date = False
-    notice = shop_page(client, event).select_one('#preregistration-notice')
-    assert notice.select_one('h2').get_text(strip=True) == 'The presale for those who signed up is running'
-    assert 'If you signed up, your personal link is in your email.' in notice.get_text(' ', strip=True)
+    doc = shop_page(client, event)
+    notice = doc.select_one('#preregistration-notice')
     assert notice.select_one('time') is None
+    assert 'The public sale starts' not in notice.get_text(' ', strip=True)
+    assert 'The booking period for this event will start on' in doc.select_one('.alert-info').get_text(' ', strip=True)
 
 
 @pytest.mark.django_db
