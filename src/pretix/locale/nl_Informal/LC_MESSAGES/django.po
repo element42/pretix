@@ -39898,7 +39898,6 @@ msgstr "Inschrijven"
 msgid "The presale for those who signed up is running"
 msgstr "Voorverkoop voor ingeschrevenen loopt"
 
-
 #: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
 msgid "If you signed up, your personal link is in your email."
 msgstr "Heb je je ingeschreven, dan staat je persoonlijke link in je e-mail."

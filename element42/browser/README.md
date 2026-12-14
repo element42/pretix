@@ -16,6 +16,9 @@ page submit a form or navigate by itself (PROCESS-6).
 | `checkout` | the details and pay pages |
 | `check` | every page at 390 and 1280 pixels: screenshots, axe, and without JavaScript |
 
+The examples below use the preview's port from `PREVIEW_PORT` (the
+redesign's preview uses 8097): set it once, as `export PREVIEW_PORT=8097`.
+
 ## Shared uses: `shared`
 
 `shared` opens a voucher's page and counts its rows up and down: with the
@@ -24,7 +27,7 @@ frees them again. It uses the demo's head-start link, DEMOLINK4, which no
 cart holds:
 
 ```sh
-CHECK=shared PREVIEW_PORT=8097 element42/browser-check.sh http://10.1.2.10:8097/nachtschaft/headstart/
+CHECK=shared element42/browser-check.sh http://10.1.2.10:$PREVIEW_PORT/nachtschaft/headstart/
 ```
 
 `VOUCHER=<code>` takes another voucher of four uses for two products or
@@ -46,15 +49,15 @@ It needs axe-core next to it and the demo's order links in a file:
 
 ```sh
 nix-shell -p nodejs --run 'npm install --prefix element42/browser --no-save axe-core@4.10.2'
-PREVIEW_PORT=8097 element42/preview.sh manage shell -c "
+element42/preview.sh manage shell -c "
 from django_scopes import scopes_disabled
 from pretix.base.models import Order
 with scopes_disabled():
     for o in Order.objects.filter(event__slug='open', code__startswith='DEM').order_by('code'):
         print(o.code, '/%s/%s/order/%s/%s/' % (o.event.organizer.slug, o.event.slug, o.code, o.secret))
 " 2>/dev/null | grep '^DEM' > /tmp/orders.txt
-ORDERS=/tmp/orders.txt CHECK=check PREVIEW_PORT=8097 \
-  element42/browser-check.sh http://10.1.2.10:8097/nachtschaft/
+ORDERS=/tmp/orders.txt CHECK=check \
+  element42/browser-check.sh http://10.1.2.10:$PREVIEW_PORT/nachtschaft/
 ```
 
 It prints one line per page, `ok` or `FAIL` with the problems, and ends with

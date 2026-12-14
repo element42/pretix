@@ -85,3 +85,48 @@ def test_a_second_pass_waits_for_the_first_and_skips(event, quota, monkeypatch):
     with scopes_disabled():
         assert Preregistration.objects.get(pk=signup.pk).voucher.tag == pass_.TAG
         assert event.vouchers.count() == 1
+
+
+@pytest.mark.django_db(transaction=True)
+def test_two_passes_hold_no_more_than_the_cap(event, quota, monkeypatch):
+    """Two passes send two different sign-ups (so no row lock orders them),
+    with room in the cap for one link's tickets: the quota's lock makes the
+    second count the first's hold, so only one link holds tickets."""
+    event.presale_start = LINKS_AT + timedelta(days=2)
+    event.save()
+    event.settings.preregistration_enabled = True
+    event.settings.preregistration_links_at = LINKS_AT
+    event.settings.preregistration_quota = quota.pk
+    event.settings.preregistration_uses = 4
+    event.settings.preregistration_reserve = 4
+    with scopes_disabled():
+        ann = Preregistration.objects.create(event=event, email='ann@example.org', locale='en')
+        bob = Preregistration.objects.create(event=event, email='bob@example.org', locale='en')
+
+    holding = threading.Event()
+
+    def slow_mail(to, *args, **kwargs):
+        if to == 'ann@example.org':
+            holding.set()
+            time.sleep(HOLD)
+
+    monkeypatch.setattr(pass_, 'mail', slow_mail)
+
+    def run(pk):
+        try:
+            with scopes_disabled():
+                pass_._send_one(event, quota, pk, LINKS_AT + timedelta(minutes=1))
+        finally:
+            connection.close()
+
+    first = threading.Thread(target=run, args=(ann.pk,))
+    first.start()
+    assert holding.wait(30), 'the first pass never reached its email'
+    second = threading.Thread(target=run, args=(bob.pk,))
+    second.start()
+    first.join(30)
+    second.join(30)
+
+    with scopes_disabled():
+        held = {s.email: s.voucher.block_quota for s in Preregistration.objects.select_related('voucher')}
+    assert held == {'ann@example.org': True, 'bob@example.org': False}
