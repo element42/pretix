@@ -440,11 +440,13 @@ class VoucherUsesHeldElsewhereTest(CartTestMixin, TestCase):
         self.position(item=gone, voucher=v)
         doc = self.page()
         assert not doc.select('input.choice')
-        assert doc.select_one('form[data-voucher-uses]')['data-voucher-uses'] == '0'
         notes = ' '.join(a.get_text(' ', strip=True) for a in doc.select('.alert-info'))
         assert ("The rest of this voucher code's tickets are in your cart or reserved in other carts."
                 in notes)
+        # Nothing to choose: no rows, no button, no sentence offering products.
+        assert doc.select_one('form[data-voucher-uses]') is None and not doc.select('input[type=number]')
         assert doc.select_one('#btn-add-to-cart') is None
+        assert 'allows you to buy one of the following products' not in doc.get_text(' ')
 
     def test_every_use_on_your_lines_the_page_does_not_show(self):
         v = self.voucher(uses=1)
@@ -460,6 +462,14 @@ class VoucherUsesHeldElsewhereTest(CartTestMixin, TestCase):
         self.event.presale_end = now() - timedelta(days=1)
         self.event.save()
         assert 'This voucher code is not known in our database.' in self.refused('NOPE')
+
+    def test_after_the_sale_end_a_code_held_elsewhere_says_the_sale_has_ended(self):
+        # Not "try again in 30 minutes": after the end there is no later.
+        v = self.voucher(uses=1)
+        self.elsewhere(v, 1)
+        self.event.presale_end = now() - timedelta(days=1)
+        self.event.save()
+        assert 'The booking period for this event has ended.' in self.refused()
 
     def test_room_for_several_vouchers_is_one_query(self):
         from pretix.presale.shop_products import voucher_rooms

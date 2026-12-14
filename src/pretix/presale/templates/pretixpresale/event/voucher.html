@@ -42,6 +42,8 @@
         </section>
     {% endif %}
 
+    {# With nothing left to choose (voucher_full), the page says why and offers no rows. #}
+    {% if not voucher_full %}
     <p class="text-muted">
         {% if itemnum == 0 and not seating_available %}
             {% if request.event.has_subevents and not voucher.subevent %}
@@ -59,6 +61,7 @@
             {% endblocktrans %}
         {% endif %}
     </p>
+    {% endif %}
 
     {% if not sale_open %}
         {% include "pretixpresale/shop/presale_alert.html" %}
@@ -74,7 +77,7 @@
         </div>
     {% endif %}
 
-    {% if sale_open or event.settings.show_items_outside_presale_period %}
+    {% if not voucher_full and sale_open or not voucher_full and event.settings.show_items_outside_presale_period %}
         {# A refused set comes back here, without the parameters a cart action adds (return_path). #}
         {% return_path request as back %}
         <form method="post" class="flex flex-col gap-4"
@@ -103,7 +106,7 @@
                 </section>
             {% endfor %}
             {% eventsignal event "pretix.presale.signals.voucher_redeem_info" voucher=voucher %}
-            {% if sale_open and itemnum > 0 and shop_any_buyable and not voucher_full %}
+            {% if sale_open and itemnum > 0 and shop_any_buyable %}
                 <button class="btn-main" id="btn-add-to-cart" type="submit">{% trans "Proceed to checkout" %}</button>
                 <p class="under-button" aria-live="polite">
                     {% if voucher.min_usages_remaining > 1 %}

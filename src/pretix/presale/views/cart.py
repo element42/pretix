@@ -925,14 +925,17 @@ class RedeemView(NoSearchIndexViewMixin, EventViewMixin, CartMixin, TemplateView
 
         if request.event.presale_has_ended or (
                 request.event.presale_end and time_machine_now() > request.event.presale_end):
-            # A code refused already keeps its reason, as before the sale start.
-            err = err or error_messages['ended']
+            # An unknown code keeps its reason, as before the sale start; any other
+            # (used up, locked in a cart for a while) gives way to the end.
+            if err is not error_messages['voucher_invalid']:
+                err = error_messages['ended']
         elif (not request.event.presale_is_running or (
                 request.event.presale_start and time_machine_now() < request.event.presale_start)) and not (
                 hasattr(self, 'voucher') and self.voucher.allows_before_presale_start(time_machine_now())):
-            # A code refused already keeps its reason: an unknown code is not one
-            # that works once the sale starts.
-            err = err or error_messages['not_started']
+            # An unknown code keeps its reason: it is not one that works once the
+            # sale starts. Any other gives way to the start, as in pretix.
+            if err is not error_messages['voucher_invalid']:
+                err = error_messages['not_started']
 
         self.subevent = None
         if request.event.has_subevents:
