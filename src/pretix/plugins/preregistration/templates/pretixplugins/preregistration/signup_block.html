@@ -5,16 +5,14 @@
 {% comment %}
     Preregistration's sign-up on the event page, before the link time: one
     email field and a button, posting to the plugin's own URL, which goes back
-    here. The honeypot field "website" is hidden from
-    people (the hidden attribute and class, out of the tab order and the
-    accessibility tree, no autofill), so only a bot fills it in. A refused
-    address comes back bound, with its error at the field. The privacy line
-    links the event's privacy policy when it has one. A confirmed sign-up
-    shows its confirmation once, directly above the block (signals.py).
+    here. The honeypot field "website" is hidden from people (the hidden
+    attribute and class, out of the tab order and the accessibility tree, no
+    autofill), so only a bot fills it in. A refused address comes back bound,
+    with its error at the field. The privacy line links the event's privacy
+    policy when it has one. A confirmed sign-up shows its confirmation once,
+    directly above the block (confirmed_alert.html).
 {% endcomment %}
-{% if confirmed %}
-    <div class="alert alert-success" role="status" id="preregistration-confirmed">{{ confirmed }}</div>
-{% endif %}
+{% include "pretixplugins/preregistration/confirmed_alert.html" %}
 <section class="panel" id="preregistration-signup">
     <h2 class="panel-title mb-4">{% trans "Sign up for the presale" %}</h2>
     <form method="post" action="{% eventurl event "plugins:preregistration:signup" %}" class="flex flex-col gap-4">

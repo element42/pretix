@@ -88,11 +88,13 @@ def front_page_block(sender, request, subevent=None, **kwargs):
         return ''
     # A refused address comes back once, bound, so the field shows it with its
     # error; taken whatever the phase, so it does not stay in the session. A
-    # confirmation shows once above the block, on its own event's page only.
+    # confirmation shows once above the block, on its own event's page only,
+    # also above the notice when signing up closed after it (views.confirm).
     refused = request.session.pop(SESSION_KEY, None)
-    confirmed = CONFIRMED_KEY in request.session and request.session[CONFIRMED_KEY] == sender.pk
+    pending = request.session.get(CONFIRMED_KEY)
+    confirmed = isinstance(pending, list) and sender.pk in pending
     if confirmed:
-        del request.session[CONFIRMED_KEY]
+        request.session[CONFIRMED_KEY] = [pk for pk in pending if pk != sender.pk]
     current = phase(sender, now())
     if current == 'signup':
         if refused and refused.get('event') == sender.pk:
@@ -107,7 +109,7 @@ def front_page_block(sender, request, subevent=None, **kwargs):
         marked = 'voucher_invalid' in request.GET and any(
             m.level == messages.ERROR for m in messages.get_messages(request))
         return get_template('pretixplugins/preregistration/notice_block.html').render(
-            {'event': sender, 'marked': marked}, request)
+            {'event': sender, 'marked': marked, 'confirmed': CONFIRMED if confirmed else None}, request)
     return ''
 
 

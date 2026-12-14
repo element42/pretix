@@ -40922,7 +40922,7 @@ msgstr "Der Vorverkauf für Angemeldete läuft"
 msgid "If you signed up, your personal link is in your email."
 msgstr "Wenn Sie sich angemeldet haben, finden Sie Ihren persönlichen Link in Ihrer E-Mail."
 
-#: pretix/plugins/preregistration/views.py
+#: pretix/plugins/preregistration/forms.py
 msgid "You are signed up. We will email you a personal link before the public sale."
 msgstr "Sie sind angemeldet. Vor dem öffentlichen Verkauf senden wir Ihnen einen persönlichen Link per E-Mail."
 

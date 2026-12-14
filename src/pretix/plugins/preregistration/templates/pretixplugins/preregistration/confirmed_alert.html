@@ -1,0 +1,9 @@
+{% comment %}
+    A sign-up's confirmation, once, directly above the sign-up block or the
+    notice (signals.py). The sign-up goes back to the page at its fragment,
+    which scrolls to it and, with tabindex="-1", moves the focus to it, so a
+    screen reader reads it; role="alert" as pretix's own messages.
+{% endcomment %}
+{% if confirmed %}
+    <div class="alert alert-success" role="alert" id="preregistration-confirmed" tabindex="-1">{{ confirmed }}</div>
+{% endif %}

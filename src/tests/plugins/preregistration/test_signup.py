@@ -60,6 +60,11 @@ def messages_of(r):
     return [str(m) for m in get_messages(r.wsgi_request)]
 
 
+def page_of(r):
+    """The page a redirect goes to, without its fragment."""
+    return r['Location'].split('#')[0]
+
+
 def confirmation_on(content):
     """The confirmation above the sign-up block, or None."""
     found = BeautifulSoup(content, 'html.parser').select_one('#preregistration-confirmed')
@@ -73,7 +78,7 @@ def sign_up(client, event, data):
     r = client.post(url(event), data)
     shown = messages_of(r)
     if r.status_code == 302:
-        confirmation = confirmation_on(client.get(r['Location']).content)
+        confirmation = confirmation_on(client.get(page_of(r)).content)
         if confirmation:
             shown.append(confirmation)
     return r, shown
@@ -84,17 +89,19 @@ def signups(event):
         return list(Preregistration.objects.filter(event=event))
 
 
-def assert_confirmed(client, r, event):
-    """Back on the event page, the confirmation stands directly above the sign-up
-    block, not among pretix's messages at the top, and shows once."""
+def assert_confirmed(client, r, event, block='#preregistration-signup'):
+    """Back on the event page, at the confirmation, which stands directly above the
+    sign-up block, not among pretix's messages at the top, takes the focus from the
+    fragment (tabindex) and is read out (role), and shows once."""
     assert r.status_code == 302
-    assert r['Location'] == '/{}/{}/'.format(event.organizer.slug, event.slug)
+    assert r['Location'] == '/{}/{}/#preregistration-confirmed'.format(event.organizer.slug, event.slug)
     assert messages_of(r) == []
-    page = BeautifulSoup(client.get(r['Location']).content, 'html.parser')
+    page = BeautifulSoup(client.get(page_of(r)).content, 'html.parser')
     confirmed = page.select_one('#preregistration-confirmed')
     assert confirmed.get_text(strip=True) == CONFIRMED
-    assert confirmed.find_next_sibling() is page.select_one('#preregistration-signup')
-    assert confirmation_on(client.get(r['Location']).content) is None
+    assert confirmed['role'] == 'alert' and confirmed['tabindex'] == '-1'
+    assert confirmed.find_next_sibling() is page.select_one(block)
+    assert confirmation_on(client.get(page_of(r)).content) is None
 
 
 @pytest.mark.django_db
@@ -215,7 +222,6 @@ def test_a_repeated_signup_does_not_count_towards_the_limit(client, open_event, 
     for _ in range(3):
         r = client.post(url(open_event), {'email': 'Ann@example.org'}, REMOTE_ADDR=VISITOR)
         assert_confirmed(client, r, open_event)
-        client.get(r['Location'])
     assert len(calls) == 1
     assert len(signups(open_event)) == 1
 
@@ -272,7 +278,10 @@ def test_honeypot_while_closed_is_refused_as_anyone(client, open_event):
     # what a person gets, pretix's message that signing up has closed.
     open_event.settings.preregistration_links_at = now() - timedelta(hours=1)
     r = client.post(url(open_event), {'email': 'bot@example.org', 'website': 'https://spam.example'})
+    assert r.status_code == 302
+    assert r['Location'] == '/{}/{}/'.format(open_event.organizer.slug, open_event.slug)
     assert messages_of(r) == [CLOSED]
+    assert 'preregistration_confirmed' not in client.session
     assert signups(open_event) == []
 
 
@@ -374,9 +383,50 @@ def test_the_confirmation_shows_only_on_its_own_event(client, open_event, organi
     other.settings.preregistration_enabled = True
     other.settings.preregistration_links_at = LINKS_AT
     r = client.post(url(open_event), {'email': 'ann@example.org'})
-    # The other event's page neither shows it nor clears it.
-    assert confirmation_on(client.get('/{}/other/'.format(organizer.slug)).content) is None
-    assert confirmation_on(client.get(r['Location']).content) == CONFIRMED
+    # The other event's page, with its own sign-up block, neither shows it nor
+    # clears it.
+    other_page = client.get('/{}/other/'.format(organizer.slug)).content
+    assert BeautifulSoup(other_page, 'html.parser').select_one('#preregistration-signup')
+    assert confirmation_on(other_page) is None
+    assert confirmation_on(client.get(page_of(r)).content) == CONFIRMED
+
+
+@pytest.mark.django_db
+def test_two_events_signed_up_for_each_show_their_confirmation(client, open_event, organizer):
+    with scopes_disabled():
+        other = organizer.events.create(name='Other', slug='other', date_from=open_event.date_from,
+                                        presale_start=open_event.presale_start, live=True,
+                                        plugins=open_event.plugins)
+    other.settings.preregistration_enabled = True
+    other.settings.preregistration_links_at = LINKS_AT
+    first = client.post(url(open_event), {'email': 'ann@example.org'})
+    second = client.post(url(other), {'email': 'ann@example.org'})
+    assert confirmation_on(client.get(page_of(second)).content) == CONFIRMED
+    assert confirmation_on(client.get(page_of(first)).content) == CONFIRMED
+
+
+@pytest.mark.django_db
+def test_a_confirmation_shows_above_the_notice_when_signing_up_closed_meanwhile(client, open_event):
+    # Signed up seconds before the link time: the page that follows has the notice.
+    r = client.post(url(open_event), {'email': 'ann@example.org'})
+    open_event.settings.preregistration_links_at = now() - timedelta(seconds=1)
+    assert_confirmed(client, r, open_event, block='#preregistration-notice')
+
+
+@pytest.mark.django_db
+def test_the_latest_answer_counts_between_two_tabs(client, open_event):
+    # A refusal, then a confirmation in another tab: only the confirmation shows.
+    client.post(url(open_event), {'email': 'not an address'})
+    r = client.post(url(open_event), {'email': 'ann@example.org'})
+    page = BeautifulSoup(client.get(page_of(r)).content, 'html.parser')
+    assert page.select_one('#preregistration-confirmed')
+    assert not page.select('.has-error')
+    # A confirmation, then a refusal: only the refusal shows.
+    client.post(url(open_event), {'email': 'bob@example.org'})
+    r = client.post(url(open_event), {'email': 'still not an address'})
+    page = BeautifulSoup(client.get(page_of(r)).content, 'html.parser')
+    assert not page.select_one('#preregistration-confirmed')
+    assert page.select('.has-error')
 
 
 @pytest.mark.django_db

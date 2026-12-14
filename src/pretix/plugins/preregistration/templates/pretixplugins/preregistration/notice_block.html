@@ -11,7 +11,10 @@
     on pretix's voucher form, the mark follows any refused code (expired, used
     up, held in carts), and the field comes back empty: pretix's redirect does
     not carry the code.
+    A sign-up confirmed just before signing up closed shows its confirmation
+    above the notice (confirmed_alert.html).
 {% endcomment %}
+{% include "pretixplugins/preregistration/confirmed_alert.html" %}
 <section class="panel" id="preregistration-notice">
     <h2 class="panel-title mb-4">{% trans "The presale for those who signed up is running" %}</h2>
     <p class="panel-text mb-4">

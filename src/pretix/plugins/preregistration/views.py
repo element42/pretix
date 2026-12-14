@@ -109,8 +109,8 @@ class PreregistrationSettings(EventSettingsViewMixin, EventSettingsFormView):
 class SignupView(View):
     """The sign-up block's POST. It goes back to the event page, whose sign-up block
     shows the confirmation above it, and never says whether the address was new: a
-    sign-up that trips the honeypot or the rate limit gets the same confirmation,
-    and nothing is stored. Once signing up has closed, anyone gets pretix's message
+    sign-up that trips the honeypot or the rate limit gets the same confirmation
+    (:func:`confirm`), and nothing is stored. Once signing up has closed, anyone gets pretix's message
     that it has, as the page then has no sign-up block. A refused address goes back
     to the block, which shows it with its error at the field. Only a new address
     counts towards the limit."""
@@ -124,30 +124,51 @@ class SignupView(View):
             messages.error(request, CLOSED)
             return back
         if form.data.get('website'):
-            request.session[CONFIRMED_KEY] = event.pk
-            return back
+            return confirm(request, event)
         if not form.is_valid():
+            # The latest answer counts: a confirmation from another tab goes.
+            _drop_confirmation(request, event)
             # No longer than an address can be (RFC 5321's 254).
             request.session[SESSION_KEY] = {'event': event.pk, 'email': form.data.get('email', '')[:254]}
             return back
         email = Preregistration.normalize_email(form.cleaned_data['email'])
         # Through lower(email), which the unique index is on.
         if Preregistration.objects.alias(lower_email=Lower('email')).filter(event=event, lower_email=email).exists():
-            request.session[CONFIRMED_KEY] = event.pk
-            return back
+            return confirm(request, event)
         network = client_network(request)
         if network and rate_limit('preregistration', event.pk, network,
                                   max_num=SIGNUPS_PER_IP, expire_time=SIGNUP_WINDOW):
-            request.session[CONFIRMED_KEY] = event.pk
-            return back
+            return confirm(request, event)
         try:
             with transaction.atomic():
                 Preregistration.objects.create(event=event, email=email, locale=get_language_without_region())
         except IntegrityError:
             # The same address signed up at the same moment: it is signed up.
             pass
-        request.session[CONFIRMED_KEY] = event.pk
-        return back
+        return confirm(request, event)
+
+
+def _drop_confirmation(request, event):
+    confirmed = request.session.get(CONFIRMED_KEY)
+    if isinstance(confirmed, list) and event.pk in confirmed:
+        request.session[CONFIRMED_KEY] = [pk for pk in confirmed if pk != event.pk]
+
+
+def confirm(request, event):
+    """Back to the event page, at the confirmation above the sign-up block
+    (signals.py): the fragment scrolls to it and moves the focus there, so a
+    screen reader reads it, as pretix's messages are read in the page's title.
+    The latest answer counts: a refused address from another tab goes. The
+    session keeps the confirmation of each event signed up for until its page
+    shows it."""
+    refused = request.session.get(SESSION_KEY)
+    if isinstance(refused, dict) and refused.get('event') == event.pk:
+        del request.session[SESSION_KEY]
+    confirmed = request.session.get(CONFIRMED_KEY)
+    confirmed = confirmed if isinstance(confirmed, list) else []
+    if event.pk not in confirmed:
+        request.session[CONFIRMED_KEY] = confirmed + [event.pk]
+    return redirect(eventreverse(event, 'presale:event.index') + '#preregistration-confirmed')
 
 
 def signups_url(event, page=None):

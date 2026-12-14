@@ -39906,7 +39906,7 @@ msgstr "Voorverkoop voor ingeschrevenen loopt"
 msgid "If you signed up, your personal link is in your email."
 msgstr "Heb je je ingeschreven, dan staat je persoonlijke link in je e-mail."
 
-#: pretix/plugins/preregistration/views.py
+#: pretix/plugins/preregistration/forms.py
 msgid "You are signed up. We will email you a personal link before the public sale."
 msgstr "Je bent ingeschreven. Vóór de publieke verkoop sturen we je een persoonlijke link per e-mail."
 

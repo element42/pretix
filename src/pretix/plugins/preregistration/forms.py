@@ -39,9 +39,9 @@ TEXT_PLACEHOLDERS = ['{event}', '{url}', '{code}', '{tickets}', '{duration}', '{
 
 # A refused address and its event, for the sign-up block's next render.
 SESSION_KEY = 'preregistration_form'
-# The event a sign-up was confirmed for: the sign-up block's next render shows
-# the confirmation directly above it, where the visitor signed up, not among
-# pretix's messages at the top of the page.
+# The events a sign-up was confirmed for: each event's next sign-up block, or
+# its notice once signing up has closed, shows the confirmation directly above
+# itself, where the visitor signed up.
 CONFIRMED_KEY = 'preregistration_confirmed'
 CONFIRMED = _("You are signed up. We will email you a personal link before the public sale.")
 

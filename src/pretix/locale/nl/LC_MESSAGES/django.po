@@ -40143,7 +40143,7 @@ msgstr "Voorverkoop voor ingeschrevenen loopt"
 msgid "If you signed up, your personal link is in your email."
 msgstr "Heeft u zich ingeschreven, dan staat uw persoonlijke link in uw e-mail."
 
-#: pretix/plugins/preregistration/views.py
+#: pretix/plugins/preregistration/forms.py
 msgid "You are signed up. We will email you a personal link before the public sale."
 msgstr "U bent ingeschreven. Vóór de publieke verkoop sturen we u een persoonlijke link per e-mail."
 
