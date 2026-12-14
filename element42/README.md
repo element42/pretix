@@ -247,7 +247,8 @@ in mono/apps (on its design branch).
 - `element42/verify.sh [pytest arguments]`: the whole check that CI's
   `verify` job runs on every pull request into main and on main: flake8 and
   isort over `src`, then pretix's whole suite on SQLite (`VERIFY_WORKERS`,
-  default 4). On eos it takes two slots:
+  default 4), without `tests/e2e`: as in pretix's own CI, those widget tests
+  need Playwright's browsers. On eos it takes two slots:
   `sg e42 -c "e42 heavy --mem 8G --timeout 6h -- element42/verify.sh"`.
 - `element42/browser-check.sh [URL] [screenshot directory]`: a check of the
   shop in Chromium against a running preview, under eos's memory cap. `CHECK`

@@ -29,5 +29,8 @@ from tests.settings import DATA_DIR, STATIC_ROOT
 COMPRESS_ROOT = writable_static_root(STATIC_ROOT, os.path.join(DATA_DIR, 'static'))
 PY
 cd "$work"
+# tests/e2e drives pretix's widget in Playwright's browsers, which pretix's
+# own CI runs in a job of their own; the widget is pretix's, unchanged here,
+# and the shop's pages have element42/browser-check.sh.
 env PYTHONPATH="$work" DJANGO_SETTINGS_MODULE=element42_test_settings \
-  "$env/bin/python" -m pytest -p no:cacheprovider -q -p no:warnings -n "${VERIFY_WORKERS:-4}" tests "$@"
+  "$env/bin/python" -m pytest -p no:cacheprovider -q -p no:warnings -n "${VERIFY_WORKERS:-4}" tests --ignore=tests/e2e "$@"
