@@ -27,6 +27,7 @@ from django.utils.timezone import now
 from django_scopes import scopes_disabled
 
 from pretix.base.models import Voucher
+from pretix.base.views.redirect import safelink
 
 
 @pytest.fixture
@@ -233,7 +234,7 @@ def test_signup_block_says_what_the_address_is_for(client, event, ticket):
     event.settings.privacy_url = 'https://example.org/privacy'
     link = shop_page(client, event).select_one('#preregistration-signup a')
     assert link.get_text(strip=True) == 'Privacy policy'
-    assert 'example.org%2Fprivacy' in link['href'] or 'example.org/privacy' in link['href']
+    assert link['href'] == safelink('https://example.org/privacy')
 
 
 @pytest.mark.django_db
@@ -262,3 +263,13 @@ def test_no_block_for_an_event_series(client, event, ticket):
         event.subevents.create(name='One date', date_from=now() + timedelta(days=30), active=True)
     doc = shop_page(client, event)
     assert doc.select_one('#preregistration-signup') is None
+
+
+@pytest.mark.django_db
+def test_a_refused_address_does_not_outlive_the_signup(client, event, ticket):
+    set_phase(event, 'signup')
+    client.post('/{}/{}/preregistration/'.format(event.organizer.slug, event.slug), {'email': 'not-an-address'})
+    assert 'preregistration_form' in client.session
+    set_phase(event, 'headstart')
+    shop_page(client, event)
+    assert 'preregistration_form' not in client.session

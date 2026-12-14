@@ -22,6 +22,8 @@
 import ipaddress
 
 from django.contrib import messages
+from django.db import IntegrityError, transaction
+from django.db.models.functions import Lower
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils.timezone import now
@@ -57,6 +59,9 @@ def client_network(request):
     if ip is None:
         return None
     address = ipaddress.ip_address(ip)
+    # An IPv4 visitor behind a dual-stack socket comes as ::ffff:a.b.c.d.
+    if address.version == 6 and address.ipv4_mapped:
+        return str(address.ipv4_mapped)
     if address.version == 6:
         return str(ipaddress.ip_network((address, 64), strict=False))
     return ip
@@ -106,10 +111,12 @@ class SignupView(View):
             messages.error(request, CLOSED)
             return back
         if not form.is_valid():
-            request.session[SESSION_KEY] = {'event': event.pk, 'email': form.data.get('email', '')}
+            # No longer than an address can be (RFC 5321's 254).
+            request.session[SESSION_KEY] = {'event': event.pk, 'email': form.data.get('email', '')[:254]}
             return back
         email = Preregistration.normalize_email(form.cleaned_data['email'])
-        if Preregistration.objects.filter(event=event, email=email).exists():
+        # Through lower(email), which the unique index is on.
+        if Preregistration.objects.alias(lower_email=Lower('email')).filter(event=event, lower_email=email).exists():
             messages.success(request, CONFIRMED)
             return back
         network = client_network(request)
@@ -117,8 +124,11 @@ class SignupView(View):
                                   max_num=SIGNUPS_PER_IP, expire_time=SIGNUP_WINDOW):
             messages.success(request, CONFIRMED)
             return back
-        Preregistration.objects.get_or_create(
-            event=event, email=email, defaults={'locale': get_language_without_region()},
-        )
+        try:
+            with transaction.atomic():
+                Preregistration.objects.create(event=event, email=email, locale=get_language_without_region())
+        except IntegrityError:
+            # The same address signed up at the same moment: it is signed up.
+            pass
         messages.success(request, CONFIRMED)
         return back

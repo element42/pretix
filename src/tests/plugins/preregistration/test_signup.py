@@ -23,7 +23,9 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from django.contrib.messages import get_messages
+from django.db import connection
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 from django.utils import translation
 from django.utils.timezone import now
 from django_scopes import scopes_disabled
@@ -292,3 +294,30 @@ def test_signup_texts_are_translated(client, open_event, locale, confirmed, clos
     with translation.override(locale):
         assert str(views.CLOSED) == closed
         assert str(views.SignupForm().fields['email'].error_messages['required']) == required
+
+
+@pytest.mark.django_db
+def test_ipv4_visitors_behind_a_dual_stack_socket_are_kept_apart(client, open_event, monkeypatch):
+    # An IPv4-mapped IPv6 address is its IPv4 address, not the shared ::/64.
+    calls = []
+    monkeypatch.setattr(views, 'rate_limit', lambda *a, **k: calls.append(a) or False)
+    client.post(url(open_event), {'email': 'ann@example.org'}, REMOTE_ADDR='::ffff:93.184.216.34')
+    client.post(url(open_event), {'email': 'bob@example.org'}, REMOTE_ADDR='::ffff:93.184.216.35')
+    assert [c[2] for c in calls] == ['93.184.216.34', '93.184.216.35']
+
+
+@pytest.mark.django_db
+def test_a_refused_address_is_kept_no_longer_than_an_address_can_be(client, open_event):
+    client.post(url(open_event), {'email': 'x' * 300}, REMOTE_ADDR=VISITOR)
+    assert client.session['preregistration_form']['email'] == 'x' * 254
+
+
+@pytest.mark.django_db
+def test_signup_looks_up_the_address_by_its_lower_case_index(client, open_event):
+    # The unique index is on lower(email): a lookup by email alone would not use it.
+    with CaptureQueriesContext(connection) as queries:
+        client.post(url(open_event), {'email': 'Ann@example.org'}, REMOTE_ADDR=VISITOR)
+    lookups = [q['sql'] for q in queries.captured_queries
+               if q['sql'].startswith('SELECT') and 'preregistration_preregistration' in q['sql']]
+    assert lookups and all('LOWER(' in sql.upper() for sql in lookups), lookups
+    assert [s.email for s in signups(open_event)] == ['ann@example.org']

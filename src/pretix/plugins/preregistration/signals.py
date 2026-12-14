@@ -54,10 +54,11 @@ def front_page_block(sender, request, subevent=None, **kwargs):
     sale start, nothing otherwise (and nothing for an event series)."""
     if subevent or sender.has_subevents:
         return ''
+    # A refused address comes back once, bound, so the field shows it with its
+    # error; taken whatever the phase, so it does not stay in the session.
+    refused = request.session.pop(SESSION_KEY, None)
     current = phase(sender, now())
     if current == 'signup':
-        # A refused address comes back once, bound, so the field shows it with its error.
-        refused = request.session.pop(SESSION_KEY, None)
         if refused and refused.get('event') == sender.pk:
             form = SignupForm({'email': refused.get('email', '')})
         else:
