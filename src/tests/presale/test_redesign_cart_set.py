@@ -33,7 +33,7 @@ from django.utils.timezone import now
 from django_scopes import scopes_disabled
 from tests.presale.test_cart import CartTestMixin
 
-from pretix.base.models import CartPosition, Voucher
+from pretix.base.models import CartPosition, Item, Voucher
 
 
 class CartSetTest(CartTestMixin, TestCase):
@@ -318,3 +318,126 @@ class VoucherLinkInOwnCartTest(CartTestMixin, TestCase):
         for form in forms:
             query = parse_qs(urlparse(form['action']).query)
             assert query['next'] == query['next_error'] == [self.link(v.code)]
+
+
+class VoucherUsesHeldElsewhereTest(CartTestMixin, TestCase):
+    """A voucher page's limits leave out the uses the cart service will not
+    give: other carts' unexpired lines, and this cart's lines without a
+    stepper (a seat, or a product the page no longer lists)."""
+    url = CartSetTest.url
+    position = CartSetTest.position
+    link = VoucherLinkInOwnCartTest.link
+
+    def voucher(self, uses=4):
+        with scopes_disabled():
+            return Voucher.objects.create(event=self.event, max_usages=uses, code='LINK')
+
+    def elsewhere(self, voucher, count, expires_in=10):
+        with scopes_disabled():
+            for _ in range(count):
+                CartPosition.objects.create(
+                    event=self.event, cart_id='someone-else', item=self.ticket, price=23, voucher=voucher,
+                    expires=now() + timedelta(minutes=expires_in), max_extend=now() + timedelta(minutes=60),
+                )
+
+    def page(self, code='LINK'):
+        response = self.client.get(self.link(code))
+        assert response.status_code == 200, response.get('Location')
+        return BeautifulSoup(response.rendered_content, 'lxml')
+
+    def steppers(self, doc):
+        return {i['name']: i for i in doc.select('input[type=number]')}
+
+    def test_other_carts_hold_uses(self):
+        v = self.voucher()
+        self.elsewhere(v, 3)
+        doc = self.page()
+        assert doc.select_one('form[data-voucher-uses]') is None  # one use left: a choice of one
+        assert doc.select('input.choice')
+
+    def test_other_carts_hold_uses_from_the_steppers(self):
+        v = self.voucher()
+        self.elsewhere(v, 2)
+        doc = self.page()
+        assert doc.select_one('form[data-voucher-uses]')['data-voucher-uses'] == '2'
+        assert self.steppers(doc)['item_%d' % self.ticket.id]['max'] == '2'
+
+    def test_other_carts_expired_lines_hold_nothing(self):
+        v = self.voucher()
+        self.elsewhere(v, 3, expires_in=-1)
+        doc = self.page()
+        assert doc.select_one('form[data-voucher-uses]')['data-voucher-uses'] == '4'
+
+    def test_a_line_the_page_does_not_show_takes_its_use(self):
+        v = self.voucher()
+        with scopes_disabled():
+            gone = Item.objects.create(event=self.event, name='Gone', default_price=5, active=False)
+        self.position(item=gone, voucher=v)
+        self.position(item=gone, voucher=v)
+        doc = self.page()
+        # The script shares what is left among the rows it sees.
+        assert doc.select_one('form[data-voucher-uses]')['data-voucher-uses'] == '2'
+        assert self.steppers(doc)['item_%d' % self.ticket.id]['max'] == '2'
+
+    def test_a_seat_with_the_voucher_takes_its_use(self):
+        v = self.voucher()
+        with scopes_disabled():
+            seat = self.event.seats.create(seat_guid='A1', seat_label='A1', product=self.ticket)
+        self.position(voucher=v, seat=seat)
+        doc = self.page()
+        assert doc.select_one('form[data-voucher-uses]')['data-voucher-uses'] == '3'
+        assert self.steppers(doc)['item_%d' % self.ticket.id]['max'] == '3'
+
+    def test_one_use_in_your_basket_is_the_choice_shown(self):
+        v = self.voucher(uses=1)
+        self.position(voucher=v)
+        doc = self.page()
+        choices = {i['value']: i for i in doc.select('input.choice')}
+        assert len(choices) > 1
+        assert choices['item_%d' % self.ticket.id].has_attr('checked')
+        assert [k for k, i in choices.items() if i.has_attr('checked')] == ['item_%d' % self.ticket.id]
+
+    def test_your_own_basket_holding_the_uses_says_so(self):
+        v = self.voucher(uses=2)
+        self.position(voucher=v)
+        self.position(voucher=v)
+        response = self.client.post('/%s/%s/cart/add' % (self.orga.slug, self.event.slug), {
+            'item_%d' % self.ticket.id: '1', '_voucher_code': v.code,
+        }, follow=True)
+        text = response.rendered_content
+        assert 'Your cart already holds all the tickets this voucher code allows.' in text
+        assert 'currently locked' not in text
+
+
+class BasketReturnTest(CartTestMixin, TestCase):
+    """The basket's forms come back to the page they are on, without the
+    parameters a cart action adds or a refused voucher leaves."""
+    link = VoucherLinkInOwnCartTest.link
+    position = CartSetTest.position
+
+    def basket_set_action(self, path):
+        doc = BeautifulSoup(self.client.get(path).rendered_content, 'lxml')
+        [form] = [f for f in doc.select('#cart-dialog form') if '/cart/set' in f['action']][:1]
+        return form['action']
+
+    def test_basket_actions_keep_one_require_cookie(self):
+        with scopes_disabled():
+            v = Voucher.objects.create(event=self.event, max_usages=4, code='LINK')
+        self.position(voucher=v)
+        path = self.link(v.code)
+        for count in (2, 3, 4):
+            action = self.basket_set_action(path)
+            query = parse_qs(urlparse(action).query)
+            assert 'require_cookie' not in query['next'][0] and 'require_cookie' not in query['next_error'][0]
+            response = self.client.post(action, {'item_%d' % self.ticket.id: str(count), '_voucher_code': 'LINK'},
+                                        follow=True)
+            path = response.redirect_chain[-1][0]
+            assert path.count('require_cookie') == 1, path
+            assert 'voucher=LINK' in path
+
+    def test_basket_leaves_out_a_refused_vouchers_mark(self):
+        self.position()
+        action = self.basket_set_action('/%s/%s/?voucher_invalid&cart_id=x&take_cart_id=y&keep=1'
+                                        % (self.orga.slug, self.event.slug))
+        query = parse_qs(urlparse(action).query)
+        assert query['next'] == query['next_error'] == ['/%s/%s/?keep=1' % (self.orga.slug, self.event.slug)]

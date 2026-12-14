@@ -75,7 +75,7 @@
                 <input type="hidden" name="{{ row.field }}" value="0">
                 <input type="radio" class="choice" name="_selected_item" value="{{ row.field }}" id="{{ row.field }}"
                        aria-labelledby="product-{{ row.field }}-name"
-                       {% if itemnum == 1 %}checked{% endif %}
+                       {% if itemnum == 1 or row.count %}checked{% endif %}
                        {% if not sale_open %}disabled{% endif %}>
             {% else %}
                 <div class="stepper" role="group" aria-labelledby="product-{{ row.field }}-name"

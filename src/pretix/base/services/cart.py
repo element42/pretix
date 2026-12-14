@@ -182,6 +182,7 @@ error_messages = {
         'again in %d minutes.'
     ),
     'voucher_redeemed_partial': gettext_lazy('This voucher code can only be redeemed %d more times.'),
+    'voucher_in_own_cart': gettext_lazy('Your cart already holds all the tickets this voucher code allows.'),
     'voucher_whole_cart_not_combined': gettext_lazy('Applying a voucher to the whole cart should not be combined with other operations.'),
     'voucher_double': gettext_lazy(
         'You already used this voucher code. Remove the associated line from your '
@@ -1221,16 +1222,23 @@ class CartManager:
         self._operations += operations
 
     def _get_voucher_availability(self):
+        # A position this commit extends or removes does not hold a use:
+        # removals run first, so a line replaced in the same commit
+        # (set_quantities) hands its use to the new one.
+        excluded = [
+            op.position.id for op in self._operations
+            if isinstance(op, (self.ExtendOperation, self.RemoveOperation))
+        ]
         vouchers_ok, self._voucher_depend_on_cart = _get_voucher_availability(
-            self.event, self._voucher_use_diff, self.real_now_dt,
-            # A position this commit extends or removes does not hold a use:
-            # removals run first, so a line replaced in the same commit
-            # (set_quantities) hands its use to the new one.
-            exclude_position_ids=[
-                op.position.id for op in self._operations
-                if isinstance(op, (self.ExtendOperation, self.RemoveOperation))
-            ]
+            self.event, self._voucher_use_diff, self.real_now_dt, exclude_position_ids=excluded,
         )
+        # The vouchers only this cart holds: its buyer reads that, not that
+        # someone else may be redeeming it.
+        self._voucher_in_own_cart = {
+            v for v in self._voucher_depend_on_cart
+            if not CartPosition.objects.filter(voucher=v, event=self.event, expires__gte=self.real_now_dt).exclude(
+                pk__in=excluded).exclude(cart_id=self.cart_id).exists()
+        }
         return vouchers_ok
 
     def _check_min_max_per_product(self):
@@ -1386,7 +1394,9 @@ class CartManager:
                     )
 
                 if voucher_available_count < 1:
-                    if op.voucher in self._voucher_depend_on_cart:
+                    if op.voucher in self._voucher_in_own_cart:
+                        err = err or error_messages['voucher_in_own_cart']
+                    elif op.voucher in self._voucher_depend_on_cart:
                         err = err or (error_messages['voucher_redeemed_cart'] % self.event.settings.reservation_time)
                     else:
                         err = err or error_messages['voucher_redeemed']

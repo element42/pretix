@@ -39,7 +39,7 @@ from decimal import Decimal
 from typing import List, Optional, Tuple
 
 from pretix.base.models import OrderFee
-from pretix.presale.shop_products import _max_per_order
+from pretix.presale.shop_products import _max_per_order, voucher_room
 
 
 @dataclass
@@ -104,18 +104,18 @@ def _fee_label(fee) -> str:
     return str(fee.get_fee_type_display())
 
 
-def _cap_voucher_lines(settable, vouchers):
-    """A voucher's lines add no more than the voucher has left: its uses, less
-    those in orders and those in this basket's lines (event.cart.set refuses
-    more, with pretix's message about a voucher locked in a cart)."""
+def _cap_voucher_lines(event, cart_id, settable, vouchers):
+    """A voucher's lines add no more than the voucher has left: its room
+    (voucher_room: uses less orders, other baskets' unexpired lines and this
+    basket's seats), less this basket's lines (event.cart.set refuses more)."""
     in_basket = {}
     for (_, _, code, _), line in settable.items():
         if code:
             in_basket[code] = in_basket.get(code, 0) + line.count
+    rooms = {code: voucher_room(event, vouchers[code], cart_id) for code in in_basket}
     for (_, _, code, _), line in settable.items():
         if code:
-            voucher = vouchers[code]
-            left = max(voucher.max_usages - voucher.redeemed - in_basket[code], 0)
+            left = max(rooms[code] - in_basket[code], 0)
             line.max = min(line.max, line.count + left)
 
 
@@ -158,7 +158,7 @@ def shop_basket(request, cart) -> Optional[Basket]:
         )
         settable[key] = line
         lines.append(line)
-    _cap_voucher_lines(settable, vouchers)
+    _cap_voucher_lines(request.event, groups[0].cart_id, settable, vouchers)
     fees = [(_fee_label(f), f.net_value if net else f.value) for f in cart.get('fees', [])]
     left = (cart.get('minutes_left') or 0) * 60 + (cart.get('seconds_left') or 0)
     return Basket(

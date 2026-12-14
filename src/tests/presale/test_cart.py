@@ -2094,7 +2094,9 @@ class CartTest(CartTestMixin, TestCase):
             '_voucher_code': v.code,
         }, follow=True)
         doc = BeautifulSoup(response.rendered_content, "lxml")
-        self.assertIn('currently locked', doc.select('.alert-danger')[0].text)
+        # The fork tells the buyer it is their own cart that holds the voucher.
+        self.assertIn('Your cart already holds all the tickets this voucher code allows.',
+                      doc.select('.alert-danger')[0].text)
         with scopes_disabled():
             self.assertEqual(1, CartPosition.objects.filter(cart_id=self.session_key, event=self.event).count())
 

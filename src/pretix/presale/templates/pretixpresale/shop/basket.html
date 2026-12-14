@@ -3,14 +3,17 @@
 {% load money %}
 {% load thumb %}
 {% load eventurl %}
+{% load urlreplace %}
 {% comment %}
     The basket (pretix.presale.shop_basket.Basket): the event, a line per
     product with its count and total, the fees and the total. With editable,
     each line is a form that sets its count through event.cart.set and comes
-    back to this page: – and + post one less and one more, the bin posts 0.
+    back to this page (return_path: its query without the parameters a cart
+    action adds): – and + post one less and one more, the bin posts 0.
     With folded, it is a <details> whose summary gives the count and total,
     named fold_label (default "Cart").
 {% endcomment %}
+{% return_path request as back %}
 {% if folded %}
 <details class="basket-fold">
     <summary>
@@ -40,7 +43,7 @@
             </span>
             {% if editable and line.field %}
                 <form method="post" class="stepper small" role="group" aria-label="{{ line.name }}"
-                      action="{% eventurl event "presale:event.cart.set" cart_namespace=cart_namespace|default_if_none:"" %}?next={{ request.get_full_path|urlencode }}&amp;next_error={{ request.get_full_path|urlencode }}">
+                      action="{% eventurl event "presale:event.cart.set" cart_namespace=cart_namespace|default_if_none:"" %}?next={{ back|urlencode }}&amp;next_error={{ back|urlencode }}">
                     {% csrf_token %}
                     <input type="hidden" name="subevent" value="{{ line.subevent.pk|default_if_none:""|unlocalize }}">
                     {% if line.voucher_code %}<input type="hidden" name="_voucher_code" value="{{ line.voucher_code }}">{% endif %}
@@ -57,7 +60,7 @@
                 </form>
             {% elif editable and line.remove_ids %}
                 {% for id in line.remove_ids %}
-                    <form method="post" action="{% eventurl event "presale:event.cart.remove" cart_namespace=cart_namespace|default_if_none:"" %}?next={{ request.get_full_path|urlencode }}&amp;next_error={{ request.get_full_path|urlencode }}">
+                    <form method="post" action="{% eventurl event "presale:event.cart.remove" cart_namespace=cart_namespace|default_if_none:"" %}?next={{ back|urlencode }}&amp;next_error={{ back|urlencode }}">
                         {% csrf_token %}
                         <button type="submit" class="trash" name="id" value="{{ id|unlocalize }}" aria-label="{% blocktrans trimmed with item=line.name %}Remove {{ item }} from your cart{% endblocktrans %}"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button>
                     </form>

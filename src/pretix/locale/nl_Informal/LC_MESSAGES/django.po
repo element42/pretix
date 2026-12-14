@@ -8686,6 +8686,10 @@ msgid "This voucher code can only be redeemed %d more times."
 msgstr "Deze vouchercode kan nog %d keren worden gebruikt."
 
 #: pretix/base/services/cart.py
+msgid "Your cart already holds all the tickets this voucher code allows."
+msgstr "Je winkelwagen bevat al alle tickets die deze vouchercode toestaat."
+
+#: pretix/base/services/cart.py
 msgid ""
 "Applying a voucher to the whole cart should not be combined with other "
 "operations."

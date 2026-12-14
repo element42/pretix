@@ -74,7 +74,7 @@ from pretix.presale.productlist import (
     prepare_item_list_for_shop,
 )
 from pretix.presale.shop_basket import shop_basket
-from pretix.presale.shop_products import shop_rows_context
+from pretix.presale.shop_products import shop_rows_context, voucher_room
 from pretix.presale.views import (
     CartMixin, EventViewMixin, allow_cors_if_namespaced,
     allow_frame_if_namespaced, get_cart, iframe_entry_view_wrapper,
@@ -776,9 +776,11 @@ class RedeemView(NoSearchIndexViewMixin, EventViewMixin, CartMixin, TemplateView
         context['sale_open'] = ev.presale_is_running or (
             not self.subevent and not ev.presale_has_ended and self.voucher.allows_before_presale_start(time_machine_now())
         )
-        context['max_choices'] = self.voucher.max_usages - self.voucher.redeemed
+        # What this basket can hold of the voucher: other baskets' holds and its own seats left out.
+        room = voucher_room(self.request.event, self.voucher, get_or_create_cart_id(self.request))
+        context['max_choices'] = room
         # One use left: the shop's rows are a choice of one (shop/product.html), as pretix's were.
-        context['voucher_choice'] = context['max_choices'] == 1
+        context['voucher_choice'] = room == 1
 
         # Fetch all items
         items, display_add_to_cart = prepare_item_list_for_shop(
@@ -819,7 +821,7 @@ class RedeemView(NoSearchIndexViewMixin, EventViewMixin, CartMixin, TemplateView
         context['items_by_category'] = item_group_by_category(items)
         # The shop's rows: their steppers start at the basket's lines with this voucher.
         shop_rows_context(self.request, context, kwargs.get('cart_namespace') or '', get_cart(self.request),
-                          False, voucher=self.voucher)
+                          False, voucher=self.voucher, room=room)
 
         context['subevent'] = self.subevent
         context['seating_available'] = self.request.event.settings.seating_choice and self.voucher.seating_available(self.subevent)

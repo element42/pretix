@@ -23,6 +23,7 @@ The basket in the shop's new look: the header's time left, total and count,
 the pop-up behind it, and the basket page it links to. Each line is a form
 that sets its count through ``event.cart.set``, so it works without scripts.
 """
+from datetime import timedelta
 from decimal import Decimal
 from unittest import mock
 from urllib.parse import parse_qs, urlsplit
@@ -31,9 +32,10 @@ from bs4 import BeautifulSoup
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.test import TestCase
+from django.utils.timezone import now
 from django_scopes import scopes_disabled
 
-from pretix.base.models import Item, OrderFee, Quota, Voucher
+from pretix.base.models import CartPosition, Item, OrderFee, Quota, Voucher
 
 from .test_event import EventTestMixin
 
@@ -189,7 +191,7 @@ class BasketTest(EventTestMixin, TestCase):
         # What + posts is taken: the line holds 4, and then + stops.
         self.client.post(self.url + 'cart/set', {'item_%d' % self.ticket.pk: '4', '_voucher_code': 'LINK'})
         [li] = self.voucher_lines('LINK')
-        assert '4 ×' in li.select_one('.what').get_text() or li.select_one('output').get_text(strip=True) == '4'
+        assert li.select_one('output').get_text(strip=True) == '4'
         assert li.select_one('button.plus').has_attr('disabled')
 
     def test_header_shows_time_left_total_and_count(self):
@@ -260,3 +262,58 @@ class BasketTest(EventTestMixin, TestCase):
         for doc in (self.get(), self.get('cart/')):
             assert any('pretixpresale/shop/js/basket.js' in s['src']
                        for s in doc.select('script[type="module"][src]'))
+
+    # The basket's voucher lines leave out the uses other carts hold and this
+    # basket's seats, as the cart service does; expired lines hold none.
+
+    def link_voucher(self, uses):
+        with scopes_disabled():
+            return Voucher.objects.create(event=self.event, quota=self.quota, code='LINK', max_usages=uses)
+
+    def held(self, voucher, cart_id, expires_in=10, seat=None):
+        with scopes_disabled():
+            CartPosition.objects.create(
+                event=self.event, cart_id=cart_id, item=self.ticket, price=12, voucher=voucher, seat=seat,
+                expires=now() + timedelta(minutes=expires_in), max_extend=now() + timedelta(minutes=60),
+            )
+
+    def own_cart_id(self):
+        with scopes_disabled():
+            return CartPosition.objects.filter(event=self.event).exclude(cart_id='someone-else').first().cart_id
+
+    def plus(self):
+        [li] = self.voucher_lines('LINK')
+        return li.select_one('button.plus')
+
+    def test_other_carts_hold_the_rest(self):
+        v = self.link_voucher(4)
+        self.add_to_cart({'item_%d' % self.ticket.pk: '1', '_voucher_code': 'LINK'})
+        self.held(v, 'someone-else')
+        self.held(v, 'someone-else')
+        self.held(v, 'someone-else')
+        plus = self.plus()
+        assert plus is None or plus.has_attr('disabled')
+
+    def test_other_carts_expired_lines_hold_nothing(self):
+        v = self.link_voucher(4)
+        self.add_to_cart({'item_%d' % self.ticket.pk: '1', '_voucher_code': 'LINK'})
+        for _ in range(3):
+            self.held(v, 'someone-else', expires_in=-1)
+        assert not self.plus().has_attr('disabled')
+
+    def test_a_seat_takes_its_use(self):
+        v = self.link_voucher(2)
+        self.add_to_cart({'item_%d' % self.ticket.pk: '1', '_voucher_code': 'LINK'})
+        with scopes_disabled():
+            seat = self.event.seats.create(seat_guid='A1', seat_label='A1', product=self.ticket)
+        self.held(v, self.own_cart_id(), seat=seat)
+        plus = self.plus()
+        assert plus is None or plus.has_attr('disabled')
+
+    def test_an_expired_seat_takes_none(self):
+        v = self.link_voucher(2)
+        self.add_to_cart({'item_%d' % self.ticket.pk: '1', '_voucher_code': 'LINK'})
+        with scopes_disabled():
+            seat = self.event.seats.create(seat_guid='A1', seat_label='A1', product=self.ticket)
+        self.held(v, self.own_cart_id(), expires_in=-1, seat=seat)
+        assert not self.plus().has_attr('disabled')

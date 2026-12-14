@@ -38,6 +38,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Dict, Iterable, List, Optional, Tuple
 
+from django.utils.timezone import now
 from django.utils.translation import gettext as _
 
 from pretix.base.models import CartPosition, Quota
@@ -51,6 +52,19 @@ def _stepper_positions(positions: Iterable[CartPosition], voucher=None) -> List[
         p for p in positions
         if p.voucher_id == voucher_id and p.addon_to_id is None and not p.is_bundled and p.seat_id is None
     ]
+
+
+def voucher_room(event, voucher, cart_id) -> int:
+    """
+    What a basket's stepper lines with ``voucher`` may add up to, as the cart service counts it
+    when the basket is set: the voucher's uses, less those in orders, less every unexpired line
+    holding it but the basket's own stepper lines (a set replaces those). Other baskets' lines
+    count, and so do the basket's own seats and add-ons.
+    """
+    held = CartPosition.objects.filter(event=event, voucher=voucher, expires__gte=now()).exclude(
+        cart_id=cart_id, addon_to__isnull=True, is_bundled=False, seat__isnull=True,
+    ).count()
+    return max(voucher.max_usages - voucher.redeemed - held, 0)
 
 
 def cart_quantities(positions: Iterable[CartPosition], voucher=None) -> Dict[CartKey, int]:
@@ -218,10 +232,10 @@ def _row(request, item, var, counts, price_inputs, allow_waitinglist: bool) -> P
     return row
 
 
-def product_rows(request, items_by_category, positions, allow_waitinglist: bool, voucher=None):
+def product_rows(request, items_by_category, positions, allow_waitinglist: bool, voucher=None, room=None):
     """
     ``[(category, [ProductRow])]`` for the event page, or for a voucher's page with ``voucher``,
-    in pretix's order.
+    in pretix's order. ``room`` is the voucher's :func:`voucher_room`.
     """
     positions = list(positions)
     counts = cart_quantities(positions, voucher)
@@ -235,7 +249,7 @@ def product_rows(request, items_by_category, positions, allow_waitinglist: bool,
         groups.append((category, rows))
     if voucher is not None:
         # A voucher's uses are shared by its rows: together they add no more than it has left.
-        left = max(voucher.max_usages - voucher.redeemed - sum(counts.values()), 0)
+        left = max(room - sum(counts.values()), 0)
         for _category, rows in groups:
             for row in rows:
                 if row.buyable:
@@ -244,20 +258,26 @@ def product_rows(request, items_by_category, positions, allow_waitinglist: bool,
     return groups
 
 
-def shop_rows_context(request, context, cart_namespace: str, positions, allow_waitinglist: bool, voucher=None):
+def shop_rows_context(request, context, cart_namespace: str, positions, allow_waitinglist: bool, voucher=None,
+                      room=None):
     """
     What a page with product rows adds to its context, from its ``items_by_category``: the rows,
     the basket's counts they start at, whether any can be bought or waited for, and the path of
-    the checkout's start, where the form goes on to.
+    the checkout's start, where the form goes on to. On a voucher's page, ``voucher_uses`` is
+    what its steppers share (stepper.js): ``room`` less the basket's lines with no stepper here.
     """
     from pretix.multidomain.urlreverse import eventreverse
 
     positions = list(positions)
     context['cart_quantities'] = cart_quantities(positions, voucher)
     context['product_rows'] = product_rows(
-        request, context['items_by_category'], positions, allow_waitinglist, voucher
+        request, context['items_by_category'], positions, allow_waitinglist, voucher, room
     )
     rows = [row for group in context['product_rows'] for row in group[1]]
+    if voucher is not None:
+        on_page = {(row.item.pk, row.var.pk if row.var else None) for row in rows if row.buyable}
+        off_page = sum(n for key, n in context['cart_quantities'].items() if key not in on_page)
+        context['voucher_uses'] = max(room - off_page, 0)
     context['shop_any_buyable'] = any(row.buyable for row in rows)
     waiting = [row for row in rows if row.waitinglist] if allow_waitinglist else []
     context['shop_waitinglist'] = bool(waiting)

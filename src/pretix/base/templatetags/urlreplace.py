@@ -20,6 +20,7 @@
 # <https://www.gnu.org/licenses/>.
 #
 from django import template
+from django.utils.http import escape_leading_slashes
 
 register = template.Library()
 
@@ -39,3 +40,19 @@ def url_replace(request, *pairs):
                 dict_[key] = str(p)
             key = None
     return dict_.urlencode(safe='[]')
+
+
+# What a cart action's return address leaves out of the page's query: the cart
+# view adds require_cookie each time, a refused voucher leaves voucher_invalid,
+# and a frame's cart parameters are for its first load.
+RETURN_DROPPED = ('require_cookie', 'voucher_invalid', 'cart_id', 'take_cart_id')
+
+
+@register.simple_tag
+def return_path(request):
+    """The page's path and query, to come back to after a cart action, without RETURN_DROPPED."""
+    query = request.GET.copy()
+    for key in RETURN_DROPPED:
+        query.pop(key, None)
+    encoded = query.urlencode()
+    return escape_leading_slashes(request.path + ('?' + encoded if encoded else ''))

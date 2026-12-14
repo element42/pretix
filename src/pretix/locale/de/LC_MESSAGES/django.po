@@ -8619,6 +8619,10 @@ msgid "This voucher code can only be redeemed %d more times."
 msgstr "Dieser Gutschein kann nur noch %d mal eingelöst werden."
 
 #: pretix/base/services/cart.py
+msgid "Your cart already holds all the tickets this voucher code allows."
+msgstr "Ihr Warenkorb enthält bereits alle Tickets, die dieser Gutscheincode erlaubt."
+
+#: pretix/base/services/cart.py
 msgid ""
 "Applying a voucher to the whole cart should not be combined with other "
 "operations."
