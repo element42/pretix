@@ -31,6 +31,7 @@ from django.db.models import Sum
 from django.utils.timezone import now
 from django.utils.translation import ngettext
 from django_scopes import scope, scopes_disabled
+from i18nfield.strings import LazyI18nString
 
 from pretix.base.i18n import language
 from pretix.base.models import Event, Voucher
@@ -115,26 +116,41 @@ def _send_one(event, quota, pk, now_dt):
     return True
 
 
+def _text_language(text, locale):
+    """The language of ``text`` that pretix's email for ``locale`` uses
+    (LazyI18nString.localize's choice), so the words the plugin fills in are
+    in the email's language: an English text for a Dutch sign-up reads
+    "1 hour", not "1 uur"."""
+    data = getattr(text, 'data', None)
+    if not isinstance(data, dict):
+        return locale
+    return LazyI18nString({k: k for k, v in data.items() if v}).localize(locale) or locale
+
+
 def link_mail(event, signup, voucher, is_open, hours, uses=None):
     """Queues the email with a sign-up's link, the text after the moment and
     whether the link holds tickets, and returns pretix's outgoing mail, or None
     when pretix sends nothing (an address it cannot use). ``hours``: how long
     the link is valid from now; ``uses``: the tickets it can still buy (by
     default all its uses)."""
+    uses = voucher.max_usages if uses is None else uses
+    text = setting(event, 'text_open' if is_open else 'text_reserved' if voucher.block_quota else 'text')
     with language(signup.locale, event.settings.region):
         context = {
             'event': str(event.name),
             'url': eventreverse_absolute(event, 'presale:event.redeem') + '?voucher=' + voucher.code,
             'code': voucher.code,
-            'uses': str(voucher.max_usages if uses is None else uses),
+            'uses': str(uses),
             'hours': str(hours),
-            # "1 hour" or "5 hours" in the email's language; {hours} is the bare number.
-            'duration': ngettext('{hours} hour', '{hours} hours', hours).format(hours=hours),
         }
-    text = 'text_open' if is_open else 'text_reserved' if voucher.block_quota else 'text'
+    # "4 tickets" and "1 hour" in the text's language; {uses} and {hours} are
+    # the bare numbers.
+    with language(_text_language(text, signup.locale), event.settings.region):
+        context['tickets'] = ngettext('{uses} ticket', '{uses} tickets', uses).format(uses=uses)
+        context['duration'] = ngettext('{hours} hour', '{hours} hours', hours).format(hours=hours)
     # Sensitive: the link is a bearer link, so no BCC copy and no body in the log.
     return mail(
-        signup.email, setting(event, 'subject'), setting(event, text),
+        signup.email, setting(event, 'subject'), text,
         context, event=event, locale=signup.locale, sensitive=True,
     )
 

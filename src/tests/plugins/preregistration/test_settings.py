@@ -61,8 +61,8 @@ def form_data(quota, **changes):
         'preregistration_reserve': '10',
         'preregistration_subject_0': 'Your link for {event}',
         'preregistration_text_0': 'Go to {url}, code {code}, {uses} tickets, {hours} hours, {duration}.',
-        'preregistration_text_reserved_0': 'Held: {url}, code {code}, {uses} tickets, {hours} hours.',
-        'preregistration_text_open_0': 'Open: {url}, code {code}, {uses} tickets, {hours} hours.',
+        'preregistration_text_reserved_0': 'Held: {url}, code {code}, {tickets}, {duration}.',
+        'preregistration_text_open_0': 'Open: {url}, code {code}, {uses} tickets, {hours} hours, {tickets}, {duration}.',
     }
     data.update(changes)
     return {k: v for k, v in data.items() if v is not None}

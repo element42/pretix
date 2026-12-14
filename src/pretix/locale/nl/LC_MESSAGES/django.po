@@ -40311,7 +40311,7 @@ msgstr "De link is voor al zijn tickets gebruikt."
 
 #: pretix/plugins/preregistration/views.py
 msgid "The shop is not open: the event is not live, or its sale has ended."
-msgstr "De shop is niet open: het evenement is niet live, of de verkoop is afgelopen."
+msgstr "De winkel is niet open: het evenement is niet live, of de verkoop is afgelopen."
 
 #: pretix/plugins/preregistration/views.py
 msgid "Its link was sent less than a minute ago."
@@ -40345,7 +40345,7 @@ msgstr "De tekst moet de link bevatten: {url}."
 
 #: pretix/plugins/preregistration/forms.py
 msgid "The sign-up closes and the links go out. It must lie before the sale start, and it can no longer change once links have gone out."
-msgstr "De inschrijving sluit en de links worden verstuurd. Dit moment moet vóór de start van de verkoop liggen en kan niet meer veranderen zodra er links zijn verstuurd."
+msgstr "De inschrijving sluit en de links worden verstuurd. Dit moment moet vóór de start van de verkoop liggen en kan niet meer worden gewijzigd zodra er links zijn verstuurd."
 
 #: pretix/plugins/preregistration/checks.py
 msgid "The shop is not live, so the links are not sent."
@@ -40358,7 +40358,7 @@ msgstr "Het quotum \"%(quota)s\" bevat geen producten."
 
 #: pretix/plugins/preregistration/forms.py
 msgid "The oldest sign-ups' links hold their tickets until the public sale start, up to this many tickets in all. Later links hold nothing. 0: no link holds tickets. The holds end at the first sale start; a sale start moved later does not restore them."
-msgstr "De links van de oudste aanmeldingen houden hun tickets vast tot de start van de publieke verkoop, tot dit aantal tickets in totaal. Latere links houden niets vast. 0: geen link houdt tickets vast. Het vasthouden eindigt bij de eerste start van de verkoop; een later verschoven start herstelt het niet."
+msgstr "De links van de oudste aanmeldingen houden hun tickets vast tot de start van de publieke verkoop, tot dit aantal tickets in totaal. Latere links houden niets vast. 0: geen link houdt tickets vast. Het vasthouden eindigt bij de eerste start van de verkoop; wordt de start naar later verschoven, dan herstelt dat het niet."
 
 #: pretix/plugins/preregistration/forms.py
 msgid "The link time must lie before the sale start."
@@ -40384,7 +40384,7 @@ msgstr[1] "De links houden in totaal tot {cap} tickets vast, maar het quotum bev
 
 #: pretix/plugins/preregistration/templates/pretixplugins/preregistration/settings.html
 msgid "The links have gone out, so the link time can no longer change."
-msgstr "De links zijn verstuurd, dus de linktijd kan niet meer veranderen."
+msgstr "De links zijn verstuurd, dus de linktijd kan niet meer worden gewijzigd."
 
 #: pretix/plugins/preregistration/templates/pretixplugins/preregistration/settings.html
 msgid "The links buy"
@@ -40423,13 +40423,15 @@ msgstr "Voorregistratie heeft een linktijd nodig."
 
 #: pretix/plugins/preregistration/forms.py
 #, python-brace-format
-msgid "Placeholders: {event}, {url}, {code}, {uses}, {hours} (the number), {duration} (\"5 hours\")."
-msgstr "Plaatshouders: {event}, {url}, {code}, {uses}, {hours} (het getal), {duration} (\"5 uur\")."
+msgid ""
+"Placeholders: {event}, {url}, {code}, {tickets} (\"4 tickets\"), {duration} "
+"(\"5 hours\"), {uses} and {hours} (the numbers alone)."
+msgstr "Placeholders: {event}, {url}, {code}, {tickets} (\"4 tickets\"), {duration} (\"5 uur\"), {uses} en {hours} (alleen de getallen)."
 
 #: pretix/plugins/preregistration/forms.py
 #, python-brace-format
 msgid "Placeholder: {event}."
-msgstr "Plaatshouder: {event}."
+msgstr "Placeholder: {event}."
 
 #: pretix/plugins/preregistration/templates/pretixplugins/preregistration/settings.html
 msgid "not set"
@@ -40498,7 +40500,7 @@ msgstr "Wijzigen in de instellingen van het evenement"
 
 #: pretix/plugins/preregistration/templates/pretixplugins/preregistration/settings.html
 msgid "Before the link time, visitors sign up on the event page. At the link time, each sign-up gets an email with a personal link for the quota's products, which opens the sale before the public sale start. The public sale opens at the event's sale start, as for any event."
-msgstr "Vóór de linktijd schrijven bezoekers zich in op de evenementpagina. Op de linktijd krijgt elke aanmelding een e-mail met een persoonlijke link voor de producten van het quotum, die de verkoop opent vóór de start van de publieke verkoop. De publieke verkoop opent op de start van de verkoop van het evenement, zoals bij elk evenement."
+msgstr "Vóór de linktijd schrijven bezoekers zich in op de evenementpagina. Op de linktijd krijgt elke aanmelding een e-mail met een persoonlijke link voor de producten van het quotum, die de verkoop opent vóór de start van de publieke verkoop. De publieke verkoop gaat open bij de start van de verkoop van het evenement, zoals bij elk evenement."
 
 #: pretix/plugins/preregistration/forms.py
 msgid "Before the link time, the event page takes sign-ups. At the link time, every sign-up gets a personal link that opens the sale before the public sale start."
@@ -40506,7 +40508,7 @@ msgstr "Vóór de linktijd neemt de evenementpagina aanmeldingen aan. Op de link
 
 #: pretix/plugins/preregistration/forms.py
 msgid "A text saved earlier keeps its own wording when the default text changes."
-msgstr "Een eerder opgeslagen tekst houdt zijn eigen bewoording als de standaardtekst verandert."
+msgstr "Een eerder opgeslagen tekst behoudt zijn eigen bewoording als de standaardtekst verandert."
 
 #: pretix/plugins/preregistration/checks.py
 #, python-brace-format
@@ -40526,6 +40528,13 @@ msgstr "Een link koopt tot {uses} tickets, maar een bestelling bevat er hoogsten
 #, python-brace-format
 msgid "A link buys up to {uses} tickets, but an order holds at most {most} of \"{item}\"."
 msgstr "Een link koopt tot {uses} tickets, maar een bestelling bevat hoogstens {most} van \"{item}\"."
+
+#: pretix/plugins/preregistration/pass_.py
+#, python-brace-format
+msgid "{uses} ticket"
+msgid_plural "{uses} tickets"
+msgstr[0] "{uses} ticket"
+msgstr[1] "{uses} tickets"
 
 #: pretix/plugins/preregistration/pass_.py
 #, python-brace-format

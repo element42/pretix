@@ -131,10 +131,10 @@ def _block(tokens, start):
     return Text(build(parts["singular"]), plural, context), i
 
 
-def _template_texts(name, seen, follow=None):
+def _template_texts(name, seen, follow=None, root=True):
     """The texts of template `name` and of the templates it includes or
     extends, those for which `follow(name)` holds when given."""
-    if name in seen or (follow is not None and seen and not follow(name)):
+    if name in seen or (follow is not None and not root and not follow(name)):
         return []
     seen.add(name)
     path = loader.get_template(name).origin.name
@@ -161,7 +161,7 @@ def _template_texts(name, seen, follow=None):
             elif tag in ("include", "extends") and len(bits) > 1:
                 included = _literal(bits[1])
                 if included is not None:
-                    texts.extend(_template_texts(included, seen, follow))
+                    texts.extend(_template_texts(included, seen, follow, root=False))
         i += 1
     return texts
 
@@ -178,7 +178,8 @@ def redesign_texts():
 def in_catalogue(catalogue, text):
     key = text.msgid if text.context is None else "%s\x04%s" % (text.context, text.msgid)
     if text.plural is not None:
-        key = (key, 0)
+        # Every plural form: Dutch and German have two.
+        return all(catalogue.get((key, form)) for form in (0, 1))
     return bool(catalogue.get(key))
 
 

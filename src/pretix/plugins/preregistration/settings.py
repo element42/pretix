@@ -105,7 +105,7 @@ TEXT = LazyI18nString({
     'nl': (
         'Hallo,\n\n'
         'U staat ingeschreven voor de voorregistratie van {event}, en de ticketverkoop is begonnen. '
-        'Met uw persoonlijke link koopt u tot {uses} tickets, nog voordat de '
+        'Met uw persoonlijke link koopt u tot {tickets}, nog voordat de '
         'verkoop voor iedereen opengaat:\n\n'
         '{url}\n\n'
         'De link is {duration} geldig. U kunt in de ticketshop ook de code '
@@ -115,7 +115,7 @@ TEXT = LazyI18nString({
     'nl-informal': (
         'Hallo,\n\n'
         'Je staat ingeschreven voor de voorregistratie van {event}, en de ticketverkoop is begonnen. '
-        'Met je persoonlijke link koop je tot {uses} tickets, nog voordat de '
+        'Met je persoonlijke link koop je tot {tickets}, nog voordat de '
         'verkoop voor iedereen opengaat:\n\n'
         '{url}\n\n'
         'De link is {duration} geldig. Je kunt in de ticketshop ook de code '
@@ -125,7 +125,7 @@ TEXT = LazyI18nString({
     'de': (
         'Guten Tag,\n\n'
         'Sie sind zur Vorregistrierung für {event} angemeldet, und der Ticketverkauf hat '
-        'begonnen. Mit Ihrem persönlichen Link kaufen Sie bis zu {uses} Tickets, '
+        'begonnen. Mit Ihrem persönlichen Link kaufen Sie bis zu {tickets}, '
         'noch bevor der Verkauf für alle öffnet:\n\n'
         '{url}\n\n'
         'Der Link ist {duration} gültig. Sie können im Ticketshop auch den '
@@ -135,7 +135,7 @@ TEXT = LazyI18nString({
     'de-informal': (
         'Hallo,\n\n'
         'du bist zur Vorregistrierung für {event} angemeldet, und der Ticketverkauf hat '
-        'begonnen. Mit deinem persönlichen Link kaufst du bis zu {uses} Tickets, '
+        'begonnen. Mit deinem persönlichen Link kaufst du bis zu {tickets}, '
         'noch bevor der Verkauf für alle öffnet:\n\n'
         '{url}\n\n'
         'Der Link ist {duration} gültig. Du kannst im Ticketshop auch den '
@@ -145,7 +145,7 @@ TEXT = LazyI18nString({
     'en': (
         'Hello,\n\n'
         'You have preregistered for {event}, and ticket sales have started. '
-        'With your personal link you can buy up to {uses} tickets, before the sale '
+        'With your personal link you can buy up to {tickets}, before the sale '
         'opens to everyone:\n\n'
         '{url}\n\n'
         'The link is valid for {duration}. You can also enter the code {code} '
@@ -157,50 +157,46 @@ TEXT_RESERVED = LazyI18nString({
     'nl': (
         'Hallo,\n\n'
         'U staat ingeschreven voor de voorregistratie van {event}, en de ticketverkoop is begonnen. '
-        'Voor u liggen {uses} tickets klaar, die u met uw persoonlijke link koopt, nog voordat de '
-        'verkoop voor iedereen opengaat:\n\n'
+        'Met uw persoonlijke link koopt u nog voordat de verkoop voor iedereen opengaat, en tot '
+        'dan houden we {tickets} voor u vast:\n\n'
         '{url}\n\n'
-        'We houden ze voor u vast tot de verkoop voor iedereen opengaat. De link is {duration} '
-        'geldig. U kunt in de ticketshop ook de code {code} invullen.\n\n'
+        'De link is {duration} geldig. U kunt in de ticketshop ook de code {code} invullen.\n\n'
         'Tot ziens!'
     ),
     'nl-informal': (
         'Hallo,\n\n'
         'Je staat ingeschreven voor de voorregistratie van {event}, en de ticketverkoop is begonnen. '
-        'Voor jou liggen {uses} tickets klaar, die je met je persoonlijke link koopt, nog voordat de '
-        'verkoop voor iedereen opengaat:\n\n'
+        'Met je persoonlijke link koop je nog voordat de verkoop voor iedereen opengaat, en tot '
+        'dan houden we {tickets} voor je vast:\n\n'
         '{url}\n\n'
-        'We houden ze voor je vast tot de verkoop voor iedereen opengaat. De link is {duration} '
-        'geldig. Je kunt in de ticketshop ook de code {code} invullen.\n\n'
+        'De link is {duration} geldig. Je kunt in de ticketshop ook de code {code} invullen.\n\n'
         'Tot dan!'
     ),
     'de': (
         'Guten Tag,\n\n'
         'Sie sind zur Vorregistrierung für {event} angemeldet, und der Ticketverkauf hat '
-        'begonnen. Für Sie liegen {uses} Tickets bereit, die Sie mit Ihrem persönlichen Link '
-        'kaufen, noch bevor der Verkauf für alle öffnet:\n\n'
+        'begonnen. Mit Ihrem persönlichen Link kaufen Sie noch bevor der Verkauf für alle öffnet, '
+        'und bis dahin halten wir {tickets} für Sie zurück:\n\n'
         '{url}\n\n'
-        'Wir halten sie für Sie zurück, bis der Verkauf für alle öffnet. Der Link ist {duration} '
-        'gültig. Sie können im Ticketshop auch den Code {code} eingeben.\n\n'
+        'Der Link ist {duration} gültig. Sie können im Ticketshop auch den Code {code} eingeben.\n\n'
         'Wir freuen uns auf Sie!'
     ),
     'de-informal': (
         'Hallo,\n\n'
         'du bist zur Vorregistrierung für {event} angemeldet, und der Ticketverkauf hat '
-        'begonnen. Für dich liegen {uses} Tickets bereit, die du mit deinem persönlichen Link '
-        'kaufst, noch bevor der Verkauf für alle öffnet:\n\n'
+        'begonnen. Mit deinem persönlichen Link kaufst du noch bevor der Verkauf für alle öffnet, '
+        'und bis dahin halten wir {tickets} für dich zurück:\n\n'
         '{url}\n\n'
-        'Wir halten sie für dich zurück, bis der Verkauf für alle öffnet. Der Link ist {duration} '
-        'gültig. Du kannst im Ticketshop auch den Code {code} eingeben.\n\n'
+        'Der Link ist {duration} gültig. Du kannst im Ticketshop auch den Code {code} eingeben.\n\n'
         'Bis dann!'
     ),
     'en': (
         'Hello,\n\n'
         'You have preregistered for {event}, and ticket sales have started. '
-        '{uses} tickets are waiting for you, to buy with your personal link before the sale '
-        'opens to everyone:\n\n'
+        'With your personal link you can buy before the sale opens to everyone, and until then '
+        'we hold {tickets} for you:\n\n'
         '{url}\n\n'
-        'We hold them for you until the sale opens to everyone. The link is valid for {duration}. '
+        'The link is valid for {duration}. '
         'You can also enter the code {code} in the ticket shop.\n\n'
         'See you there!'
     ),
@@ -211,7 +207,7 @@ TEXT_OPEN = LazyI18nString({
     'nl': (
         'Hallo,\n\n'
         'U staat ingeschreven voor de voorregistratie van {event}. De ticketverkoop voor {event} '
-        'is open, en met uw persoonlijke link koopt u tot {uses} tickets:\n\n'
+        'is open, en met uw persoonlijke link koopt u tot {tickets}:\n\n'
         '{url}\n\n'
         'De link is {duration} geldig. U kunt in de ticketshop ook de code '
         '{code} invullen.\n\n'
@@ -220,7 +216,7 @@ TEXT_OPEN = LazyI18nString({
     'nl-informal': (
         'Hallo,\n\n'
         'Je staat ingeschreven voor de voorregistratie van {event}. De ticketverkoop voor {event} '
-        'is open, en met je persoonlijke link koop je tot {uses} tickets:\n\n'
+        'is open, en met je persoonlijke link koop je tot {tickets}:\n\n'
         '{url}\n\n'
         'De link is {duration} geldig. Je kunt in de ticketshop ook de code '
         '{code} invullen.\n\n'
@@ -229,7 +225,7 @@ TEXT_OPEN = LazyI18nString({
     'de': (
         'Guten Tag,\n\n'
         'Sie sind zur Vorregistrierung für {event} angemeldet. Der Ticketverkauf für {event} '
-        'ist geöffnet, und mit Ihrem persönlichen Link kaufen Sie bis zu {uses} Tickets:\n\n'
+        'ist geöffnet, und mit Ihrem persönlichen Link kaufen Sie bis zu {tickets}:\n\n'
         '{url}\n\n'
         'Der Link ist {duration} gültig. Sie können im Ticketshop auch den '
         'Code {code} eingeben.\n\n'
@@ -238,7 +234,7 @@ TEXT_OPEN = LazyI18nString({
     'de-informal': (
         'Hallo,\n\n'
         'du bist zur Vorregistrierung für {event} angemeldet. Der Ticketverkauf für {event} '
-        'ist geöffnet, und mit deinem persönlichen Link kaufst du bis zu {uses} Tickets:\n\n'
+        'ist geöffnet, und mit deinem persönlichen Link kaufst du bis zu {tickets}:\n\n'
         '{url}\n\n'
         'Der Link ist {duration} gültig. Du kannst im Ticketshop auch den '
         'Code {code} eingeben.\n\n'
@@ -247,7 +243,7 @@ TEXT_OPEN = LazyI18nString({
     'en': (
         'Hello,\n\n'
         'You have preregistered for {event}. The ticket sale for {event} is open, and with '
-        'your personal link you can buy up to {uses} tickets:\n\n'
+        'your personal link you can buy up to {tickets}:\n\n'
         '{url}\n\n'
         'The link is valid for {duration}. You can also enter the code {code} '
         'in the ticket shop.\n\n'

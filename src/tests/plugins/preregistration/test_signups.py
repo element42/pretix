@@ -344,9 +344,22 @@ def test_send_again_states_the_whole_hours_and_tickets_left(event, quota, staff)
     assert 'up to 3 tickets' in m.body
 
 
+@pytest.mark.django_db
+def test_send_again_with_one_hour_and_one_ticket_left(event, quota, staff):
+    event.settings.preregistration_uses = 4
+    a, = sent(event, quota, 'a@example.org')
+    with scopes_disabled():
+        Voucher.objects.filter(pk=a.voucher_id).update(valid_until=now() + timedelta(hours=1, minutes=50), redeemed=3)
+    djmail.outbox = []
+    staff.post(BASE + '{}/send/'.format(a.pk))
+    [m] = djmail.outbox
+    assert 'valid for 1 hour.' in m.body
+    assert 'up to 1 ticket,' in m.body
+
+
 @pytest.mark.parametrize('reserve,open_,words', [
     (0, False, 'buy up to 4 tickets, before the sale'),
-    (8, False, '4 tickets are waiting'),
+    (8, False, 'until then we hold 4 tickets for you'),
     (8, True, 'is open, and with'),
 ])
 @pytest.mark.django_db

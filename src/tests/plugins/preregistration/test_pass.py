@@ -147,6 +147,34 @@ def test_the_links_hours_read_right_for_one_hour(event, quota, locale, one, two)
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize('locale,plain,held', [
+    ('en', 'buy up to 1 ticket, before', 'until then we hold 1 ticket for you:'),
+    ('nl', 'koopt u tot 1 ticket, nog', 'tot dan houden we 1 ticket voor u vast:'),
+    ('de', 'kaufen Sie bis zu 1 Ticket, noch', 'bis dahin halten wir 1 Ticket für Sie zurück:'),
+])
+def test_a_link_for_one_ticket_reads_right(event, quota, locale, plain, held):
+    event.settings.preregistration_uses = 1
+    event.settings.preregistration_reserve = 1
+    sign_up(event, 'ann@example.org', 'bob@example.org', locale=locale)
+    pass_.send_links(event, AT)
+    assert held in mail_to('ann@example.org').body
+    assert plain in mail_to('bob@example.org').body
+
+
+@pytest.mark.django_db
+def test_the_filled_in_words_follow_the_texts_language(event, quota):
+    # A text saved only in English, for a Dutch sign-up: the email is English,
+    # so its filled-in words are too.
+    event.settings.locales = ['en', 'nl']
+    event.settings.preregistration_hours = 1
+    event.settings.preregistration_uses = 1
+    event.settings.preregistration_text = LazyI18nString({'en': 'Go to {url}: {tickets} for {duration}.'})
+    sign_up(event, 'ann@example.org', locale='nl')
+    pass_.send_links(event, AT)
+    assert ': 1 ticket for 1 hour.' in djmail.outbox[0].body
+
+
+@pytest.mark.django_db
 def test_a_saved_text_with_hours_keeps_working(event, quota):
     event.settings.preregistration_hours = 3
     event.settings.preregistration_text = LazyI18nString({'en': 'Go to {url}: {hours} hours, {duration}.'})
@@ -181,10 +209,10 @@ def test_reserved_email_text_for_holding_links(event, quota):
     pass_.send_links(event, AT)
     held, not_held = mail_to('a@example.org').body, mail_to('b@example.org').body
     # Held until the public sale opens (the pass releases them then), valid for the link's hours.
-    assert '4 tickets are waiting for you' in held
-    assert 'We hold them for you until the sale opens to everyone. The link is valid for 48 hours.' in held
+    assert 'before the sale opens to everyone, and until then we hold 4 tickets for you:' in held
+    assert 'The link is valid for 48 hours.' in held
     assert 'With your personal link you can buy up to 4 tickets' in not_held
-    assert 'We hold them' not in not_held
+    assert 'we hold' not in not_held
 
 
 @pytest.mark.django_db
@@ -656,7 +684,7 @@ def test_default_texts_pass_the_settings_validators_in_every_language(text):
     for lang, value in text.data.items():
         placeholders(value)
         require_link(value)
-        assert all(p in value for p in ('{event}', '{url}', '{code}', '{uses}', '{duration}')), lang
+        assert all(p in value for p in ('{event}', '{url}', '{code}', '{tickets}', '{duration}')), lang
 
 
 def test_help_texts_stay_translatable():

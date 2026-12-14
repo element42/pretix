@@ -39,11 +39,17 @@ The fork adds a migration to pretix's own app,
 first migration depends on. A pretix release with its own `0312_…` (or later
 migrations from `0311`) then leaves `pretixbase` with two leaves, and
 `migrate` refuses. Neither migration is renamed or renumbered: a database
-that applied one keeps its record by name. After the merge,
-`pretix-manage makemigrations --merge pretixbase` adds a merge migration
-that depends on both leaves; `makemigrations --check` on a throwaway
-database shows nothing else is missing. The plugin's migrations keep their
-dependency, which still lies on the merged graph.
+that applied one keeps its record by name, and moving the fork's
+dependency would make Django refuse those databases as inconsistent. After
+the merge, a merge migration in `src/pretix/base/migrations/` joins the two
+leaves: `cd src && python manage.py makemigrations --merge pretixbase` in a
+development checkout writes it (not the Nix-built `pretix-manage`, whose
+files are read-only), or by hand, a migration whose `dependencies` name both
+leaves and whose `operations` is empty. The plugin's migrations keep their
+dependency, which still lies on the merged graph. This recurs: upstream's
+next migration follows upstream's own leaf, not the merge, so each pretix
+release that adds a `pretixbase` migration needs a merge migration of its
+own.
 
 ## What the fork changes in pretix's own code
 
@@ -194,17 +200,20 @@ in mono/apps (on its design branch).
   link, hours a link is valid, how many tickets the oldest sign-ups' links
   hold until the sale start (0: none), and the email's subject and three
   texts: a plain link, a link that holds tickets, and a link sent after the
-  sale start. The texts take `{event}`, `{url}` (required), `{code}`,
-  `{uses}`, `{hours}` (the number) and `{duration}` ("5 hours", in the
-  email's language). The page warns, without refusing, about what to check
-  before the link time (`checks.py`).
-- **The pass** (`pretix-manage preregistration_pass`, every minute on its
-  own timer): sends the links that are due, releases the holds at the sale
-  start and logs the opening. It fails, so the timer's unit fails and the
-  host alerts, when a pass or a send failed or sign-ups are still without a
-  link 10 minutes after sending began.
-- **Sign-ups** (the event's menu, for whoever may view orders): the list,
-  CSV export, deleting one, and sending one's link again.
+  sale start. The subject takes `{event}`; the texts take `{event}`, `{url}`
+  (required), `{code}`, `{tickets}` ("4 tickets") and `{duration}`
+  ("5 hours"), in the language of the text the email uses, and `{uses}`
+  and `{hours}`, the numbers alone. The page warns, without refusing, about
+  what to check before the link time (`checks.py`).
+- **The pass** (`pretix-manage preregistration_pass`, for the deployment to
+  run every minute on a timer of its own; the fork has none): sends the
+  links that are due, releases the holds at the sale start and logs the
+  opening. It fails, so the timer's unit fails and the host alerts, when a
+  pass or a send failed or sign-ups are still without a link 10 minutes
+  after sending began.
+- **Sign-ups** (the event's menu, for whoever may view orders): the list
+  and its CSV export; deleting one and sending its link again need the
+  right to change orders.
 - **Webhooks** for the links sent and the sale opened, with a ready
   `message` in the event's language; pretix's data shredder removes the
   sign-ups; copying an event keeps the settings but not the sign-ups, and

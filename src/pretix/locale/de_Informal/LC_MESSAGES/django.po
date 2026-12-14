@@ -40871,7 +40871,7 @@ msgstr "Anmeldungen zur Vorregistrierung"
 
 #: pretix/plugins/preregistration/templates/pretixplugins/preregistration/signups.html
 msgid "Deleting a sign-up removes it with its address. A link already sent keeps working until it expires, but no longer holds tickets; the emails sent keep the address in the outgoing mail until pretix removes them. Sending again mails the same link, as long as it works."
-msgstr "Das Löschen einer Anmeldung entfernt sie mit ihrer Adresse. Ein bereits versendeter Link funktioniert weiter, bis er abläuft, reserviert aber keine Tickets mehr; die versendeten E-Mails behalten die Adresse in den ausgehenden E-Mails, bis pretix sie entfernt. Erneut senden verschickt denselben Link, solange er funktioniert."
+msgstr "Das Löschen einer Anmeldung entfernt sie mit ihrer Adresse. Ein bereits versendeter Link funktioniert weiter, bis er abläuft, hält aber keine Tickets mehr zurück; die versendeten E-Mails behalten die Adresse in den ausgehenden E-Mails, bis pretix sie entfernt. Erneut senden verschickt denselben Link, solange er funktioniert."
 
 #: pretix/plugins/preregistration/templates/pretixplugins/preregistration/signups.html
 msgid "Download as CSV"
@@ -40935,7 +40935,7 @@ msgstr "Möchtest du die Anmeldung von <strong>%(email)s</strong> wirklich lösc
 
 #: pretix/plugins/preregistration/templates/pretixplugins/preregistration/signup_delete.html
 msgid "Its link keeps working until it expires, but no longer holds tickets."
-msgstr "Der Link funktioniert weiter, bis er abläuft, reserviert aber keine Tickets mehr."
+msgstr "Der Link funktioniert weiter, bis er abläuft, hält aber keine Tickets mehr zurück."
 
 #: pretix/plugins/preregistration/templates/pretixplugins/preregistration/signup_delete.html
 msgid "No link has been sent to this address yet, and none will be."
@@ -41026,7 +41026,7 @@ msgstr "Das Kontingent „%(quota)s“ enthält keine Produkte."
 
 #: pretix/plugins/preregistration/forms.py
 msgid "The oldest sign-ups' links hold their tickets until the public sale start, up to this many tickets in all. Later links hold nothing. 0: no link holds tickets. The holds end at the first sale start; a sale start moved later does not restore them."
-msgstr "Die Links der ältesten Anmeldungen halten ihre Tickets bis zum Beginn des öffentlichen Verkaufs zurück, insgesamt bis zu so vielen Tickets. Spätere Links halten nichts zurück. 0: Kein Link hält Tickets zurück. Das Zurückhalten endet mit dem ersten Verkaufsbeginn; ein später verschobener Verkaufsbeginn stellt es nicht wieder her."
+msgstr "Die Links der ältesten Anmeldungen halten ihre Tickets bis zum Beginn des öffentlichen Verkaufs zurück, insgesamt bis zu so vielen Tickets. Spätere Links halten nichts zurück. 0: Kein Link hält Tickets zurück. Das Zurückhalten endet mit dem ersten Verkaufsbeginn; ein nach hinten verschobener Verkaufsbeginn stellt es nicht wieder her."
 
 #: pretix/plugins/preregistration/forms.py
 msgid "The link time must lie before the sale start."
@@ -41091,8 +41091,10 @@ msgstr "Die Vorregistrierung braucht einen Linkzeitpunkt."
 
 #: pretix/plugins/preregistration/forms.py
 #, python-brace-format
-msgid "Placeholders: {event}, {url}, {code}, {uses}, {hours} (the number), {duration} (\"5 hours\")."
-msgstr "Platzhalter: {event}, {url}, {code}, {uses}, {hours} (die Zahl), {duration} („5 Stunden“)."
+msgid ""
+"Placeholders: {event}, {url}, {code}, {tickets} (\"4 tickets\"), {duration} "
+"(\"5 hours\"), {uses} and {hours} (the numbers alone)."
+msgstr "Platzhalter: {event}, {url}, {code}, {tickets} („4 Tickets“), {duration} („5 Stunden“), {uses} und {hours} (nur die Zahlen)."
 
 #: pretix/plugins/preregistration/forms.py
 #, python-brace-format
@@ -41110,7 +41112,7 @@ msgstr "Linkzeitpunkt"
 #: pretix/plugins/preregistration/checks.py
 #, python-brace-format
 msgid "\"{item}\" is sold only as an add-on or in a bundle, so the links cannot buy it."
-msgstr "„{item}“ wird nur als Zusatz-Produkt oder im Paket verkauft, daher können die Links es nicht kaufen."
+msgstr "„{item}“ wird nur als Zusatzprodukt oder im Paket verkauft, daher können die Links es nicht kaufen."
 
 #: pretix/plugins/preregistration/checks.py
 #, python-brace-format
@@ -41134,7 +41136,7 @@ msgstr "„{item}“ geht aus dem Verkauf, während die Links gültig sind."
 
 #: pretix/plugins/preregistration/forms.py
 msgid "Hours a link is valid"
-msgstr "Stunden, die ein Link gültig ist"
+msgstr "Gültigkeit eines Links in Stunden"
 
 #: pretix/plugins/preregistration/forms.py
 msgid "For a sign-up whose link goes out once the public sale is open."
@@ -41194,6 +41196,13 @@ msgstr "Ein Link kauft bis zu {uses} Tickets, aber eine Bestellung enthält höc
 #, python-brace-format
 msgid "A link buys up to {uses} tickets, but an order holds at most {most} of \"{item}\"."
 msgstr "Ein Link kauft bis zu {uses} Tickets, aber eine Bestellung enthält höchstens {most} von „{item}“."
+
+#: pretix/plugins/preregistration/pass_.py
+#, python-brace-format
+msgid "{uses} ticket"
+msgid_plural "{uses} tickets"
+msgstr[0] "{uses} Ticket"
+msgstr[1] "{uses} Tickets"
 
 #: pretix/plugins/preregistration/pass_.py
 #, python-brace-format

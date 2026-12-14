@@ -39,13 +39,64 @@ ROOT = os.path.dirname(preregistration.__file__)
 TEMPLATES = os.path.join(ROOT, 'templates')
 PREFIX = 'pretixplugins/preregistration/'
 
-SINGULAR = {'_', 'gettext', 'gettext_lazy', 'gettext_noop'}
-PLURAL = {'ngettext', 'ngettext_lazy'}
-CONTEXT = {'pgettext', 'pgettext_lazy'}
+# django.utils.translation's functions, by the number of leading literal
+# arguments each takes: (context?, singular, plural?).
+FUNCTIONS = {
+    'gettext': (False, False), 'gettext_lazy': (False, False), 'gettext_noop': (False, False),
+    'ngettext': (False, True), 'ngettext_lazy': (False, True),
+    'pgettext': (True, False), 'pgettext_lazy': (True, False),
+    'npgettext': (True, True), 'npgettext_lazy': (True, True),
+}
 
 
 def _string(node):
     return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
+
+
+def _names(tree):
+    """The module's local names for django.utils.translation's functions,
+    aliases included (`gettext_lazy as _`), and the module's own name for it."""
+    names, modules = {}, set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == 'django.utils.translation':
+            for alias in node.names:
+                if alias.name in FUNCTIONS:
+                    names[alias.asname or alias.name] = alias.name
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == 'django.utils.translation':
+                    modules.add(alias.asname or alias.name)
+        elif isinstance(node, ast.ImportFrom) and node.module == 'django.utils':
+            for alias in node.names:
+                if alias.name == 'translation':
+                    modules.add(alias.asname or 'translation')
+    return names, modules
+
+
+def _texts_of(source, where):
+    tree = ast.parse(source)
+    names, modules = _names(tree)
+    texts = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if isinstance(func, ast.Name) and func.id in names:
+            function = names[func.id]
+        elif (isinstance(func, ast.Attribute) and func.attr in FUNCTIONS and isinstance(func.value, ast.Name)
+              and func.value.id in modules):
+            function = func.attr
+        else:
+            continue
+        context, plural = FUNCTIONS[function]
+        literal = [_string(a) for a in node.args[:1 + context + plural]]
+        # A text the code builds (a name, an f-string, a concatenation) cannot
+        # be checked here or found by makemessages: it fails instead.
+        assert len(literal) == 1 + context + plural and None not in literal, \
+            '{}:{}: {} without literal texts'.format(where, node.lineno, function)
+        texts.append(Text(literal[context], literal[context + 1] if plural else None,
+                          literal[0] if context else None))
+    return texts
 
 
 def python_texts():
@@ -55,19 +106,9 @@ def python_texts():
         for name in sorted(files):
             if not name.endswith('.py'):
                 continue
-            with open(os.path.join(folder, name), encoding='utf-8') as f:
-                tree = ast.parse(f.read())
-            for node in ast.walk(tree):
-                if not isinstance(node, ast.Call):
-                    continue
-                func = node.func.id if isinstance(node.func, ast.Name) else getattr(node.func, 'attr', None)
-                args = [_string(a) for a in node.args]
-                if func in SINGULAR and args and args[0]:
-                    texts.append(Text(args[0]))
-                elif func in PLURAL and len(args) > 1 and args[0]:
-                    texts.append(Text(args[0], args[1]))
-                elif func in CONTEXT and len(args) > 1 and args[1]:
-                    texts.append(Text(args[1], context=args[0]))
+            path = os.path.join(folder, name)
+            with open(path, encoding='utf-8') as f:
+                texts.extend(_texts_of(f.read(), path))
     return texts
 
 
@@ -90,9 +131,30 @@ def test_the_texts_include_each_kind():
     assert 'Enable preregistration' in msgids                       # a form label
     assert 'The shop is not live, so the links are not sent.' in msgids   # checks.py
     assert 'Preregistration: {count} link sent.' in msgids         # an ngettext
-    assert any(t.plural for t in texts)                             # a blocktrans plural
+    assert Text('%(count)s sign-up', '%(count)s sign-ups') in texts  # a blocktrans plural
     assert 'Check before the link time:' in msgids                  # a template
     assert 'Create a first product' not in msgids    # pretix's event/base.html, extended, not followed
+
+
+def test_the_python_texts_follow_the_imports():
+    texts = _texts_of(
+        "from django.utils.translation import gettext_lazy as _l, npgettext\n"
+        "from django.utils import translation\n"
+        "_l('One')\n"
+        "npgettext('ctx', '{n} two', '{n} twos', 2)\n"
+        "translation.pgettext('ctx', 'Three')\n"
+        "other('Not a text')\n", 'probe.py')
+    assert texts == [Text('One'), Text('{n} two', '{n} twos', 'ctx'), Text('Three', context='ctx')]
+
+
+@pytest.mark.parametrize('source', [
+    "from django.utils.translation import gettext as _\n_(NAME)\n",
+    "from django.utils.translation import gettext as _\n_(f'{x} y')\n",
+    "from django.utils.translation import ngettext\nngettext('a', PLURAL, 2)\n",
+])
+def test_a_text_the_code_builds_fails(source):
+    with pytest.raises(AssertionError, match='without literal texts'):
+        _texts_of(source, 'probe.py')
 
 
 @pytest.mark.parametrize('lang', LANGUAGES)
