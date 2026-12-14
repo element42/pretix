@@ -186,4 +186,5 @@ async def test_membership_race_condition_prevented_by_locks(live_server, session
     assert ['thank-you' in r1, 'thank-you' in r2].count(True) == 1
     with scopes_disabled():
         assert await sync_to_async(OrderPosition.objects.filter(item=item).count)() == 1
-        assert await sync_to_async(CartPosition.objects.filter(item=item).count)() == 1
+        # The refused basket has expired: the page the refusal leads to releases it.
+        assert await sync_to_async(CartPosition.objects.filter(item=item).count)() == 0

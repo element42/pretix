@@ -46,3 +46,45 @@ jobs:
   includeUpstreamWhenRebuild: false
   includeDownstreamWhenRebuild: false
   timeout: 1800
+- name: postgresql tests
+  # Element42: the tests that need PostgreSQL, which the SQLite runs skip:
+  # pretix's tests/concurrency_tests (the preregistration lock among them) and
+  # the preregistration plugin's tests, against a throwaway PostgreSQL 15
+  # (element42/test-postgres.sh, which fails if a concurrency test skips).
+  # The GitHub mirror's workflows trigger on master, so they never run there.
+  jobExecutor: build01-nix
+  executeInSandbox: false
+  steps:
+  - type: CheckoutStep
+    name: checkout source
+    cloneCredential:
+      type: DefaultCredential
+    withLfs: false
+    withSubmodules: false
+    condition: SUCCESSFUL
+    optional: false
+  - type: CommandStep
+    name: run the PostgreSQL tests
+    runInContainer: false
+    interpreter:
+      type: PosixInterpreter
+      shell: bash
+      commands: |
+        set -eu
+        export NIX_CONFIG='extra-experimental-features = nix-command flakes'
+        element42/test-postgres.sh
+    condition: SUCCESSFUL
+    optional: false
+  triggers:
+  - type: BranchUpdateTrigger
+    branches: main
+    userMatch: anyone
+  - type: PullRequestUpdateTrigger
+    branches: main
+  retryCondition: never
+  maxAttempts: 3
+  retryDelay: 30
+  includeUpstreamWhenRebuild: false
+  includeDownstreamWhenRebuild: false
+  # The first run builds pretix and its test environment.
+  timeout: 3600

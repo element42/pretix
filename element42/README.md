@@ -120,6 +120,7 @@ written from `pretixpresale/`.
 | `src/tests/presale/test_event.py` | `ItemDisplayTest` reads the new event page's classes (`.ticket-name`, `.ticket-price`, `article.ticket`, `.tickets-title`) and compares "SOLD OUT" without case; `test_bundle_mixed_tax_rate` turns `show_included_tax` on | the same assertions on the new markup, with the tax note pretix shows by default |
 | `src/tests/presale/test_cart.py`, `test_widget.py` | read the basket's new classes (`.basket .basket-line`); `test_voucher_doubled` expects the own-cart message (`voucher_in_own_cart`) | the same assertions on the new markup and message |
 | `src/tests/concurrency_tests/test_preregistration_locking.py` (new) | two preregistration passes on PostgreSQL: the second waits for the first's lock and skips its sign-up, and two sign-ups cannot both hold tickets past the cap | the plugin's lock, proven on the database that has it; the tests skip on SQLite |
+| `src/tests/concurrency_tests/test_order_creation_locking.py` | `test_membership_race_condition_prevented_by_locks` expects the refused basket gone | its basket has expired, and the page the refusal leads to releases it |
 | `src/tests/presale/test_checkout.py` | baskets that the tests expect to be taken still have time left; the details page shows the time left in place of the basket | an expired basket is released on the next page load |
 | `src/tests/presale/test_orders.py` | the payment method's changes (`test_change_paymentmethod_with_rounding_change`, `_giftcard`, `_giftcard_partial`) go on to `pay/complete`, not the confirm page | a chosen method goes straight to its provider |
 | `src/tests/plugins/test_returnurl.py` | `test_redirect_once` follows the changed payment method to `pay/complete`, not the confirm page | a chosen method goes straight to its provider |
@@ -185,6 +186,13 @@ A page moves to the new frame in one change:
   The built package's static files are in the read-only Nix store, so the
   tests and the preview give django-compressor a writable root that links to
   them (`element42/static_root.py`), where it writes the widget's CSS.
+- `element42/test-postgres.sh [pytest arguments]`: the tests that need
+  PostgreSQL (`tests/concurrency_tests`, the preregistration plugin's tests)
+  against a throwaway PostgreSQL 15, which it starts in a temporary directory
+  and stops by that directory. It fails when a concurrency test is skipped,
+  as they are without PostgreSQL. CI's `postgresql tests` job runs it; on
+  eos, run it in a slot:
+  `sg e42 -c "e42 heavy --mem 3G --timeout 30m -- element42/test-postgres.sh"`.
 - `element42/browser-check.sh [URL] [screenshot directory]`: a check of the
   shop in Chromium against a running preview, under eos's memory cap. `CHECK`
   names it (default `frame`); `CHECK=check` goes through every page at phone
