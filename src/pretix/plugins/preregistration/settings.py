@@ -40,6 +40,19 @@ def setting(event, name):
     return event.settings.get(PREFIX + name)
 
 
+def start_over(event, quota=None):
+    """Preregistration as on an event set up anew from a copy: off, with no
+    link time and the sale not opened, so it shows nothing until it is set up;
+    the quota is `quota` (a pk) or none. It deletes, and writes only a quota,
+    so an event that never used the plugin gets no settings from it."""
+    for name in ('enabled', 'links_at', 'opened'):
+        event.settings.delete(PREFIX + name)
+    if quota is None:
+        event.settings.delete(PREFIX + 'quota')
+    else:
+        event.settings.set(PREFIX + 'quota', quota)
+
+
 def send_from(event):
     """When the links go out: the link time, or the sale start if that moved
     earlier (sign-up closes then too). None without either."""

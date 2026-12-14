@@ -38,3 +38,19 @@ class PreregistrationApp(AppConfig):
 
     def ready(self):
         from . import signals  # NOQA
+
+    def installed(self, event):
+        """On an event that copied another's settings while this plugin was
+        off there (so the copy receiver did not run), the settings name a quota
+        of that other event: start over, as a copy does."""
+        from django_scopes import scopes_disabled
+
+        from pretix.base.models import Quota
+
+        from .settings import setting, start_over
+
+        quota = setting(event, 'quota')
+        with scopes_disabled():
+            own = quota is not None and Quota.objects.filter(event=event, pk=quota).exists()
+        if quota is not None and not own:
+            start_over(event)

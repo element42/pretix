@@ -38,7 +38,9 @@ from pretix.presale.signals import front_page_top
 from .forms import SESSION_KEY, SignupForm
 from .models import Preregistration
 # The importing of settings also registers the plugin's settings defaults.
-from .settings import DELETED, OPENED, PREFIX, RESENT, SENT, TAG, phase
+from .settings import (
+    DELETED, OPENED, RESENT, SENT, TAG, phase, setting, start_over,
+)
 from .shredder import PreregistrationShredder
 from .webhooks import webhook_events
 
@@ -127,18 +129,11 @@ class PreregistrationLogEntryType(EventLogEntryType):
 
 @receiver(event_copy_data, dispatch_uid='preregistration_copy')
 def copy_settings(sender, other, quota_map, **kwargs):
-    """pretix has copied the settings: the copy's quota is the copied quota
-    (none when it was not copied), and the copy starts with preregistration
-    off and the sale not yet opened, so it shows nothing until it is set up.
-    Sign-ups stay with their event. It only deletes, so an event that never
-    used the plugin gets no settings from it."""
-    quota = quota_map.get(other.settings.get(PREFIX + 'quota', as_type=int))
-    if quota is None:
-        sender.settings.delete(PREFIX + 'quota')
-    else:
-        sender.settings.set(PREFIX + 'quota', quota.pk)
-    sender.settings.delete(PREFIX + 'enabled')   # off, the default
-    sender.settings.delete(PREFIX + 'opened')
+    """pretix has copied the settings: the copy keeps the texts and numbers,
+    its quota is the copied quota (none when it was not copied), and it starts
+    over (settings.start_over). Sign-ups stay with their event."""
+    quota = quota_map.get(setting(other, 'quota'))
+    start_over(sender, quota.pk if quota else None)
 
 
 @receiver(register_data_shredders, dispatch_uid='preregistration_shredder')
