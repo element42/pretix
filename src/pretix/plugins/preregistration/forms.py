@@ -33,8 +33,8 @@ from pretix.control.forms import SplitDateTimeField, SplitDateTimePickerWidget
 
 from .settings import links_sent
 
-PLACEHOLDERS = _("Placeholders: {event}, {url}, {code}, {uses}, {hours}.")
-TEXT_PLACEHOLDERS = ['{event}', '{url}', '{code}', '{uses}', '{hours}']
+PLACEHOLDERS = _("Placeholders: {event}, {url}, {code}, {uses}, {hours} (the number), {duration} (\"5 hours\").")
+TEXT_PLACEHOLDERS = ['{event}', '{url}', '{code}', '{uses}', '{hours}', '{duration}']
 
 # A refused address and its event, for the sign-up block's next render.
 SESSION_KEY = 'preregistration_form'

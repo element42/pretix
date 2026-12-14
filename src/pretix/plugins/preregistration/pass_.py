@@ -29,6 +29,7 @@ from datetime import timedelta
 from django.db import transaction
 from django.db.models import Sum
 from django.utils.timezone import now
+from django.utils.translation import ngettext
 from django_scopes import scope, scopes_disabled
 
 from pretix.base.i18n import language
@@ -127,6 +128,8 @@ def link_mail(event, signup, voucher, is_open, hours, uses=None):
             'code': voucher.code,
             'uses': str(voucher.max_usages if uses is None else uses),
             'hours': str(hours),
+            # "1 hour" or "5 hours" in the email's language; {hours} is the bare number.
+            'duration': ngettext('{hours} hour', '{hours} hours', hours).format(hours=hours),
         }
     text = 'text_open' if is_open else 'text_reserved' if voucher.block_quota else 'text'
     # Sensitive: the link is a bearer link, so no BCC copy and no body in the log.

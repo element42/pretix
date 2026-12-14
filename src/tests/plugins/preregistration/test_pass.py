@@ -27,6 +27,7 @@ from django.core import mail as djmail
 from django.core.management import CommandError, call_command
 from django.utils.timezone import now
 from django_scopes import scopes_disabled
+from i18nfield.strings import LazyI18nString
 
 from pretix.base.models import LogEntry, Voucher
 from pretix.base.services.locking import LockTimeoutException
@@ -126,6 +127,32 @@ def test_link_follows_the_settings(event, quota):
     v = fresh(ann).voucher
     assert (v.max_usages, v.valid_until) == (2, AT + timedelta(hours=12))
     assert 'up to 2 tickets' in djmail.outbox[0].body and 'valid for 12 hours' in djmail.outbox[0].body
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('locale, one, two', [
+    ('en', 'valid for 1 hour.', 'valid for 2 hours.'),
+    ('nl', 'De link is 1 uur geldig.', 'De link is 2 uur geldig.'),
+    ('de', 'Der Link ist 1 Stunde gültig.', 'Der Link ist 2 Stunden gültig.'),
+])
+def test_the_links_hours_read_right_for_one_hour(event, quota, locale, one, two):
+    event.settings.preregistration_hours = 1
+    sign_up(event, 'ann@example.org', locale=locale)
+    pass_.send_links(event, AT)
+    event.settings.preregistration_hours = 2
+    sign_up(event, 'bob@example.org', locale=locale)
+    pass_.send_links(event, AT)
+    assert one in djmail.outbox[0].body
+    assert two in djmail.outbox[1].body
+
+
+@pytest.mark.django_db
+def test_a_saved_text_with_hours_keeps_working(event, quota):
+    event.settings.preregistration_hours = 3
+    event.settings.preregistration_text = LazyI18nString({'en': 'Go to {url}: {hours} hours, {duration}.'})
+    sign_up(event, 'ann@example.org')
+    pass_.send_links(event, AT)
+    assert ': 3 hours, 3 hours.' in djmail.outbox[0].body
 
 
 @pytest.mark.django_db
@@ -629,7 +656,7 @@ def test_default_texts_pass_the_settings_validators_in_every_language(text):
     for lang, value in text.data.items():
         placeholders(value)
         require_link(value)
-        assert all(p in value for p in ('{event}', '{url}', '{code}', '{uses}', '{hours}')), lang
+        assert all(p in value for p in ('{event}', '{url}', '{code}', '{uses}', '{duration}')), lang
 
 
 def test_help_texts_stay_translatable():

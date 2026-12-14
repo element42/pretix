@@ -71,7 +71,7 @@ def test_defaults(event):
 def test_default_texts_have_the_placeholders(event, key, language):
     value = event.settings.get('preregistration_' + key, as_type=LazyI18nString).localize(language)
     assert value
-    expected = ['{event}'] if key == 'subject' else ['{event}', '{url}', '{code}', '{uses}', '{hours}']
+    expected = ['{event}'] if key == 'subject' else ['{event}', '{url}', '{code}', '{uses}', '{duration}']
     for placeholder in expected:
         assert placeholder in value, (key, language, placeholder)
 
