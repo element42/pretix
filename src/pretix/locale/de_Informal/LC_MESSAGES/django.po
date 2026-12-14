@@ -8610,6 +8610,10 @@ msgstr "Dieser Gutschein kann nur noch %d mal eingelöst werden."
 msgid "Your cart already holds all the tickets this voucher code allows."
 msgstr "Dein Warenkorb enthält bereits alle Tickets, die dieser Gutscheincode erlaubt."
 
+#: pretix/presale/templates/pretixpresale/event/voucher.html
+msgid "The rest of this voucher code's tickets are in your cart or reserved in other carts."
+msgstr "Die übrigen Tickets dieses Gutscheincodes liegen in deinem Warenkorb oder sind in anderen Warenkörben reserviert."
+
 #: pretix/base/services/cart.py
 msgid ""
 "Applying a voucher to the whole cart should not be combined with other "

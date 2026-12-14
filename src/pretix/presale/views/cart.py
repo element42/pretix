@@ -821,6 +821,11 @@ class RedeemView(NoSearchIndexViewMixin, EventViewMixin, CartMixin, TemplateView
         # The shop's rows: their steppers start at the basket's lines with this voucher.
         shop_rows_context(self.request, context, kwargs.get('cart_namespace') or '', get_cart(self.request),
                           False, voucher=self.voucher, room=room)
+        if context.get('voucher_full'):
+            # Whose carts hold the uses the page cannot give: the buyer's alone, or others' too.
+            context['voucher_elsewhere'] = CartPosition.objects.filter(
+                voucher=self.voucher, event=self.request.event, expires__gte=now(),
+            ).exclude(cart_id=get_or_create_cart_id(self.request)).exists()
 
         context['subevent'] = self.subevent
         context['seating_available'] = self.request.event.settings.seating_choice and self.voucher.seating_available(self.subevent)
@@ -920,7 +925,8 @@ class RedeemView(NoSearchIndexViewMixin, EventViewMixin, CartMixin, TemplateView
 
         if request.event.presale_has_ended or (
                 request.event.presale_end and time_machine_now() > request.event.presale_end):
-            err = error_messages['ended']
+            # A code refused already keeps its reason, as before the sale start.
+            err = err or error_messages['ended']
         elif (not request.event.presale_is_running or (
                 request.event.presale_start and time_machine_now() < request.event.presale_start)) and not (
                 hasattr(self, 'voucher') and self.voucher.allows_before_presale_start(time_machine_now())):

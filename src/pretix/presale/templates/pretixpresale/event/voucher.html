@@ -65,7 +65,13 @@
     {% endif %}
 
     {% if voucher_full %}
-        <div class="alert alert-info" role="status">{% trans "Your cart already holds all the tickets this voucher code allows." %}</div>
+        <div class="alert alert-info" role="status">
+            {% if voucher_elsewhere %}
+                {% trans "The rest of this voucher code's tickets are in your cart or reserved in other carts." %}
+            {% else %}
+                {% trans "Your cart already holds all the tickets this voucher code allows." %}
+            {% endif %}
+        </div>
     {% endif %}
 
     {% if sale_open or event.settings.show_items_outside_presale_period %}
@@ -97,7 +103,7 @@
                 </section>
             {% endfor %}
             {% eventsignal event "pretix.presale.signals.voucher_redeem_info" voucher=voucher %}
-            {% if sale_open and itemnum > 0 and shop_any_buyable %}
+            {% if sale_open and itemnum > 0 and shop_any_buyable and not voucher_full %}
                 <button class="btn-main" id="btn-add-to-cart" type="submit">{% trans "Proceed to checkout" %}</button>
                 <p class="under-button" aria-live="polite">
                     {% if voucher.min_usages_remaining > 1 %}

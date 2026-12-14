@@ -442,7 +442,24 @@ class VoucherUsesHeldElsewhereTest(CartTestMixin, TestCase):
         assert not doc.select('input.choice')
         assert doc.select_one('form[data-voucher-uses]')['data-voucher-uses'] == '0'
         notes = ' '.join(a.get_text(' ', strip=True) for a in doc.select('.alert-info'))
+        assert ("The rest of this voucher code's tickets are in your cart or reserved in other carts."
+                in notes)
+        assert doc.select_one('#btn-add-to-cart') is None
+
+    def test_every_use_on_your_lines_the_page_does_not_show(self):
+        v = self.voucher(uses=1)
+        with scopes_disabled():
+            gone = Item.objects.create(event=self.event, name='Gone', default_price=5, active=False)
+        self.position(item=gone, voucher=v)
+        doc = self.page()
+        notes = ' '.join(a.get_text(' ', strip=True) for a in doc.select('.alert-info'))
         assert 'Your cart already holds all the tickets this voucher code allows.' in notes
+        assert doc.select_one('#btn-add-to-cart') is None
+
+    def test_after_the_sale_end_an_unknown_code_says_it_is_unknown(self):
+        self.event.presale_end = now() - timedelta(days=1)
+        self.event.save()
+        assert 'This voucher code is not known in our database.' in self.refused('NOPE')
 
     def test_room_for_several_vouchers_is_one_query(self):
         from pretix.presale.shop_products import voucher_rooms

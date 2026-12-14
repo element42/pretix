@@ -8663,6 +8663,10 @@ msgstr "Deze vouchercode kan nog %d keer gebruikt worden."
 msgid "Your cart already holds all the tickets this voucher code allows."
 msgstr "Uw winkelwagen bevat al alle tickets die deze vouchercode toestaat."
 
+#: pretix/presale/templates/pretixpresale/event/voucher.html
+msgid "The rest of this voucher code's tickets are in your cart or reserved in other carts."
+msgstr "De overige tickets van deze vouchercode zitten in uw winkelwagen of zijn gereserveerd in andere winkelwagens."
+
 #: pretix/base/services/cart.py
 msgid ""
 "Applying a voucher to the whole cart should not be combined with other "

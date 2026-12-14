@@ -86,7 +86,7 @@ async function checkForm(page) {
     assert.ok((await email.getAttribute("aria-describedby")).split(" ").includes(await error.getAttribute("id")));
     // forms.js moves the focus one task after the "invalid" events, once every
     // field has its sentence: wait for it rather than read it at once.
-    const focused = await page.waitForFunction(() => document.activeElement?.name === "email", null, { timeout: 2000 })
+    const focused = await page.waitForFunction((e) => e === document.activeElement, await email.elementHandle(), { timeout: 2000 })
         .then(() => true, () => false);
     assert.equal(focused, true, "the field takes focus");
     const border = await colour(email, "borderTopColor");
