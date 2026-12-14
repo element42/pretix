@@ -16,6 +16,22 @@ page submit a form or navigate by itself (PROCESS-6).
 | `checkout` | the details and pay pages |
 | `check` | every page at 390 and 1280 pixels: screenshots, axe, and without JavaScript |
 
+## Shared uses: `shared`
+
+`shared` opens a voucher's page and counts its rows up and down: with the
+voucher's four uses counted, no other row's + is enabled, and lowering a row
+frees them again. It uses the demo's head-start link, DEMOLINK4, which no
+cart holds:
+
+```sh
+CHECK=shared PREVIEW_PORT=8097 element42/browser-check.sh http://10.1.2.10:8097/nachtschaft/headstart/
+```
+
+`VOUCHER=<code>` takes another voucher of four uses for two products or
+more, with its event's URL. The demo's head start has no sale start; where a
+preview gives it one, DEMOLINK4 is refused until then, and the voucher needs
+to allow redeeming before the sale start.
+
 ## Every page: `check`
 
 `check` opens each page of the demo (the organiser, the events before, at

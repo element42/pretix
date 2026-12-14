@@ -2,8 +2,10 @@
 // counted by one row, no other row's + is enabled, and lowering one row frees
 // the others again, without the page loading again.
 // Run through element42/browser-check.sh against a running preview, with a
-// voucher of four uses valid for two products or more, none of them in a cart:
-// CHECK=shared VOUCHER=<code> element42/browser-check.sh <event URL>.
+// voucher of four uses valid for two products or more, none of them in a cart.
+// The demo makes one, DEMOLINK4 on the head start's event, the default here:
+// CHECK=shared element42/browser-check.sh http://10.1.2.10:<port>/nachtschaft/headstart/
+// Another voucher: VOUCHER=<code> and its event's URL.
 //
 // The page never submits a form or navigates (PROCESS-6): every submit is
 // cancelled and counted, a navigation after the first load fails the check,
@@ -12,7 +14,7 @@ const { chromium } = require("@playwright/test");
 const assert = require("node:assert/strict");
 
 const base = process.argv[2];
-const voucher = process.env.VOUCHER || "DEMO";
+const voucher = process.env.VOUCHER || "DEMOLINK4";
 
 (async () => {
     const browser = await chromium.launch();
