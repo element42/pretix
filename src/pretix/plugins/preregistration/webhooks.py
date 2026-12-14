@@ -30,9 +30,9 @@ from pretix.base.i18n import language
 from .settings import OPENED, SENT
 
 
-def sent_text(count, end=''):
+def sent_message(count):
     return ngettext('Preregistration: {count} link sent', 'Preregistration: {count} links sent',
-                    count).format(count=count) + end
+                    count).format(count=count)
 
 
 class PreregistrationWebhookEvent(WebhookEvent):
@@ -52,6 +52,10 @@ class PreregistrationWebhookEvent(WebhookEvent):
 
     def build_payload(self, logentry):
         event = logentry.event
+        if not event:
+            # Deleted since (its log entries keep no event): dropped, as pretix
+            # does for its own event webhooks.
+            return None
         data = logentry.parsed_data
         with language(event.settings.locale, event.settings.region):
             message = self._message(data)
@@ -68,7 +72,7 @@ class PreregistrationWebhookEvent(WebhookEvent):
 def webhook_events():
     return [
         PreregistrationWebhookEvent(SENT, _('Preregistration: links sent'),
-                                    lambda data: sent_text(data.get('count', 0))),
+                                    lambda data: sent_message(data.get('count', 0))),
         PreregistrationWebhookEvent(OPENED, _('Preregistration: public sale opened'),
                                     lambda data: gettext('Public sale open')),
     ]

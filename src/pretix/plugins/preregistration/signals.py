@@ -25,7 +25,7 @@ from django.dispatch import receiver
 from django.template.loader import get_template
 from django.urls import resolve, reverse
 from django.utils.timezone import now
-from django.utils.translation import gettext_lazy as _
+from django.utils.translation import gettext_lazy as _, ngettext
 from django_scopes import scopes_disabled
 
 from pretix.api.signals import register_webhook_events
@@ -38,7 +38,7 @@ from .forms import SESSION_KEY, SignupForm
 from .models import Preregistration
 # The importing of settings also registers the plugin's settings defaults.
 from .settings import OPENED, SENT, TAG, phase
-from .webhooks import sent_text, webhook_events
+from .webhooks import webhook_events
 
 
 @receiver(nav_event_settings, dispatch_uid='preregistration_nav')
@@ -91,7 +91,9 @@ def register_webhooks(sender, **kwargs):
 @log_entry_types.new(SENT)
 class SentLogEntryType(EventLogEntryType):
     def display(self, logentry, data):
-        return sent_text(data.get('count', 0), '.')
+        count = data.get('count', 0)
+        return ngettext('Preregistration: {count} link sent.', 'Preregistration: {count} links sent.',
+                        count).format(count=count)
 
 
 @log_entry_types.new(OPENED, _('Preregistration: the public sale opened.'))

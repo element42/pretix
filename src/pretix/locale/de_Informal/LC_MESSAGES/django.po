@@ -40837,7 +40837,7 @@ msgstr[1] "Vorregistrierung: {count} Links versendet"
 
 #: pretix/plugins/preregistration/webhooks.py
 msgid "Public sale open"
-msgstr "Öffentlicher Verkauf geöffnet"
+msgstr "Öffentlicher Verkauf läuft"
 
 #: pretix/plugins/preregistration/webhooks.py
 msgid "Preregistration: links sent"
@@ -40850,3 +40850,10 @@ msgstr "Vorregistrierung: öffentlicher Verkauf geöffnet"
 #: pretix/plugins/preregistration/signals.py
 msgid "Preregistration: the public sale opened."
 msgstr "Vorregistrierung: Der öffentliche Verkauf wurde geöffnet."
+
+#: pretix/plugins/preregistration/signals.py
+#, python-brace-format
+msgid "Preregistration: {count} link sent."
+msgid_plural "Preregistration: {count} links sent."
+msgstr[0] "Vorregistrierung: {count} Link versendet."
+msgstr[1] "Vorregistrierung: {count} Links versendet."

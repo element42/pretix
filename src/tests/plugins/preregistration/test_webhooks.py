@@ -27,7 +27,7 @@ from django.utils import translation
 from django_scopes import scopes_disabled
 
 from pretix.api.webhooks import get_all_webhook_events
-from pretix.base.models import User
+from pretix.base.models import LogEntry, User
 from pretix.plugins.preregistration.settings import OPENED, SENT
 
 
@@ -75,7 +75,25 @@ def test_webhook_message_in_english_event(event):
 def test_webhook_message_in_german_event(event):
     event.settings.locale = 'de'
     assert payload(event, SENT, {'count': 3})['message'] == 'Vorregistrierung: 3 Links versendet'
-    assert payload(event, OPENED, {})['message'] == 'Öffentlicher Verkauf geöffnet'
+    assert payload(event, OPENED, {})['message'] == 'Öffentlicher Verkauf läuft'
+
+
+@pytest.mark.django_db
+def test_webhook_message_with_the_event_region(event):
+    event.settings.locale = 'nl'
+    event.settings.region = 'BE'
+    assert payload(event, OPENED, {})['message'] == 'Publieke verkoop open'
+
+
+@pytest.mark.django_db
+def test_a_deleted_event_gives_no_payload(event):
+    # A delivery or retry after the event's deletion (its log entries keep no
+    # event) is dropped, as pretix does for its own event webhooks.
+    entry = event.log_action(SENT, data={'count': 2})
+    LogEntry.objects.filter(pk=entry.pk).update(event=None)
+    with scopes_disabled():
+        entry = LogEntry.objects.get(pk=entry.pk)
+    assert get_all_webhook_events()[SENT].build_payload(entry) is None
 
 
 @pytest.mark.django_db

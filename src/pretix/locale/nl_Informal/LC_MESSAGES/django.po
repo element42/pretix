@@ -39945,3 +39945,10 @@ msgstr "Voorregistratie: publieke verkoop geopend"
 #: pretix/plugins/preregistration/signals.py
 msgid "Preregistration: the public sale opened."
 msgstr "Voorregistratie: de publieke verkoop is geopend."
+
+#: pretix/plugins/preregistration/signals.py
+#, python-brace-format
+msgid "Preregistration: {count} link sent."
+msgid_plural "Preregistration: {count} links sent."
+msgstr[0] "Voorregistratie: {count} link verstuurd."
+msgstr[1] "Voorregistratie: {count} links verstuurd."
