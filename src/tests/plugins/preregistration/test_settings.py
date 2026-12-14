@@ -181,7 +181,8 @@ def test_page_and_menu_need_the_settings_permission(client, event):
     assert client.get(url(event)).status_code == 403
     r = client.get('/control/event/{}/{}/'.format(event.organizer.slug, event.slug))
     assert r.status_code == 200
-    assert url(event) not in r.content.decode()
+    # The menu holds the sign-ups (under the same path), not the settings.
+    assert 'href="{}"'.format(url(event)) not in r.content.decode()
 
 
 @pytest.mark.django_db

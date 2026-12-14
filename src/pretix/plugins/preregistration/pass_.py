@@ -114,16 +114,18 @@ def _send_one(event, quota, pk, now_dt):
     return True
 
 
-def link_mail(event, signup, voucher, is_open, hours):
+def link_mail(event, signup, voucher, is_open, hours, uses=None):
     """Queues the email with a sign-up's link, the text after the moment and
-    whether the link holds tickets, and returns pretix's outgoing mail.
-    ``hours``: how long the link is valid from now."""
+    whether the link holds tickets, and returns pretix's outgoing mail, or None
+    when pretix sends nothing (an address it cannot use). ``hours``: how long
+    the link is valid from now; ``uses``: the tickets it can still buy (by
+    default all its uses)."""
     with language(signup.locale, event.settings.region):
         context = {
             'event': str(event.name),
             'url': eventreverse_absolute(event, 'presale:event.redeem') + '?voucher=' + voucher.code,
             'code': voucher.code,
-            'uses': str(voucher.max_usages),
+            'uses': str(voucher.max_usages if uses is None else uses),
             'hours': str(hours),
         }
     text = 'text_open' if is_open else 'text_reserved' if voucher.block_quota else 'text'

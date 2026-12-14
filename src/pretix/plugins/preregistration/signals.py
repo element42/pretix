@@ -32,7 +32,7 @@ from pretix.api.signals import register_webhook_events
 from pretix.base.logentrytypes import EventLogEntryType, log_entry_types
 from pretix.base.models import Voucher
 from pretix.base.signals import register_data_shredders
-from pretix.control.signals import nav_event_settings
+from pretix.control.signals import nav_event, nav_event_settings
 from pretix.presale.signals import front_page_top
 
 from .forms import SESSION_KEY, SignupForm
@@ -43,18 +43,38 @@ from .shredder import PreregistrationShredder
 from .webhooks import webhook_events
 
 
+def _url(request, page):
+    return reverse('plugins:preregistration:' + page, kwargs={
+        'event': request.event.slug,
+        'organizer': request.organizer.slug,
+    })
+
+
 @receiver(nav_event_settings, dispatch_uid='preregistration_nav')
 def navbar_settings(sender, request, **kwargs):
     if not request.user.has_event_permission(request.organizer, request.event, 'event.settings.general:write',
                                              request=request):
         return []
+    url = resolve(request.path_info)
     return [{
         'label': _('Preregistration'),
-        'url': reverse('plugins:preregistration:settings', kwargs={
-            'event': request.event.slug,
-            'organizer': request.organizer.slug,
-        }),
-        'active': resolve(request.path_info).namespace == 'plugins:preregistration',
+        'url': _url(request, 'settings'),
+        'active': url.namespace == 'plugins:preregistration' and url.url_name == 'settings',
+    }]
+
+
+@receiver(nav_event, dispatch_uid='preregistration_nav_signups')
+def navbar_signups(sender, request, **kwargs):
+    """The sign-ups in the event's menu, for whoever may view orders."""
+    if not request.user.has_event_permission(request.organizer, request.event, 'event.orders:read',
+                                             request=request):
+        return []
+    url = resolve(request.path_info)
+    return [{
+        'label': _('Preregistration sign-ups'),
+        'url': _url(request, 'signups'),
+        'icon': 'user-plus',
+        'active': url.namespace == 'plugins:preregistration' and url.url_name != 'settings',
     }]
 
 

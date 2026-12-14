@@ -11,8 +11,8 @@
         {% endblocktrans %}
     </p>
     <p>
-        <a href="{% url "plugins:preregistration:signups" organizer=request.organizer.slug event=request.event.slug %}">
-            {% blocktrans trimmed count count=signups %}{{ count }} sign-up{% plural %}{{ count }} sign-ups{% endblocktrans %}</a>
+        {% if can_see_signups %}<a href="{% url "plugins:preregistration:signups" organizer=request.organizer.slug event=request.event.slug %}">{% endif %}
+            {% blocktrans trimmed count count=signups %}{{ count }} sign-up{% plural %}{{ count }} sign-ups{% endblocktrans %}{% if can_see_signups %}</a>{% endif %}
     </p>
     <dl class="dl-horizontal">
         <dt>{% trans "Public sale start" %}</dt>

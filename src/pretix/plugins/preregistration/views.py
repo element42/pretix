@@ -22,13 +22,14 @@
 import csv
 import io
 import ipaddress
-import math
+from datetime import timedelta
 
+from django.conf import settings as django_settings
 from django.contrib import messages
 from django.db import IntegrityError, transaction
 from django.db.models.functions import Lower
-from django.http import HttpResponse
-from django.shortcuts import get_object_or_404, redirect
+from django.http import Http404, HttpResponse
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.timezone import now
 from django.utils.translation import gettext, gettext_lazy as _
@@ -47,7 +48,7 @@ from pretix.multidomain.urlreverse import eventreverse
 
 from .forms import SESSION_KEY, PreregistrationSettingsForm, SignupForm
 from .models import Preregistration
-from .pass_ import link_mail
+from .pass_ import PLUGIN, _closed, link_mail
 from .settings import DELETED, RESENT, phase, setting
 
 CONFIRMED = _("You are signed up. We will email you a personal link before the public sale.")
@@ -92,6 +93,7 @@ class PreregistrationSettings(EventSettingsViewMixin, EventSettingsFormView):
         ctx['quota_items'] = list(quota.items.order_by('position', 'pk')) if quota else []
         ctx['links_sent'] = ctx['form'].links_sent
         ctx['signups'] = Preregistration.objects.filter(event=event).count()
+        ctx.update(links(self.request))
         return ctx
 
     def get_success_url(self) -> str:
@@ -143,31 +145,91 @@ class SignupView(View):
         return back
 
 
-def signups_url(event):
-    return reverse('plugins:preregistration:signups', kwargs={
+def signups_url(event, page=None):
+    url = reverse('plugins:preregistration:signups', kwargs={
         'organizer': event.organizer.slug, 'event': event.slug,
     })
+    return url + '?page={}'.format(page) if page else url
 
 
 def _signups(event):
     return Preregistration.objects.filter(event=event).select_related('voucher', 'mail').order_by('created', 'pk')
 
 
+def _cell(value):
+    """A text cell a spreadsheet will not take as a formula: an email address
+    may begin with = + - or @ (CSV injection)."""
+    value = str(value)
+    return "'" + value if value[:1] in ('=', '+', '-', '@', '\t', '\r') else value
+
+
 def signups_csv(event):
-    """The sign-ups as CSV: address, language, signed up, link sent, voucher
-    code and the tickets bought with it."""
+    """The sign-ups as CSV, with a byte order mark so spreadsheet programs read
+    it as UTF-8: address, language, signed up, link sent (the event's time
+    zone), voucher code and the tickets bought with it. The column names stay
+    English, as a file read by other tools."""
+    tz = event.timezone
+
+    def when(dt):
+        return dt.astimezone(tz).strftime('%Y-%m-%d %H:%M:%S') if dt else ''
+
     out = io.StringIO()
+    out.write('﻿')
     writer = csv.writer(out)
     writer.writerow(['Email', 'Language', 'Signed up', 'Link sent', 'Voucher code', 'Tickets bought'])
     for s in _signups(event):
         writer.writerow([
-            s.email, s.locale, s.created.isoformat(), s.sent.isoformat() if s.sent else '',
+            _cell(s.email), _cell(s.locale), when(s.created), when(s.sent),
             s.voucher.code if s.voucher else '', s.voucher.redeemed if s.voucher else 0,
         ])
     return out.getvalue()
 
 
-class SignupList(EventPermissionRequiredMixin, PaginationMixin, ListView):
+# Why a sign-up's link cannot be sent again; None when it can.
+NO_LINK = _('This sign-up has no link yet.')
+REVOKED = _('Its link was revoked.')
+NO_EXPIRY = _('Its link has no expiry, so the email could not say how long it is valid.')
+EXPIRES = _('Its link expires within the hour.')
+USED_UP = _('Its link has been used for all its tickets.')
+SHOP_CLOSED = _('The shop is not open: the event is not live, or its sale has ended.')
+JUST_SENT = _('Its link was sent less than a minute ago.')
+RESEND_PAUSE = timedelta(minutes=1)
+
+
+def resend_problem(event, signup, now_dt):
+    """Why `signup`'s link cannot be sent again at `now_dt`, or None. A link is
+    sent again only while it works: sent, not revoked (its voucher deleted),
+    not used up, and valid for at least an hour more, which the email states;
+    and only while the shop is live and open."""
+    voucher = signup.voucher
+    if not signup.sent:
+        return NO_LINK
+    if voucher is None:
+        return REVOKED
+    if not voucher.valid_until:
+        return NO_EXPIRY
+    if voucher.valid_until - now_dt < timedelta(hours=1):
+        return EXPIRES
+    if voucher.redeemed >= voucher.max_usages:
+        return USED_UP
+    if not event.live or _closed(event, now_dt):
+        return SHOP_CLOSED
+    if signup.mail is not None and now_dt - signup.mail.created < RESEND_PAUSE:
+        return JUST_SENT
+    return None
+
+
+class PluginActiveMixin:
+    """pretix gates only the shop's URLs by the event's plugins: the control
+    pages answer 404 on an event without this plugin."""
+
+    def dispatch(self, request, *args, **kwargs):
+        if PLUGIN not in request.event.get_plugins():
+            raise Http404()
+        return super().dispatch(request, *args, **kwargs)
+
+
+class SignupList(PluginActiveMixin, EventPermissionRequiredMixin, PaginationMixin, ListView):
     """The event's sign-ups, oldest first, beside the settings page."""
     permission = 'event.orders:read'
     template_name = 'pretixplugins/preregistration/signups.html'
@@ -179,59 +241,101 @@ class SignupList(EventPermissionRequiredMixin, PaginationMixin, ListView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx['can_change'] = self.request.user.has_event_permission(
-            self.request.organizer, self.request.event, 'event.orders:write', request=self.request)
-        ctx['can_see_mail'] = self.request.user.has_organizer_permission(
-            self.request.organizer, 'organizer.outgoingmails:read', request=self.request)
-        ctx['now'] = now()
+        request, event = self.request, self.request.event
+        ctx.update(links(request))
+        ctx['can_change'] = request.user.has_event_permission(
+            request.organizer, event, 'event.orders:write', request=request)
+        ctx['can_see_mail'] = request.user.has_organizer_permission(
+            request.organizer, 'organizer.outgoingmails:read', request=request)
+        ctx['can_see_voucher'] = request.user.has_event_permission(
+            request.organizer, event, 'event.vouchers:read', request=request)
+        now_dt = now()
+        names = dict(django_settings.LANGUAGES)
+        for s in ctx['signups']:
+            s.language = names.get(s.locale, s.locale)
+            s.can_resend = resend_problem(event, s, now_dt) is None
+            v = s.voucher
+            s.expired = bool(v and v.valid_until and v.valid_until <= now_dt)
+            s.used_up = bool(v and v.redeemed >= v.max_usages)
         return ctx
 
 
-class SignupExport(EventPermissionRequiredMixin, View):
+class SignupExport(PluginActiveMixin, EventPermissionRequiredMixin, View):
     permission = 'event.orders:read'
 
     def get(self, request, *args, **kwargs):
-        # With a byte order mark, so spreadsheet programs read it as UTF-8.
-        response = HttpResponse('\ufeff' + signups_csv(request.event), content_type='text/csv; charset=utf-8')
+        response = HttpResponse(signups_csv(request.event), content_type='text/csv; charset=utf-8')
         response['Content-Disposition'] = 'attachment; filename="{}-{}-signups.csv"'.format(
             request.organizer.slug, request.event.slug)
         return response
 
 
-class SignupAction(EventPermissionRequiredMixin, View):
-    """One sign-up's action, by POST, back to the list."""
+def _page(request):
+    """The list's page to return to, from the form."""
+    page = request.POST.get('page', '')
+    return page if page.isdigit() else None
+
+
+class SignupDelete(PluginActiveMixin, EventPermissionRequiredMixin, View):
+    """A page that asks, and its POST that deletes one sign-up."""
+    permission = 'event.orders:write'
+
+    def signup(self, request, kwargs):
+        return get_object_or_404(Preregistration, event=request.event, pk=kwargs['signup'])
+
+    def get(self, request, *args, **kwargs):
+        page = request.GET.get('page', '')
+        ctx = {'signup': self.signup(request, kwargs), 'page': page if page.isdigit() else ''}
+        ctx.update(links(request))
+        return render(request, 'pretixplugins/preregistration/signup_delete.html', ctx)
+
+    def post(self, request, *args, **kwargs):
+        signup = self.signup(request, kwargs)
+        with transaction.atomic():
+            # No address in the log: deleting the sign-up removes it.
+            request.event.log_action(DELETED, user=request.user, data={'signup': signup.pk})
+            # Its link keeps working; its hold ends (signals.release_on_delete).
+            signup.delete()
+        messages.success(request, gettext('The sign-up has been deleted. Its link, if sent, keeps working.'))
+        return redirect(signups_url(request.event, _page(request)))
+
+
+class SignupSend(PluginActiveMixin, EventPermissionRequiredMixin, View):
+    """Its link again: the same voucher, a new email, while the link works
+    (resend_problem). The email states the tickets and whole hours left."""
     permission = 'event.orders:write'
     http_method_names = ['post']
 
     def post(self, request, *args, **kwargs):
-        signup = get_object_or_404(Preregistration, event=request.event, pk=kwargs['signup'])
-        self.act(request, signup)
-        return redirect(signups_url(request.event))
-
-
-class SignupDelete(SignupAction):
-    def act(self, request, signup):
-        # No address in the log: deleting the sign-up removes it.
-        request.event.log_action(DELETED, user=request.user, data={'signup': signup.pk})
-        # Its link keeps working; its hold ends (signals.release_on_delete).
-        signup.delete()
-        messages.success(request, gettext('The sign-up has been deleted. Its link, if sent, keeps working.'))
-
-
-class SignupSend(SignupAction):
-    """Its link again: the same voucher, a new email. Only for a link that still
-    works; one revoked (its voucher deleted) or expired is not sent again."""
-
-    def act(self, request, signup):
-        voucher = signup.voucher
-        if not signup.sent or voucher is None or (voucher.valid_until and voucher.valid_until <= now()):
-            messages.error(request, gettext('This sign-up has no working link to send again.'))
-            return
-        left = voucher.valid_until - now() if voucher.valid_until else None
-        hours = math.ceil(left.total_seconds() / 3600) if left else setting(request.event, 'hours')
-        is_open = request.event.presale_start is not None and now() >= request.event.presale_start
+        event = request.event
+        get_object_or_404(Preregistration, event=event, pk=kwargs['signup'])
+        now_dt = now()
         with transaction.atomic():
-            signup.mail = link_mail(request.event, signup, voucher, is_open, hours)
-            signup.save(update_fields=['mail'])
-            request.event.log_action(RESENT, user=request.user, data={'signup': signup.pk})
-        messages.success(request, gettext('The link has been sent again.'))
+            # Under the row's lock, against a delete or another send meanwhile.
+            signup = Preregistration.objects.select_for_update(of=('self',)).select_related(
+                'voucher', 'mail').filter(event=event, pk=kwargs['signup']).first()
+            problem = gettext('The sign-up has been deleted.') if signup is None else \
+                resend_problem(event, signup, now_dt)
+            if problem is None:
+                voucher = signup.voucher
+                hours = int((voucher.valid_until - now_dt).total_seconds() // 3600)
+                is_open = event.presale_start is not None and now_dt >= event.presale_start
+                signup.mail = link_mail(event, signup, voucher, is_open, hours,
+                                        uses=voucher.max_usages - voucher.redeemed)
+                signup.save(update_fields=['mail'])
+                event.log_action(RESENT, user=request.user, data={'signup': signup.pk})
+        if problem is None:
+            messages.success(request, gettext('The link has been sent again.'))
+        else:
+            messages.error(request, '{} {}'.format(gettext('The link has not been sent again.'), problem))
+        return redirect(signups_url(event, _page(request)))
+
+
+def links(request):
+    """Which of the plugin's two pages the user may open, for the links between them."""
+    user, organizer, event = request.user, request.organizer, request.event
+    return {
+        'can_see_settings': user.has_event_permission(organizer, event, 'event.settings.general:write',
+                                                      request=request),
+        'can_see_signups': user.has_event_permission(organizer, event, 'event.orders:read', request=request),
+    }

@@ -1,0 +1,28 @@
+{% extends "pretixcontrol/event/base.html" %}
+{% load i18n %}
+{% block title %}{% trans "Delete sign-up" %}{% endblock %}
+{% block content %}
+    <h1>{% trans "Delete sign-up" %}</h1>
+    <form action="" method="post" class="form-horizontal">
+        {% csrf_token %}
+        <input type="hidden" name="page" value="{{ page }}">
+        <p>{% blocktrans trimmed with email=signup.email %}
+            Are you sure you want to delete the sign-up of <strong>{{ email }}</strong>?
+        {% endblocktrans %}</p>
+        <p>
+            {% if signup.sent %}
+                {% trans "Its link keeps working until it expires, but no longer holds tickets." %}
+            {% else %}
+                {% trans "No link has been sent to this address yet, and none will be." %}
+            {% endif %}
+        </p>
+        <div class="form-group submit-group">
+            <a href="{% url "plugins:preregistration:signups" organizer=request.organizer.slug event=request.event.slug %}{% if page %}?page={{ page }}{% endif %}" class="btn btn-default btn-cancel">
+                {% trans "Cancel" %}
+            </a>
+            <button type="submit" class="btn btn-danger btn-save">
+                {% trans "Delete" %}
+            </button>
+        </div>
+    </form>
+{% endblock %}

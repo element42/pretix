@@ -40190,72 +40190,132 @@ msgid_plural "Preregistration: {count} links sent."
 msgstr[0] "Voorregistratie: {count} link verstuurd."
 msgstr[1] "Voorregistratie: {count} links verstuurd."
 
-#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
-msgid "Sign-ups"
-msgstr "Aanmeldingen"
+#: pretix/plugins/preregistration/signals.py
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/settings.html
+msgid "Preregistration"
+msgstr "Voorregistratie"
 
-#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/signups.html
+#: pretix/plugins/preregistration/signals.py
+#: pretix/plugins/preregistration/shredder.py
+msgid "Preregistration sign-ups"
+msgstr "Aanmeldingen voor de voorregistratie"
+
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/signups.html
+msgid "Deleting a sign-up removes it with its address. A link already sent keeps working until it expires, but no longer holds tickets; the emails sent keep the address in the outgoing mail until pretix removes them. Sending again mails the same link, as long as it works."
+msgstr "Het verwijderen van een aanmelding verwijdert die met het adres. Een al verstuurde link blijft werken tot hij verloopt, maar houdt geen tickets meer vast; de verstuurde e-mails houden het adres in de uitgaande e-mail tot pretix ze verwijdert. Opnieuw versturen mailt dezelfde link, zolang die werkt."
+
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/signups.html
 msgid "Download as CSV"
 msgstr "Downloaden als CSV"
 
-#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
-msgid "Deleting a sign-up removes its address. A link already sent keeps working until it expires, but no longer holds tickets. Sending again mails the same link, as long as it works."
-msgstr "Het verwijderen van een aanmelding verwijdert het adres. Een al verstuurde link blijft werken tot hij verloopt, maar houdt geen tickets meer vast. Opnieuw versturen mailt dezelfde link, zolang die werkt."
-
-#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/signups.html
 msgid "Signed up"
 msgstr "Aangemeld"
 
-#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/signups.html
 msgid "Link sent"
 msgstr "Link verstuurd"
 
-#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/signups.html
 msgid "Email state"
-msgstr "Status e-mail"
+msgstr "E-mailstatus"
 
-#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/signups.html
 msgid "Tickets bought"
 msgstr "Tickets gekocht"
 
-#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/signups.html
+msgid "used up"
+msgstr "opgebruikt"
+
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/signups.html
 msgid "link revoked"
 msgstr "link ingetrokken"
 
-#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/signups.html
+msgid "no longer kept"
+msgstr "niet meer bewaard"
+
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/signups.html
 msgid "Send the link again"
 msgstr "De link opnieuw versturen"
 
-#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/signups.html
 msgid "Send again"
 msgstr "Opnieuw versturen"
 
-#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/signups.html
 msgid "Nobody has signed up yet."
-msgstr "Nog niemand heeft zich aangemeld."
+msgstr "Er heeft zich nog niemand aangemeld."
 
-#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/settings.html
 #, python-format
 msgid "%(count)s sign-up"
 msgid_plural "%(count)s sign-ups"
 msgstr[0] "%(count)s aanmelding"
 msgstr[1] "%(count)s aanmeldingen"
 
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/signup_delete.html
+msgid "Delete sign-up"
+msgstr "Aanmelding verwijderen"
+
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/signup_delete.html
+#, python-format
+msgid "Are you sure you want to delete the sign-up of <strong>%(email)s</strong>?"
+msgstr "Weet u zeker dat u de aanmelding van <strong>%(email)s</strong> wilt verwijderen?"
+
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/signup_delete.html
+msgid "Its link keeps working until it expires, but no longer holds tickets."
+msgstr "De link blijft werken tot hij verloopt, maar houdt geen tickets meer vast."
+
+#: pretix/plugins/preregistration/templates/pretixplugins/preregistration/signup_delete.html
+msgid "No link has been sent to this address yet, and none will be."
+msgstr "Naar dit adres is nog geen link verstuurd, en er komt er ook geen."
+
 #: pretix/plugins/preregistration/views.py
 msgid "The sign-up has been deleted. Its link, if sent, keeps working."
 msgstr "De aanmelding is verwijderd. Een al verstuurde link blijft werken."
 
 #: pretix/plugins/preregistration/views.py
-msgid "This sign-up has no working link to send again."
-msgstr "Deze aanmelding heeft geen werkende link om opnieuw te versturen."
+msgid "The sign-up has been deleted."
+msgstr "De aanmelding is verwijderd."
 
 #: pretix/plugins/preregistration/views.py
 msgid "The link has been sent again."
 msgstr "De link is opnieuw verstuurd."
 
-#: pretix/plugins/preregistration/shredder.py
-msgid "Preregistration sign-ups"
-msgstr "Aanmeldingen voor de voorregistratie"
+#: pretix/plugins/preregistration/views.py
+msgid "The link has not been sent again."
+msgstr "De link is niet opnieuw verstuurd."
+
+#: pretix/plugins/preregistration/views.py
+msgid "This sign-up has no link yet."
+msgstr "Deze aanmelding heeft nog geen link."
+
+#: pretix/plugins/preregistration/views.py
+msgid "Its link was revoked."
+msgstr "De link is ingetrokken."
+
+#: pretix/plugins/preregistration/views.py
+msgid "Its link has no expiry, so the email could not say how long it is valid."
+msgstr "De link verloopt niet, dus de e-mail kan niet zeggen hoe lang hij geldig is."
+
+#: pretix/plugins/preregistration/views.py
+msgid "Its link expires within the hour."
+msgstr "De link verloopt binnen het uur."
+
+#: pretix/plugins/preregistration/views.py
+msgid "Its link has been used for all its tickets."
+msgstr "De link is voor al zijn tickets gebruikt."
+
+#: pretix/plugins/preregistration/views.py
+msgid "The shop is not open: the event is not live, or its sale has ended."
+msgstr "De shop is niet open: het evenement is niet live, of de verkoop is afgelopen."
+
+#: pretix/plugins/preregistration/views.py
+msgid "Its link was sent less than a minute ago."
+msgstr "De link is minder dan een minuut geleden verstuurd."
 
 #: pretix/plugins/preregistration/shredder.py
 #, python-brace-format
