@@ -43,6 +43,9 @@ RENDERED = {
     "pretixplugins/banktransfer/checkout_payment_form.html",
     "pretixplugins/banktransfer/fragment_bank_details.html",
     "pretixplugins/banktransfer/pending.html",
+    # The preregistration plugin's blocks on the event page.
+    "pretixplugins/preregistration/signup_block.html",
+    "pretixplugins/preregistration/notice_block.html",
 }
 
 # Texts the redesign added or uses anew in Python (forms, views, shop_products).
@@ -70,6 +73,10 @@ PYTHON = [
     "Show the taxes included in gross prices",
     "Shows under each gross price in the product list which taxes it includes, with their rate and name. "
     "Net prices always show the taxes that come on top.",
+    # The preregistration plugin's sign-up on the event page.
+    "Enter your email address.",
+    "You are signed up. We will email you a personal link before the public sale.",
+    "Signing up has closed.",
 ]
 
 LANGUAGES = ["nl", "nl-informal", "de", "de-informal"]
@@ -124,8 +131,10 @@ def _block(tokens, start):
     return Text(build(parts["singular"]), plural, context), i
 
 
-def _template_texts(name, seen):
-    if name in seen:
+def _template_texts(name, seen, follow=None):
+    """The texts of template `name` and of the templates it includes or
+    extends, those for which `follow(name)` holds when given."""
+    if name in seen or (follow is not None and seen and not follow(name)):
         return []
     seen.add(name)
     path = loader.get_template(name).origin.name
@@ -152,7 +161,7 @@ def _template_texts(name, seen):
             elif tag in ("include", "extends") and len(bits) > 1:
                 included = _literal(bits[1])
                 if included is not None:
-                    texts.extend(_template_texts(included, seen))
+                    texts.extend(_template_texts(included, seen, follow))
         i += 1
     return texts
 

@@ -34,6 +34,17 @@ Element42 maintains this fork and has modified pretix since 2026-12-09.
 
 A new pretix release comes in by merging its tag, never by rebasing.
 
+The fork adds a migration to pretix's own app,
+`0312_voucher_allow_before_presale_start`, which the preregistration plugin's
+first migration depends on. A pretix release with its own `0312_…` (or later
+migrations from `0311`) then leaves `pretixbase` with two leaves, and
+`migrate` refuses. Neither migration is renamed or renumbered: a database
+that applied one keeps its record by name. After the merge,
+`pretix-manage makemigrations --merge pretixbase` adds a merge migration
+that depends on both leaves; `makemigrations --check` on a throwaway
+database shows nothing else is missing. The plugin's migrations keep their
+dependency, which still lies on the merged graph.
+
 ## What the fork changes in pretix's own code
 
 A merge looks here first: these are the only places where a pretix release
@@ -108,7 +119,7 @@ written from `pretixpresale/`.
 | `src/pretix/presale/views/order.py` | the order's basket in the context; retrying a payment and changing its method go on to `pay/complete` (`complete_payment_url`) instead of the confirm page | the order pages; a chosen method goes straight to its provider |
 | `src/pretix/presale/views/waiting.py` | the context gains `waitinglist_info`, for the item and variation in the query; the confirmation no longer says the product is available "again" | the list also takes sign-ups before the sale |
 | `src/pretix/base/models/vouchers.py`, `base/migrations/0312_voucher_allow_before_presale_start.py` (new), `base/services/cart.py`, `base/services/orders.py`, `control/forms/vouchers.py`, `api/serializers/voucher.py`, `control/templates/pretixcontrol/vouchers/{detail,bulk,bulk_edit}.html`, `presale/views/{cart,checkout,event}.py`, `presale/templates/pretixpresale/event/voucher.html`, `shop/product.html` | a voucher field `allow_before_presale_start` ("Allow buying before the sale start", default off), in the admin's forms and the API; before the presale period starts, a basket and an order whose every line carries such a voucher (valid, not used up) may be filled and placed; the voucher page shows its products for sale (`sale_open`); the end of the presale period and each product's own sale times still apply | preregistration's invitations let a registered buyer in before the sale opens, without a hidden product |
-| `src/pretix/locale/{nl,nl_Informal,de,de_Informal}/LC_MESSAGES/django.po` | the redesign's texts, the scripts' words among them (they reach the scripts through data attributes), pretix's own texts the redesigned pages use that the Dutch catalogue lacked, and the preregistration plugin's webhook messages, log entries, sign-up list and data shredder (its other texts follow in its Task 10) | every redesigned page, and the plugin's webhook messages, log entries, sign-up list and shredder, in Dutch and German, formal and informal |
+| `src/pretix/locale/{nl,nl_Informal,de,de_Informal}/LC_MESSAGES/django.po` | the redesign's texts, the scripts' words among them (they reach the scripts through data attributes), pretix's own texts the redesigned pages use that the Dutch catalogue lacked, and every text of the preregistration plugin (its pages, settings, warnings, emails' durations, webhook messages, log entries and shredder) | every redesigned page, and the preregistration plugin, in Dutch and German, formal and informal |
 
 ### Tests
 
@@ -167,6 +178,37 @@ A page moves to the new frame in one change:
    missing from the Dutch and German catalogues, formal and informal.
 4. `element42/browser/check.cjs` gains the page, so the browser check
    screenshots it, runs axe and opens it without JavaScript.
+
+## The preregistration plugin
+
+`src/pretix/plugins/preregistration/` is a plugin of its own (not a change
+to pretix's code), with its tests in `src/tests/plugins/preregistration/`.
+Visitors sign up on the event page before the sale; at the link time each
+sign-up gets an email with a personal voucher link that opens the sale
+before the public sale start. The design is `docs/plans/preregistration.md`
+in mono/apps (on its design branch).
+
+- **Settings** (the event's settings, "Preregistration", for whoever may
+  change the event's general settings): on or off, the link time (fixed once
+  links have gone out), the quota whose products the links buy, tickets per
+  link, hours a link is valid, how many tickets the oldest sign-ups' links
+  hold until the sale start (0: none), and the email's subject and three
+  texts: a plain link, a link that holds tickets, and a link sent after the
+  sale start. The texts take `{event}`, `{url}` (required), `{code}`,
+  `{uses}`, `{hours}` (the number) and `{duration}` ("5 hours", in the
+  email's language). The page warns, without refusing, about what to check
+  before the link time (`checks.py`).
+- **The pass** (`pretix-manage preregistration_pass`, every minute on its
+  own timer): sends the links that are due, releases the holds at the sale
+  start and logs the opening. It fails, so the timer's unit fails and the
+  host alerts, when a pass or a send failed or sign-ups are still without a
+  link 10 minutes after sending began.
+- **Sign-ups** (the event's menu, for whoever may view orders): the list,
+  CSV export, deleting one, and sending one's link again.
+- **Webhooks** for the links sent and the sale opened, with a ready
+  `message` in the event's language; pretix's data shredder removes the
+  sign-ups; copying an event keeps the settings but not the sign-ups, and
+  the copy starts with preregistration off and no link time.
 
 ## Tools
 
