@@ -28,6 +28,8 @@ from django.utils.timezone import now
 from django.utils.translation import gettext_lazy as _
 from django_scopes import scopes_disabled
 
+from pretix.api.signals import register_webhook_events
+from pretix.base.logentrytypes import EventLogEntryType, log_entry_types
 from pretix.base.models import Voucher
 from pretix.control.signals import nav_event_settings
 from pretix.presale.signals import front_page_top
@@ -35,7 +37,8 @@ from pretix.presale.signals import front_page_top
 from .forms import SESSION_KEY, SignupForm
 from .models import Preregistration
 # The importing of settings also registers the plugin's settings defaults.
-from .settings import TAG, phase
+from .settings import OPENED, SENT, TAG, phase
+from .webhooks import sent_text, webhook_events
 
 
 @receiver(nav_event_settings, dispatch_uid='preregistration_nav')
@@ -78,6 +81,22 @@ def front_page_block(sender, request, subevent=None, **kwargs):
         return get_template('pretixplugins/preregistration/notice_block.html').render(
             {'event': sender, 'marked': marked}, request)
     return ''
+
+
+@receiver(register_webhook_events, dispatch_uid='preregistration_webhooks')
+def register_webhooks(sender, **kwargs):
+    return webhook_events()
+
+
+@log_entry_types.new(SENT)
+class SentLogEntryType(EventLogEntryType):
+    def display(self, logentry, data):
+        return sent_text(data.get('count', 0), '.')
+
+
+@log_entry_types.new(OPENED, _('Preregistration: the public sale opened.'))
+class OpenedLogEntryType(EventLogEntryType):
+    pass
 
 
 @receiver(pre_delete, sender=Preregistration, dispatch_uid='preregistration_release_on_delete')

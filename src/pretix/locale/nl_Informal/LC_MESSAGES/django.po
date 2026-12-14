@@ -39922,3 +39922,26 @@ msgstr "Vul je e-mailadres in."
 #: pretix/plugins/preregistration/templates/pretixplugins/preregistration/
 msgid "We use your email address only to send you the link."
 msgstr "We gebruiken je e-mailadres alleen om je de link te sturen."
+
+#: pretix/plugins/preregistration/webhooks.py
+#, python-brace-format
+msgid "Preregistration: {count} link sent"
+msgid_plural "Preregistration: {count} links sent"
+msgstr[0] "Voorregistratie: {count} link verstuurd"
+msgstr[1] "Voorregistratie: {count} links verstuurd"
+
+#: pretix/plugins/preregistration/webhooks.py
+msgid "Public sale open"
+msgstr "Publieke verkoop open"
+
+#: pretix/plugins/preregistration/webhooks.py
+msgid "Preregistration: links sent"
+msgstr "Voorregistratie: links verstuurd"
+
+#: pretix/plugins/preregistration/webhooks.py
+msgid "Preregistration: public sale opened"
+msgstr "Voorregistratie: publieke verkoop geopend"
+
+#: pretix/plugins/preregistration/signals.py
+msgid "Preregistration: the public sale opened."
+msgstr "Voorregistratie: de publieke verkoop is geopend."
