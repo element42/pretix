@@ -22,6 +22,7 @@
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from bs4 import BeautifulSoup
 from django.contrib.messages import get_messages
 from django.db import connection
 from django.test import Client
@@ -59,13 +60,22 @@ def messages_of(r):
     return [str(m) for m in get_messages(r.wsgi_request)]
 
 
+def confirmation_on(content):
+    """The confirmation above the sign-up block, or None."""
+    found = BeautifulSoup(content, 'html.parser').select_one('#preregistration-confirmed')
+    return found.get_text(strip=True) if found else None
+
+
 def sign_up(client, event, data):
     """Posts the sign-up and opens the page it goes back to, as a browser does, which
-    shows and so clears the message."""
+    shows and so clears pretix's messages and the confirmation. Returns what that
+    page showed: pretix's messages and the confirmation."""
     r = client.post(url(event), data)
     shown = messages_of(r)
     if r.status_code == 302:
-        client.get(r['Location'])
+        confirmation = confirmation_on(client.get(r['Location']).content)
+        if confirmation:
+            shown.append(confirmation)
     return r, shown
 
 
@@ -74,10 +84,17 @@ def signups(event):
         return list(Preregistration.objects.filter(event=event))
 
 
-def assert_confirmed(r, event):
+def assert_confirmed(client, r, event):
+    """Back on the event page, the confirmation stands directly above the sign-up
+    block, not among pretix's messages at the top, and shows once."""
     assert r.status_code == 302
     assert r['Location'] == '/{}/{}/'.format(event.organizer.slug, event.slug)
-    assert messages_of(r) == [CONFIRMED]
+    assert messages_of(r) == []
+    page = BeautifulSoup(client.get(r['Location']).content, 'html.parser')
+    confirmed = page.select_one('#preregistration-confirmed')
+    assert confirmed.get_text(strip=True) == CONFIRMED
+    assert confirmed.find_next_sibling() is page.select_one('#preregistration-signup')
+    assert confirmation_on(client.get(r['Location']).content) is None
 
 
 @pytest.mark.django_db
@@ -104,7 +121,7 @@ def test_phase_follows_the_settings_and_the_clock(event):
 def test_signup_stores_email_locale_and_time(client, open_event):
     start = now()
     r = client.post(url(open_event), {'email': 'ann@example.org'})
-    assert_confirmed(r, open_event)
+    assert_confirmed(client, r, open_event)
     [s] = signups(open_event)
     assert s.email == 'ann@example.org'
     assert s.locale == 'en'
@@ -125,7 +142,7 @@ def test_signup_stores_the_shops_language(client, open_event):
 def test_signup_again_in_other_case_stores_one(client, open_event):
     sign_up(client, open_event, {'email': ' Ann@Example.ORG '})
     r = client.post(url(open_event), {'email': 'ann@example.org'})
-    assert_confirmed(r, open_event)
+    assert_confirmed(client, r, open_event)
     assert [s.email for s in signups(open_event)] == ['ann@example.org']
 
 
@@ -139,7 +156,7 @@ def test_signup_again_shows_the_same_message(client, open_event):
 @pytest.mark.django_db
 def test_honeypot_filled_stores_nothing_and_confirms(client, open_event):
     r = client.post(url(open_event), {'email': 'bot@example.org', 'website': 'https://spam.example'})
-    assert_confirmed(r, open_event)
+    assert_confirmed(client, r, open_event)
     assert signups(open_event) == []
 
 
@@ -153,7 +170,7 @@ def test_rate_limited_stores_nothing_and_confirms(client, open_event, monkeypatc
 
     monkeypatch.setattr(views, 'rate_limit', limited)
     r = client.post(url(open_event), {'email': 'ann@example.org'}, REMOTE_ADDR=VISITOR)
-    assert_confirmed(r, open_event)
+    assert_confirmed(client, r, open_event)
     assert signups(open_event) == []
     [(key, parameters, kwargs)] = calls
     assert key == 'preregistration'
@@ -197,7 +214,7 @@ def test_a_repeated_signup_does_not_count_towards_the_limit(client, open_event, 
     monkeypatch.setattr(views, 'rate_limit', lambda *a, **k: calls.append(a) or False)
     for _ in range(3):
         r = client.post(url(open_event), {'email': 'Ann@example.org'}, REMOTE_ADDR=VISITOR)
-        assert_confirmed(r, open_event)
+        assert_confirmed(client, r, open_event)
         client.get(r['Location'])
     assert len(calls) == 1
     assert len(signups(open_event)) == 1
@@ -250,10 +267,12 @@ def test_get_is_not_allowed(client, open_event):
 
 
 @pytest.mark.django_db
-def test_honeypot_while_closed_still_confirms(client, open_event):
+def test_honeypot_while_closed_is_refused_as_anyone(client, open_event):
+    # Once closed, the page has no sign-up block to confirm above: a bot gets
+    # what a person gets, pretix's message that signing up has closed.
     open_event.settings.preregistration_links_at = now() - timedelta(hours=1)
     r = client.post(url(open_event), {'email': 'bot@example.org', 'website': 'https://spam.example'})
-    assert_confirmed(r, open_event)
+    assert messages_of(r) == [CLOSED]
     assert signups(open_event) == []
 
 
@@ -335,7 +354,7 @@ def test_a_sign_up_made_at_the_same_moment_is_confirmed(client, open_event, monk
 
     monkeypatch.setattr(views, 'client_network', racing)
     r = client.post(url(open_event), {'email': 'Ann@example.org'}, REMOTE_ADDR=VISITOR)
-    assert_confirmed(r, open_event)
+    assert_confirmed(client, r, open_event)
     assert len(signups(open_event)) == 1
 
 
@@ -344,3 +363,23 @@ def test_an_event_series_takes_no_sign_ups(client, open_event):
     open_event.has_subevents = True
     open_event.save()
     assert phase(open_event, LINKS_AT - timedelta(days=1)) == 'off'
+
+
+@pytest.mark.django_db
+def test_the_confirmation_shows_only_on_its_own_event(client, open_event, organizer):
+    with scopes_disabled():
+        other = organizer.events.create(name='Other', slug='other', date_from=open_event.date_from,
+                                        presale_start=open_event.presale_start, live=True,
+                                        plugins=open_event.plugins)
+    other.settings.preregistration_enabled = True
+    other.settings.preregistration_links_at = LINKS_AT
+    r = client.post(url(open_event), {'email': 'ann@example.org'})
+    # The other event's page neither shows it nor clears it.
+    assert confirmation_on(client.get('/{}/other/'.format(organizer.slug)).content) is None
+    assert confirmation_on(client.get(r['Location']).content) == CONFIRMED
+
+
+@pytest.mark.django_db
+def test_a_refused_address_gets_no_confirmation(client, open_event):
+    _, shown = sign_up(client, open_event, {'email': 'not an address'})
+    assert shown == []

@@ -47,12 +47,13 @@ from pretix.helpers.ratelimit import _get_ip, rate_limit
 from pretix.multidomain.urlreverse import eventreverse
 
 from .checks import problems
-from .forms import SESSION_KEY, PreregistrationSettingsForm, SignupForm
+from .forms import (
+    CONFIRMED_KEY, SESSION_KEY, PreregistrationSettingsForm, SignupForm,
+)
 from .models import Preregistration
 from .pass_ import PLUGIN, _closed, link_mail
 from .settings import DELETED, RESENT, phase, setting
 
-CONFIRMED = _("You are signed up. We will email you a personal link before the public sale.")
 CLOSED = _("Signing up has closed.")
 
 # Sign-ups per IP address and event in an hour: a household behind one
@@ -106,22 +107,24 @@ class PreregistrationSettings(EventSettingsViewMixin, EventSettingsFormView):
 
 
 class SignupView(View):
-    """The sign-up block's POST. It goes back to the event page with a message, and
-    never says whether the address was new: a sign-up that trips the honeypot or
-    the rate limit gets the same confirmation, and nothing is stored. A refused
-    address goes back to the block, which shows it with its error at the field.
-    Only a new address counts towards the limit."""
+    """The sign-up block's POST. It goes back to the event page, whose sign-up block
+    shows the confirmation above it, and never says whether the address was new: a
+    sign-up that trips the honeypot or the rate limit gets the same confirmation,
+    and nothing is stored. Once signing up has closed, anyone gets pretix's message
+    that it has, as the page then has no sign-up block. A refused address goes back
+    to the block, which shows it with its error at the field. Only a new address
+    counts towards the limit."""
     http_method_names = ['post']
 
     def post(self, request, *args, **kwargs):
         event = request.event
         back = redirect(eventreverse(event, 'presale:event.index'))
         form = SignupForm(request.POST)
-        if form.data.get('website'):
-            messages.success(request, CONFIRMED)
-            return back
         if phase(event, now()) != 'signup':
             messages.error(request, CLOSED)
+            return back
+        if form.data.get('website'):
+            request.session[CONFIRMED_KEY] = event.pk
             return back
         if not form.is_valid():
             # No longer than an address can be (RFC 5321's 254).
@@ -130,12 +133,12 @@ class SignupView(View):
         email = Preregistration.normalize_email(form.cleaned_data['email'])
         # Through lower(email), which the unique index is on.
         if Preregistration.objects.alias(lower_email=Lower('email')).filter(event=event, lower_email=email).exists():
-            messages.success(request, CONFIRMED)
+            request.session[CONFIRMED_KEY] = event.pk
             return back
         network = client_network(request)
         if network and rate_limit('preregistration', event.pk, network,
                                   max_num=SIGNUPS_PER_IP, expire_time=SIGNUP_WINDOW):
-            messages.success(request, CONFIRMED)
+            request.session[CONFIRMED_KEY] = event.pk
             return back
         try:
             with transaction.atomic():
@@ -143,7 +146,7 @@ class SignupView(View):
         except IntegrityError:
             # The same address signed up at the same moment: it is signed up.
             pass
-        messages.success(request, CONFIRMED)
+        request.session[CONFIRMED_KEY] = event.pk
         return back
 
 

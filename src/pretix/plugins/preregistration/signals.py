@@ -35,7 +35,7 @@ from pretix.base.signals import event_copy_data, register_data_shredders
 from pretix.control.signals import nav_event, nav_event_settings
 from pretix.presale.signals import front_page_top
 
-from .forms import SESSION_KEY, SignupForm
+from .forms import CONFIRMED, CONFIRMED_KEY, SESSION_KEY, SignupForm
 from .models import Preregistration
 # The importing of settings also registers the plugin's settings defaults.
 from .settings import (
@@ -87,8 +87,12 @@ def front_page_block(sender, request, subevent=None, **kwargs):
     if subevent or sender.has_subevents:
         return ''
     # A refused address comes back once, bound, so the field shows it with its
-    # error; taken whatever the phase, so it does not stay in the session.
+    # error; taken whatever the phase, so it does not stay in the session. A
+    # confirmation shows once above the block, on its own event's page only.
     refused = request.session.pop(SESSION_KEY, None)
+    confirmed = CONFIRMED_KEY in request.session and request.session[CONFIRMED_KEY] == sender.pk
+    if confirmed:
+        del request.session[CONFIRMED_KEY]
     current = phase(sender, now())
     if current == 'signup':
         if refused and refused.get('event') == sender.pk:
@@ -96,7 +100,7 @@ def front_page_block(sender, request, subevent=None, **kwargs):
         else:
             form = SignupForm()
         return get_template('pretixplugins/preregistration/signup_block.html').render(
-            {'event': sender, 'form': form}, request)
+            {'event': sender, 'form': form, 'confirmed': CONFIRMED if confirmed else None}, request)
     if current == 'headstart':
         # The field is marked only with pretix's message on the page to point at:
         # a reload keeps ?voucher_invalid, but the message was shown already.
