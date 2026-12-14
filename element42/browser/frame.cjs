@@ -84,7 +84,11 @@ async function checkForm(page) {
     assert.equal(await error.locator("i.fa-circle-exclamation").count(), 1);
     assert.equal(await email.getAttribute("aria-invalid"), "true");
     assert.ok((await email.getAttribute("aria-describedby")).split(" ").includes(await error.getAttribute("id")));
-    assert.equal(await email.evaluate((e) => e === document.activeElement), true, "the field takes focus");
+    // forms.js moves the focus one task after the "invalid" events, once every
+    // field has its sentence: wait for it rather than read it at once.
+    const focused = await page.waitForFunction(() => document.activeElement?.name === "email", null, { timeout: 2000 })
+        .then(() => true, () => false);
+    assert.equal(focused, true, "the field takes focus");
     const border = await colour(email, "borderTopColor");
     assert.ok(border.r > border.g + 60 && border.a < 1, `the border is a dimmed red (${JSON.stringify(border)})`);
     const below = await error.boundingBox();
