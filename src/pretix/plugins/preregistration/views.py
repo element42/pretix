@@ -46,6 +46,7 @@ from pretix.control.views.event import (
 from pretix.helpers.ratelimit import _get_ip, rate_limit
 from pretix.multidomain.urlreverse import eventreverse
 
+from .checks import problems
 from .forms import SESSION_KEY, PreregistrationSettingsForm, SignupForm
 from .models import Preregistration
 from .pass_ import PLUGIN, _closed, link_mail
@@ -93,6 +94,7 @@ class PreregistrationSettings(EventSettingsViewMixin, EventSettingsFormView):
         ctx['quota_items'] = list(quota.items.order_by('position', 'pk')) if quota else []
         ctx['links_sent'] = ctx['form'].links_sent
         ctx['signups'] = Preregistration.objects.filter(event=event).count()
+        ctx['problems'] = problems(event, now())
         ctx.update(links(self.request))
         return ctx
 

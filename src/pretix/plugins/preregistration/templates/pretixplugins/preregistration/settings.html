@@ -38,6 +38,14 @@
             </dd>
         {% endif %}
     </dl>
+    {% if problems %}
+        <div class="alert alert-warning">
+            <p>{% trans "These keep the links from buying:" %}</p>
+            <ul>
+                {% for problem in problems %}<li>{{ problem }}</li>{% endfor %}
+            </ul>
+        </div>
+    {% endif %}
     {% if links_sent %}
         <div class="alert alert-info">{% trans "The links have gone out, so the link time can no longer change." %}</div>
     {% endif %}
