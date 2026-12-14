@@ -49,6 +49,8 @@ PLUGIN = PreregistrationApp.name
 # problem the command reports, so the host alerts.
 PENDING_ALERT = timedelta(minutes=10)
 
+STOP = 'to stop this report, switch preregistration off'
+
 
 def _quota(event):
     pk = setting(event, 'quota')
@@ -140,10 +142,20 @@ def _pending(event):
     return Preregistration.objects.filter(event=event, sent__isnull=True)
 
 
+def _end(event, start):
+    """When a link is of no more use, so the pass sends and reports nothing
+    after it: the sale end; without one (pretix then sells until the event is
+    switched off) the later of the event's date and the expiry of the links
+    sent when the sending began."""
+    if event.presale_end:
+        return event.presale_end
+    return max(event.date_to or event.date_from, start + timedelta(hours=setting(event, 'hours')))
+
+
 def _send_links(event, now_dt, failures):
     start = send_from(event)
     quota = _quota(event)
-    if start is None or now_dt < start or quota is None:
+    if start is None or now_dt < start or now_dt > _end(event, start) or quota is None:
         return 0
     sent = 0
     try:
@@ -162,8 +174,12 @@ def _send_links(event, now_dt, failures):
                 failures.append(e)
     finally:
         # Also when the pass is stopped part-way: the links it sent are counted.
+        # A failure here is logged, so it does not hide what stopped the pass.
         if sent:
-            event.log_action(SENT, data={'count': sent})
+            try:
+                event.log_action(SENT, data={'count': sent})
+            except Exception:
+                logger.exception('Preregistration: logging %s sent link(s) for event %s failed', sent, event.pk)
     return sent
 
 
@@ -204,48 +220,61 @@ def _log_opened(event, now_dt):
 
 def _pending_late(event, now_dt):
     """The sign-ups still without a link once the sending has run for a while,
-    until the event's sale has ended, when a link could no longer be used."""
+    until the links' end (:func:`_end`)."""
+    start = send_from(event)
+    if start is None or now_dt < start + PENDING_ALERT or now_dt > _end(event, start):
+        return 0
+    return _pending(event).count()
+
+
+def _report(event, name, now_dt, failures):
+    """The event's problem line, if any. A failed send gives its own line
+    only: its sign-ups are without a link for that reason."""
+    if failures:
+        # The exception's type only: its message may hold an address.
+        return '{}: {} link(s) failed to send ({}), see the log; {}'.format(
+            name, len(failures), ', '.join(sorted({type(e).__name__ for e in failures})), STOP)
     with scope(organizer=event.organizer):
-        start = send_from(event)
-        if start is None or now_dt < start + PENDING_ALERT:
-            return 0
-        end = event.presale_end or event.date_to or event.date_from
-        if end and now_dt > end:
-            return 0
-        return _pending(event).count()
+        if send_from(event) is None:
+            # Enabled with sign-ups, but no sale start or link time: no link would ever go out.
+            waiting = _pending(event).count()
+            if waiting:
+                return ('{}: {} sign-up(s) waiting, but the event has no sale start or link time; '
+                        'to stop this report, set both or switch preregistration off').format(name, waiting)
+            return None
+        late = _pending_late(event, now_dt)
+        if not late:
+            return None
+        causes = ''.join([
+            '' if event.live else ', the event is not live',
+            '' if _quota(event) else ', no quota is set',
+        ])
+        return '{}: {} sign-up(s) without a link {} minutes after the sending began{}; {}'.format(
+            name, late, int(PENDING_ALERT.total_seconds() // 60), causes, STOP)
 
 
 def run_pass(now_dt=None):
     """The pass over every event with the plugin on and preregistration
-    enabled: a live event's links are sent, and for any of them sign-ups still
-    without a link after a while are reported, with an event that is not live
-    as the reason. One event's failure does not stop the others. Returns the
-    problems, one line per event, for the command to report."""
+    enabled: a live event's links are sent, and for any of them a problem is
+    reported (:func:`_report`). One event's failure does not stop the others.
+    Returns the problems, at most one line per event, for the command to report."""
     now_dt = now_dt or now()
     with scopes_disabled():
         events = list(Event.objects.filter(plugins__contains=PLUGIN).select_related('organizer'))
     problems = []
-    minutes = int(PENDING_ALERT.total_seconds() // 60)
     for event in events:
         if PLUGIN not in event.get_plugins() or not setting(event, 'enabled'):
             continue
         name = '{}/{}'.format(event.organizer.slug, event.slug)
         try:
+            failures = []
             if event.live:
-                failures = []
                 send_links(event, now_dt, failures)
-                if failures:
-                    # The exception's type only: its message may hold an address.
-                    problems.append('{}: {} link(s) failed to send ({}), see the log'.format(
-                        name, len(failures), ', '.join(sorted({type(e).__name__ for e in failures}))))
                 release_holds(event, now_dt)
                 log_opened(event, now_dt)
-            late = _pending_late(event, now_dt)
-            if late:
-                problems.append(
-                    '{}: {} sign-up(s) without a link {} minutes after the sending began{}; to stop this '
-                    'report, delete the sign-ups or switch preregistration off'.format(
-                        name, late, minutes, '' if event.live else ', the event is not live'))
+            problem = _report(event, name, now_dt, failures)
+            if problem:
+                problems.append(problem)
         except Exception as e:
             logger.exception('Preregistration: the pass for event %s failed', event.pk)
             problems.append('{}: the pass failed: {}'.format(name, e))

@@ -37,7 +37,7 @@ from pretix.plugins.preregistration.forms import (
 )
 from pretix.plugins.preregistration.models import Preregistration
 from pretix.plugins.preregistration.settings import (
-    OPENED, SENT, TAG, TEXT, TEXT_OPEN, TEXT_RESERVED, links_sent,
+    OPENED, SENT, SUBJECT, TAG, TEXT, TEXT_OPEN, TEXT_RESERVED, links_sent,
 )
 
 from .conftest import SALE_START
@@ -543,7 +543,8 @@ def test_run_pass_reports_failed_sends_without_the_address(event, quota, monkeyp
 
     monkeypatch.setattr(pass_, 'mail', failing)
     [problem] = pass_.run_pass(AT)
-    assert problem == 'dummy/dummy: 2 link(s) failed to send (OSError), see the log'
+    assert problem == ('dummy/dummy: 2 link(s) failed to send (OSError), see the log; '
+                       'to stop this report, switch preregistration off')
 
 
 @pytest.mark.django_db
@@ -570,7 +571,7 @@ def test_pending_alert_says_how_to_clear_it_and_ends_with_the_sale(event, quota)
     with scopes_disabled():
         quota.delete()
     [problem] = pass_.run_pass(LINKS_AT + timedelta(minutes=10))
-    assert 'delete the sign-ups or switch preregistration off' in problem
+    assert problem.endswith('to stop this report, switch preregistration off')
     event.presale_end = SALE_START + timedelta(days=1)
     event.save()
     assert pass_.run_pass(SALE_START + timedelta(days=1, seconds=1)) == []
@@ -635,3 +636,115 @@ def test_help_texts_stay_translatable():
     from django.utils.functional import Promise
     for name, field in PreregistrationSettingsForm.base_fields.items():
         assert not field.help_text or isinstance(field.help_text, Promise), name
+
+
+@pytest.mark.django_db
+def test_deleting_a_signup_releases_its_hold(event, quota):
+    # Its link keeps working, but holds nothing: neither the cap nor the
+    # release at the sale start would find it without its sign-up.
+    event.settings.preregistration_reserve = 4
+    ann, bob = sign_up(event, 'ann@example.org', 'bob@example.org')
+    pass_.send_links(event, AT)
+    with scopes_disabled():
+        ann_voucher, bob_voucher = fresh(ann).voucher, fresh(bob).voucher
+        assert ann_voucher.block_quota and not bob_voucher.block_quota
+        Preregistration.objects.filter(pk=ann.pk).delete()
+        ann_voucher.refresh_from_db()
+        assert not ann_voucher.block_quota
+        assert LogEntry.objects.filter(action_type='pretix.voucher.changed', object_id=ann_voucher.pk).exists()
+    [carl] = sign_up(event, 'carl@example.org')
+    pass_.send_links(event, AT)
+    assert fresh(carl).voucher.block_quota  # the room the deleted one held
+
+
+@pytest.mark.django_db
+def test_no_links_and_no_report_after_the_sale_end(event, quota):
+    sign_up(event, 'ann@example.org')
+    event.presale_end = SALE_START + timedelta(days=1)
+    event.save()
+    after = event.presale_end + timedelta(days=30)
+    assert pass_.run_pass(after) == []
+    assert not djmail.outbox
+
+
+@pytest.mark.django_db
+def test_without_a_sale_end_the_report_runs_while_the_first_links_are_valid(event, quota):
+    # An event dated before its sale start (a test event, a same-day sale)
+    # still reports, until the links sent at the link time have expired.
+    sign_up(event, 'ann@example.org')
+    with scopes_disabled():
+        quota.delete()
+    event.date_from = LINKS_AT - timedelta(hours=1)
+    event.save()
+    [problem] = pass_.run_pass(LINKS_AT + timedelta(minutes=10))
+    assert '1 sign-up(s) without a link' in problem
+    assert pass_.run_pass(LINKS_AT + timedelta(hours=48, seconds=1)) == []
+
+
+@pytest.mark.django_db
+def test_a_failing_send_gives_one_line(event, quota, monkeypatch):
+    sign_up(event, 'ann@example.org')
+
+    def failing(*args, **kwargs):
+        raise OSError('refused')
+
+    monkeypatch.setattr(pass_, 'mail', failing)
+    [problem] = pass_.run_pass(LINKS_AT + timedelta(minutes=10))
+    assert 'failed to send' in problem
+
+
+@pytest.mark.django_db
+def test_the_report_names_a_missing_quota(event, quota):
+    sign_up(event, 'ann@example.org')
+    with scopes_disabled():
+        quota.delete()
+    [problem] = pass_.run_pass(LINKS_AT + timedelta(minutes=10))
+    assert ', no quota is set;' in problem
+
+
+@pytest.mark.django_db
+def test_the_report_names_an_event_without_a_sale_start(event, quota):
+    sign_up(event, 'ann@example.org')
+    event.presale_start = None
+    event.save()
+    [problem] = pass_.run_pass(LINKS_AT + timedelta(minutes=10))
+    assert problem == ('dummy/dummy: 1 sign-up(s) waiting, but the event has no sale start or link time; '
+                       'to stop this report, set both or switch preregistration off')
+
+
+@pytest.mark.django_db
+def test_the_count_log_does_not_hide_what_stopped_the_pass(event, quota, monkeypatch):
+    class Stop(BaseException):
+        pass
+
+    sign_up(event, 'ann@example.org', 'bob@example.org')
+    calls = []
+
+    def send_one(*args):
+        calls.append(1)
+        if len(calls) > 1:
+            raise Stop()
+        return True
+
+    def broken(*args, **kwargs):
+        raise RuntimeError('log failed')
+
+    monkeypatch.setattr(pass_, '_send_one', send_one)
+    monkeypatch.setattr(type(event), 'log_action', broken)
+    with pytest.raises(Stop):
+        pass_.send_links(event, AT)
+
+
+@pytest.mark.django_db
+def test_default_subject_passes_the_settings_validator_in_every_language():
+    field = PreregistrationSettingsForm.base_fields['preregistration_subject']
+    assert set(SUBJECT.data) == {'en', 'nl', 'nl-informal', 'de', 'de-informal'}
+    for lang, value in SUBJECT.data.items():
+        for validate in field.validators:
+            validate(value)
+        assert '{event}' in value, lang
+
+
+def test_the_hold_texts_help_says_a_saved_text_keeps_its_words():
+    help_text = str(PreregistrationSettingsForm.base_fields['preregistration_text_reserved'].help_text)
+    assert 'A text saved earlier keeps its own wording' in help_text

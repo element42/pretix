@@ -19,18 +19,23 @@
 # You should have received a copy of the GNU Affero General Public License along with this program.  If not, see
 # <https://www.gnu.org/licenses/>.
 #
+from django.db.models import QuerySet
+from django.db.models.signals import pre_delete
 from django.dispatch import receiver
 from django.template.loader import get_template
 from django.urls import resolve, reverse
 from django.utils.timezone import now
 from django.utils.translation import gettext_lazy as _
+from django_scopes import scopes_disabled
 
+from pretix.base.models import Voucher
 from pretix.control.signals import nav_event_settings
 from pretix.presale.signals import front_page_top
 
 from .forms import SESSION_KEY, SignupForm
+from .models import Preregistration
 # The importing of settings also registers the plugin's settings defaults.
-from .settings import phase
+from .settings import TAG, phase
 
 
 @receiver(nav_event_settings, dispatch_uid='preregistration_nav')
@@ -69,3 +74,21 @@ def front_page_block(sender, request, subevent=None, **kwargs):
         return get_template('pretixplugins/preregistration/notice_block.html').render(
             {'event': sender}, request)
     return ''
+
+
+@receiver(pre_delete, sender=Preregistration, dispatch_uid='preregistration_release_on_delete')
+def release_on_delete(sender, instance, origin=None, **kwargs):
+    """A deleted sign-up's link keeps working but holds nothing: the pass knows
+    its holds by their sign-up (pass_._holds), so neither the cap nor the
+    release at the sale start would find it. Only when the sign-up itself is
+    deleted, not when its event is."""
+    if not instance.voucher_id:
+        return
+    if not (isinstance(origin, Preregistration) or (isinstance(origin, QuerySet) and origin.model is Preregistration)):
+        return
+    with scopes_disabled():
+        voucher = Voucher.objects.filter(pk=instance.voucher_id, tag=TAG, block_quota=True).first()
+        if voucher:
+            voucher.block_quota = False
+            voucher.save(update_fields=['block_quota'])
+            voucher.log_action('pretix.voucher.changed', data={'block_quota': False, 'source': 'preregistration'})

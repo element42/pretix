@@ -28,8 +28,10 @@ class Command(BaseCommand):
     help = ("Sends the preregistration links that are due, releases the links' holds at the sale "
             "start and logs the opening. Fails when an event's pass failed, a link failed to send, "
             "or sign-ups are still without a link 10 minutes after the sending began, so the "
-            "timer's unit fails and the host alerts. An email the mail worker fails to deliver "
-            "after the send is not seen here.")
+            "timer's unit fails and the host alerts; also when sign-ups wait on an event without "
+            "a sale start or link time. Nothing is sent or reported after the sale end, or "
+            "without one, after the later of the event's date and the first links' expiry. "
+            "An email the mail worker fails to deliver after the send is not seen here.")
 
     def handle(self, *args, **options):
         problems = pass_.run_pass()

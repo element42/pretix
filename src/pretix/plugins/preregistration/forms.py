@@ -110,7 +110,8 @@ class PreregistrationSettingsForm(SettingsForm):
     )
     preregistration_text_reserved = I18nFormField(
         label=_("Email text for a link that holds tickets"),
-        help_text=PLACEHOLDERS,
+        help_text=format_lazy('{} {}', _("A text saved earlier keeps its own wording when the default text "
+                                         "changes."), PLACEHOLDERS),
         widget=I18nTextarea,
         validators=[PlaceholderValidator(TEXT_PLACEHOLDERS), require_link],
     )

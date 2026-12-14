@@ -285,3 +285,4 @@ def test_a_mistyped_code_in_the_notice_says_the_code_is_unknown(client, event, t
     assert 'has not yet started' not in alerts
     field = doc.select_one('#preregistration-code')
     assert field['aria-invalid'] == 'true'
+    assert field['aria-describedby'] == 'error-message' and doc.select_one('#error-message')

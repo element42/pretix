@@ -321,3 +321,19 @@ def test_signup_looks_up_the_address_by_its_lower_case_index(client, open_event)
                if q['sql'].startswith('SELECT') and 'preregistration_preregistration' in q['sql']]
     assert lookups and all('LOWER(' in sql.upper() for sql in lookups), lookups
     assert [s.email for s in signups(open_event)] == ['ann@example.org']
+
+
+@pytest.mark.django_db
+def test_a_sign_up_made_at_the_same_moment_is_confirmed(client, open_event, monkeypatch):
+    # Another request stores the address between the check and the insert.
+    real = views.client_network
+
+    def racing(request):
+        with scopes_disabled():
+            Preregistration.objects.create(event=open_event, email='ann@example.org', locale='en')
+        return real(request)
+
+    monkeypatch.setattr(views, 'client_network', racing)
+    r = client.post(url(open_event), {'email': 'Ann@example.org'}, REMOTE_ADDR=VISITOR)
+    assert_confirmed(r, open_event)
+    assert len(signups(open_event)) == 1

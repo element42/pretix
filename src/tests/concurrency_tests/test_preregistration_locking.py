@@ -111,11 +111,15 @@ def test_two_passes_hold_no_more_than_the_cap(event, quota, monkeypatch):
             time.sleep(HOLD)
 
     monkeypatch.setattr(pass_, 'mail', slow_mail)
+    errors = []
 
     def run(pk):
         try:
             with scopes_disabled():
                 pass_._send_one(event, quota, pk, LINKS_AT + timedelta(minutes=1))
+        except Exception as e:
+            # Reported below with its cause, not as a missing voucher.
+            errors.append(e)
         finally:
             connection.close()
 
@@ -126,6 +130,8 @@ def test_two_passes_hold_no_more_than_the_cap(event, quota, monkeypatch):
     second.start()
     first.join(30)
     second.join(30)
+    assert not first.is_alive() and not second.is_alive(), 'a pass did not finish'
+    assert errors == []
 
     with scopes_disabled():
         held = {s.email: s.voucher.block_quota for s in Preregistration.objects.select_related('voucher')}
