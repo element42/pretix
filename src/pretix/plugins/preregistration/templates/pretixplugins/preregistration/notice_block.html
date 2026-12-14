@@ -5,7 +5,9 @@
     sale start: the presale for those who signed up runs and signing up has
     closed. pretix's own alert above gives the public sale's start. The
     code field takes the code from the email, for a link that does not open:
-    during the head start the shop has no other place for it.
+    during the head start the shop has no other place for it. An unknown code
+    comes back here (?voucher_invalid) with pretix's message, and the field
+    marked, as on pretix's voucher form.
 {% endcomment %}
 <section class="panel" id="preregistration-notice">
     <h2 class="panel-title mb-4">{% trans "The presale for those who signed up is running" %}</h2>
@@ -14,9 +16,10 @@
         {% trans "If you signed up, your personal link is in your email." %}
     </p>
     <form method="get" action="{% eventurl event "presale:event.redeem" %}" class="flex flex-col gap-4">
-        <div class="form-group">
+        <div class="form-group{% if "voucher_invalid" in request.GET %} has-error{% endif %}">
             <label class="control-label" for="preregistration-code">{% trans "Voucher code" %}</label>
-            <input class="form-control" id="preregistration-code" name="voucher" required autocomplete="off">
+            <input class="form-control" id="preregistration-code" name="voucher" required autocomplete="off"
+                   {% if "voucher_invalid" in request.GET %}aria-invalid="true"{% endif %}>
         </div>
         <button class="btn-main" type="submit">{% trans "Redeem voucher" %}</button>
     </form>

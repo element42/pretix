@@ -39,7 +39,7 @@ from decimal import Decimal
 from typing import List, Optional, Tuple
 
 from pretix.base.models import OrderFee
-from pretix.presale.shop_products import _max_per_order, voucher_room
+from pretix.presale.shop_products import _max_per_order, voucher_rooms
 
 
 @dataclass
@@ -112,7 +112,8 @@ def _cap_voucher_lines(event, cart_id, settable, vouchers):
     for (_, _, code, _), line in settable.items():
         if code:
             in_basket[code] = in_basket.get(code, 0) + line.count
-    rooms = {code: voucher_room(event, vouchers[code], cart_id) for code in in_basket}
+    by_pk = voucher_rooms(event, [vouchers[code] for code in in_basket], cart_id)
+    rooms = {code: by_pk[vouchers[code].pk] for code in in_basket}
     for (_, _, code, _), line in settable.items():
         if code:
             left = max(rooms[code] - in_basket[code], 0)

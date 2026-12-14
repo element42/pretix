@@ -1,6 +1,7 @@
 {% extends "pretixpresale/event/base.html" %}
 {% load i18n %}
 {% load eventurl %}
+{% load urlreplace %}
 {% load eventsignal %}
 {% load static %}
 {% load versioned_static %}
@@ -63,9 +64,15 @@
         {% include "pretixpresale/shop/presale_alert.html" %}
     {% endif %}
 
+    {% if voucher_full %}
+        <div class="alert alert-info" role="status">{% trans "Your cart already holds all the tickets this voucher code allows." %}</div>
+    {% endif %}
+
     {% if sale_open or event.settings.show_items_outside_presale_period %}
+        {# A refused set comes back here, without the parameters a cart action adds (return_path). #}
+        {% return_path request as back %}
         <form method="post" class="flex flex-col gap-4"
-              action="{% eventurl request.event "presale:event.cart.set" cart_namespace=cart_namespace|default_if_none:"" %}?next={{ shop_checkout_path|urlencode }}&amp;next_error={{ request.get_full_path|urlencode }}{% if "iframe" in request.GET and not new_tab %}&amp;iframe={{ request.GET.iframe }}{% endif %}{% if "take_cart_id" in request.GET and new_tab %}&amp;take_cart_id={{ request.GET.take_cart_id }}{% endif %}"
+              action="{% eventurl request.event "presale:event.cart.set" cart_namespace=cart_namespace|default_if_none:"" %}?next={{ shop_checkout_path|urlencode }}&amp;next_error={{ back|urlencode }}{% if "iframe" in request.GET and not new_tab %}&amp;iframe={{ request.GET.iframe }}{% endif %}{% if "take_cart_id" in request.GET and new_tab %}&amp;take_cart_id={{ request.GET.take_cart_id }}{% endif %}"
               {% if new_tab %}target="_blank"{% else %}data-asynctask data-live-basket{% endif %}
               {% if not cart.positions %}data-cart-empty{% endif %}
               {% if not voucher_choice %}data-voucher-uses="{{ voucher_uses|stringformat:"d" }}"{% endif %}>

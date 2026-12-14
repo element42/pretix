@@ -38,6 +38,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Dict, Iterable, List, Optional, Tuple
 
+from django.db.models import Count
 from django.utils.timezone import now
 from django.utils.translation import gettext as _
 
@@ -54,17 +55,26 @@ def _stepper_positions(positions: Iterable[CartPosition], voucher=None) -> List[
     ]
 
 
+def voucher_rooms(event, vouchers, cart_id) -> dict:
+    """
+    ``{voucher.pk: room}``, in one query: what a basket's stepper lines with each voucher may
+    add up to, as the cart service counts it when the basket is set: the voucher's uses, less
+    those in orders, less every unexpired line holding it but the basket's own stepper lines
+    (a set replaces those). Other baskets' lines count, and so do the basket's own seats and
+    add-ons.
+    """
+    vouchers = list(vouchers)
+    held = dict(
+        CartPosition.objects.filter(event=event, voucher__in=vouchers, expires__gte=now()).exclude(
+            cart_id=cart_id, addon_to__isnull=True, is_bundled=False, seat__isnull=True,
+        ).order_by().values_list('voucher').annotate(n=Count('pk'))
+    )
+    return {v.pk: max(v.max_usages - v.redeemed - held.get(v.pk, 0), 0) for v in vouchers}
+
+
 def voucher_room(event, voucher, cart_id) -> int:
-    """
-    What a basket's stepper lines with ``voucher`` may add up to, as the cart service counts it
-    when the basket is set: the voucher's uses, less those in orders, less every unexpired line
-    holding it but the basket's own stepper lines (a set replaces those). Other baskets' lines
-    count, and so do the basket's own seats and add-ons.
-    """
-    held = CartPosition.objects.filter(event=event, voucher=voucher, expires__gte=now()).exclude(
-        cart_id=cart_id, addon_to__isnull=True, is_bundled=False, seat__isnull=True,
-    ).count()
-    return max(voucher.max_usages - voucher.redeemed - held, 0)
+    """One voucher's :func:`voucher_rooms`."""
+    return voucher_rooms(event, [voucher], cart_id)[voucher.pk]
 
 
 def cart_quantities(positions: Iterable[CartPosition], voucher=None) -> Dict[CartKey, int]:
@@ -278,6 +288,11 @@ def shop_rows_context(request, context, cart_namespace: str, positions, allow_wa
         on_page = {(row.item.pk, row.var.pk if row.var else None) for row in rows if row.buyable}
         off_page = sum(n for key, n in context['cart_quantities'].items() if key not in on_page)
         context['voucher_uses'] = max(room - off_page, 0)
+        # One use left for the page: its rows are a choice of one (shop/product.html), as
+        # pretix's were. None left, held by the basket's lines this page does not show: say so.
+        context['voucher_choice'] = context['voucher_uses'] == 1
+        context['voucher_full'] = context['voucher_uses'] == 0 and not any(
+            n for key, n in context['cart_quantities'].items() if key in on_page)
     context['shop_any_buyable'] = any(row.buyable for row in rows)
     waiting = [row for row in rows if row.waitinglist] if allow_waitinglist else []
     context['shop_waitinglist'] = bool(waiting)

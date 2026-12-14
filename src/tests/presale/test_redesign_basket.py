@@ -291,8 +291,8 @@ class BasketTest(EventTestMixin, TestCase):
         self.held(v, 'someone-else')
         self.held(v, 'someone-else')
         self.held(v, 'someone-else')
-        plus = self.plus()
-        assert plus is None or plus.has_attr('disabled')
+        # The line's maximum is its one ticket: no + at all.
+        assert self.plus() is None
 
     def test_other_carts_expired_lines_hold_nothing(self):
         v = self.link_voucher(4)
@@ -307,8 +307,8 @@ class BasketTest(EventTestMixin, TestCase):
         with scopes_disabled():
             seat = self.event.seats.create(seat_guid='A1', seat_label='A1', product=self.ticket)
         self.held(v, self.own_cart_id(), seat=seat)
-        plus = self.plus()
-        assert plus is None or plus.has_attr('disabled')
+        # The line's maximum is its one ticket: no + at all.
+        assert self.plus() is None
 
     def test_an_expired_seat_takes_none(self):
         v = self.link_voucher(2)

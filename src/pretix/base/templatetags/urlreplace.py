@@ -20,6 +20,7 @@
 # <https://www.gnu.org/licenses/>.
 #
 from django import template
+from django.utils.encoding import escape_uri_path
 from django.utils.http import escape_leading_slashes
 
 register = template.Library()
@@ -55,4 +56,5 @@ def return_path(request):
     for key in RETURN_DROPPED:
         query.pop(key, None)
     encoded = query.urlencode()
-    return escape_leading_slashes(request.path + ('?' + encoded if encoded else ''))
+    # Escaped as get_full_path escapes it: an encoded ? or # in the path stays one.
+    return escape_leading_slashes(escape_uri_path(request.path) + ('?' + encoded if encoded else ''))

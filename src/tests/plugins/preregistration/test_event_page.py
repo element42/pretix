@@ -273,3 +273,15 @@ def test_a_refused_address_does_not_outlive_the_signup(client, event, ticket):
     set_phase(event, 'headstart')
     shop_page(client, event)
     assert 'preregistration_form' not in client.session
+
+
+@pytest.mark.django_db
+def test_a_mistyped_code_in_the_notice_says_the_code_is_unknown(client, event, ticket):
+    set_phase(event, 'headstart')
+    r = client.get('/{}/{}/redeem?voucher=NOPE'.format(event.organizer.slug, event.slug), follow=True)
+    doc = BeautifulSoup(r.content.decode(), 'lxml')
+    alerts = ' '.join(a.get_text(' ', strip=True) for a in doc.select('.alert-danger'))
+    assert 'This voucher code is not known in our database.' in alerts
+    assert 'has not yet started' not in alerts
+    field = doc.select_one('#preregistration-code')
+    assert field['aria-invalid'] == 'true'

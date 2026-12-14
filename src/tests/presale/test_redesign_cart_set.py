@@ -408,6 +408,53 @@ class VoucherUsesHeldElsewhereTest(CartTestMixin, TestCase):
         assert 'Your cart already holds all the tickets this voucher code allows.' in text
         assert 'currently locked' not in text
 
+    def refused(self, code='LINK'):
+        response = self.client.get(self.link(code), follow=True)
+        doc = BeautifulSoup(response.rendered_content, 'lxml')
+        assert 'voucher_invalid' in response.redirect_chain[-1][0]
+        return ' '.join(a.get_text(' ', strip=True) for a in doc.select('.alert-danger'))
+
+    def test_last_use_on_your_own_seat_says_so(self):
+        # Nothing on the page could be chosen: the page refuses, saying why.
+        v = self.voucher(uses=1)
+        with scopes_disabled():
+            seat = self.event.seats.create(seat_guid='A1', seat_label='A1', product=self.ticket)
+        self.position(voucher=v, seat=seat)
+        assert 'Your cart already holds all the tickets this voucher code allows.' in self.refused()
+
+    def test_last_use_elsewhere_and_on_your_seat_is_locked(self):
+        v = self.voucher(uses=2)
+        self.elsewhere(v, 1)
+        with scopes_disabled():
+            seat = self.event.seats.create(seat_guid='A1', seat_label='A1', product=self.ticket)
+        self.position(voucher=v, seat=seat)
+        assert 'currently locked' in self.refused()
+
+    def test_last_use_on_a_line_the_page_does_not_show(self):
+        # Room for one, held by an own line of a product no longer listed: no
+        # choice to offer, and the page says the basket holds the uses.
+        v = self.voucher(uses=2)
+        self.elsewhere(v, 1)
+        with scopes_disabled():
+            gone = Item.objects.create(event=self.event, name='Gone', default_price=5, active=False)
+        self.position(item=gone, voucher=v)
+        doc = self.page()
+        assert not doc.select('input.choice')
+        assert doc.select_one('form[data-voucher-uses]')['data-voucher-uses'] == '0'
+        notes = ' '.join(a.get_text(' ', strip=True) for a in doc.select('.alert-info'))
+        assert 'Your cart already holds all the tickets this voucher code allows.' in notes
+
+    def test_room_for_several_vouchers_is_one_query(self):
+        from pretix.presale.shop_products import voucher_rooms
+        a = self.voucher(uses=4)
+        with scopes_disabled():
+            b = Voucher.objects.create(event=self.event, max_usages=2, code='OTHER')
+        self.elsewhere(a, 1)
+        self.elsewhere(b, 2)
+        with scopes_disabled(), self.assertNumQueries(1):
+            rooms = voucher_rooms(self.event, [a, b], 'mine')
+        assert rooms == {a.pk: 3, b.pk: 0}
+
 
 class BasketReturnTest(CartTestMixin, TestCase):
     """The basket's forms come back to the page they are on, without the
@@ -441,3 +488,11 @@ class BasketReturnTest(CartTestMixin, TestCase):
                                         % (self.orga.slug, self.event.slug))
         query = parse_qs(urlparse(action).query)
         assert query['next'] == query['next_error'] == ['/%s/%s/?keep=1' % (self.orga.slug, self.event.slug)]
+
+    def test_the_voucher_pages_form_comes_back_without_added_parameters(self):
+        with scopes_disabled():
+            Voucher.objects.create(event=self.event, max_usages=4, code='LINK')
+        path = self.link('LINK') + '&require_cookie=true&voucher_invalid'
+        doc = BeautifulSoup(self.client.get(path).rendered_content, 'lxml')
+        action = doc.select_one('form[data-voucher-uses]')['action']
+        assert parse_qs(urlparse(action).query)['next_error'] == [self.link('LINK')]

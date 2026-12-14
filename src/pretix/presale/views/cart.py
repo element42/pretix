@@ -776,11 +776,10 @@ class RedeemView(NoSearchIndexViewMixin, EventViewMixin, CartMixin, TemplateView
         context['sale_open'] = ev.presale_is_running or (
             not self.subevent and not ev.presale_has_ended and self.voucher.allows_before_presale_start(time_machine_now())
         )
-        # What this basket can hold of the voucher: other baskets' holds and its own seats left out.
-        room = voucher_room(self.request.event, self.voucher, get_or_create_cart_id(self.request))
+        # What this basket can hold of the voucher (dispatch): other baskets' holds and its own
+        # seats left out. shop_rows_context decides the one-use choice from it.
+        room = self.voucher_room
         context['max_choices'] = room
-        # One use left: the shop's rows are a choice of one (shop/product.html), as pretix's were.
-        context['voucher_choice'] = room == 1
 
         # Fetch all items
         items, display_add_to_cart = prepare_item_list_for_shop(
@@ -863,14 +862,20 @@ class RedeemView(NoSearchIndexViewMixin, EventViewMixin, CartMixin, TemplateView
                 if self.voucher.item is not None and self.voucher.item.is_available() is False:
                     err = error_messages['voucher_item_not_available']
 
-                # Other carts' places only: this page sets the buyer's own
-                # cart (event.cart.set), so its places are theirs to change.
-                redeemed_in_carts = CartPosition.objects.filter(
-                    Q(voucher=self.voucher) & Q(event=request.event) & Q(expires__gte=now())
-                ).exclude(cart_id=get_or_create_cart_id(request))
-                v_avail = self.voucher.max_usages - self.voucher.redeemed - redeemed_in_carts.count()
-                if v_avail < 1 and not err:
-                    err = error_messages['voucher_redeemed_cart'] % self.request.event.settings.reservation_time
+                # The room this page's steppers have (voucher_room): this page
+                # sets the buyer's own stepper lines (event.cart.set), so those
+                # are theirs to change; other carts and the buyer's seats hold theirs.
+                cart_id = get_or_create_cart_id(request)
+                self.voucher_room = voucher_room(request.event, self.voucher, cart_id)
+                if self.voucher_room < 1 and not err:
+                    lines = CartPosition.objects.filter(voucher=self.voucher, event=request.event, expires__gte=now())
+                    if not lines.filter(cart_id=cart_id, addon_to__isnull=True, is_bundled=False,
+                                        seat__isnull=True).exists():
+                        # Nothing on the page could be chosen: say who holds the uses.
+                        if lines.exclude(cart_id=cart_id).exists():
+                            err = error_messages['voucher_redeemed_cart'] % self.request.event.settings.reservation_time
+                        else:
+                            err = error_messages['voucher_in_own_cart']
             except Voucher.DoesNotExist:
                 try:
                     gc = request.event.organizer.accepted_gift_cards.get(secret=v)
@@ -919,7 +924,9 @@ class RedeemView(NoSearchIndexViewMixin, EventViewMixin, CartMixin, TemplateView
         elif (not request.event.presale_is_running or (
                 request.event.presale_start and time_machine_now() < request.event.presale_start)) and not (
                 hasattr(self, 'voucher') and self.voucher.allows_before_presale_start(time_machine_now())):
-            err = error_messages['not_started']
+            # A code refused already keeps its reason: an unknown code is not one
+            # that works once the sale starts.
+            err = err or error_messages['not_started']
 
         self.subevent = None
         if request.event.has_subevents:
