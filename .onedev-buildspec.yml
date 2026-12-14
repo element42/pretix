@@ -88,3 +88,45 @@ jobs:
   includeDownstreamWhenRebuild: false
   # The first run builds pretix and its test environment.
   timeout: 3600
+- name: verify
+  # Element42: the whole check, on every pull request into main and on main:
+  # flake8 and isort over src, as pretix's own CI runs them, and pretix's
+  # whole test suite on SQLite (element42/verify.sh). The PostgreSQL tests
+  # are the job above. The GitHub mirror's workflows trigger on master, so
+  # they never run there.
+  jobExecutor: build01-nix
+  executeInSandbox: false
+  steps:
+  - type: CheckoutStep
+    name: checkout source
+    cloneCredential:
+      type: DefaultCredential
+    withLfs: false
+    withSubmodules: false
+    condition: SUCCESSFUL
+    optional: false
+  - type: CommandStep
+    name: lint and run the whole suite
+    runInContainer: false
+    interpreter:
+      type: PosixInterpreter
+      shell: bash
+      commands: |
+        set -eu
+        export NIX_CONFIG='extra-experimental-features = nix-command flakes'
+        element42/verify.sh
+    condition: SUCCESSFUL
+    optional: false
+  triggers:
+  - type: BranchUpdateTrigger
+    branches: main
+    userMatch: anyone
+  - type: PullRequestUpdateTrigger
+    branches: main
+  retryCondition: never
+  maxAttempts: 3
+  retryDelay: 30
+  includeUpstreamWhenRebuild: false
+  includeDownstreamWhenRebuild: false
+  # pretix's whole suite takes hours with few workers.
+  timeout: 18000

@@ -170,7 +170,7 @@ class OrderPagesTest(BaseOrdersTest):
         assert doc.select_one('main .panel > .testdummy-order-info-top')
         assert doc.select_one('main .panel > .testdummy-order-info')
         doc = self.page('%sticket/%s/%d/%s/' % (self.base(), self.order.code, self.ticket_pos.positionid,
-                                                 self.ticket_pos.web_secret))
+                                                self.ticket_pos.web_secret))
         assert doc.select_one('html')['data-frame'] == 'shop'
         assert doc.select_one('main .panel > .testdummy-position-info-top')
         assert doc.select_one('main .panel > .testdummy-position-info')

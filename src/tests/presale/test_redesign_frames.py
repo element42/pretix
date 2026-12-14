@@ -431,7 +431,6 @@ class ShopFrameTest(EventTestMixin, TestCase):
             assert back.get_text(strip=True) == "All events"
             assert back.select_one("i.fa-chevron-left")["aria-hidden"] == "true"
 
-
     def test_time_machine_link_has_the_frames_clock_icon(self):
         # The frame loads Font Awesome 7, which has no "fa-clock-o": that
         # name left an empty, fixed-width icon before the link's text.
