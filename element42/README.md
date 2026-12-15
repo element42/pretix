@@ -65,7 +65,7 @@ written from `pretixpresale/`.
 | `src/pretix/presale/styles/shop.css` | the Tailwind source, built into `static/pretixpresale/shop/shop.build.css` | the new frame's stylesheet; outside `static/`, where collectstatic would fail on its `@import` |
 | `src/pretix/static/pretixpresale/shop/.gitignore` | ignores `shop.build.css` | the built stylesheet is not checked in |
 | `src/pretix/settings.py` | the `shop` field renderer beside pretix's | forms on the new frame render with `layout="shop"` |
-| `README.rst` | a section "This fork" under the title: what the fork changes, in a few points | the GitHub mirror's front page says what this repository is |
+| `README.rst` | a section "This fork" under the title: an overview of what the fork adds and changes, for buyers, organisers and plugins | the GitHub mirror's front page says what this repository is |
 | `.onedev-buildspec.yml` (new) | the job "mirror to GitHub": each update of `main` is pushed, without force, to https://github.com/element42/pretix with the job secret `github-mirror-token` | the shop's footer links the source there |
 
 ### Frames and templates
