@@ -41359,6 +41359,10 @@ msgstr "Weiterverkauf: Das Ticket war nicht mehr verfügbar, die Bestellung wurd
 msgid "Resale: the seller cancelled the order after the ticket was sold."
 msgstr "Weiterverkauf: Der Verkäufer hat die Bestellung storniert, nachdem das Ticket verkauft wurde."
 
+#: pretix/plugins/resale/signals.py
+msgid "Resale: the refund of the cancelled order was retried."
+msgstr "Weiterverkauf: Die Erstattung der stornierten Bestellung wurde erneut versucht."
+
 #: pretix/plugins/resale/webhooks.py
 msgid "Resale: ticket sold"
 msgstr "Weiterverkauf: Ticket verkauft"

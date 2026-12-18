@@ -106,6 +106,7 @@ def register_resale_shredder(sender, **kwargs):
                                          'and the payment refunded.'))
 @log_entry_types.new(PLUGIN + '.seller_cancelled_after_sale',
                      _('Resale: the seller cancelled the order after the ticket was sold.'))
+@log_entry_types.new(PLUGIN + '.refund_retried', _('Resale: the refund of the cancelled order was retried.'))
 class ResaleLogEntryType(OrderLogEntryType):
     pass
 

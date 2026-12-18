@@ -66,6 +66,7 @@ logger = logging.getLogger(__name__)
 PLUGIN = 'pretix.plugins.resale'
 BOUGHT = PLUGIN + '.bought'
 GONE = PLUGIN + '.gone'
+REFUND_RETRIED = PLUGIN + '.refund_retried'
 FEE_INTERNAL_TYPE = 'resale'
 RESALE_CHARGE = _('Resale charge')
 REFUND_REQUESTED = 'pretix.event.order.refund.requested'
@@ -399,33 +400,35 @@ def _gone(order_pk):
 
 def _unrefunded_gone(event, now_dt):
     """The event's cancelled resale orders logged `…gone` before the margin
-    that hold no refund and no request for one: the process died between
-    the cancel and the refund. A younger one may be refunding right now."""
+    that hold no refund, no request for one and no retry: the process died
+    between the cancel and the refund. A younger one may be refunding right now."""
     order_type = ContentType.objects.get_for_model(Order)
     logs = LogEntry.objects.filter(event=event, content_type=order_type)
     gone = logs.filter(action_type=GONE, datetime__lt=now_dt - REFUND_MARGIN).values('object_id')
-    requested = logs.filter(action_type=REFUND_REQUESTED).values('object_id')
+    handled = logs.filter(action_type__in=(REFUND_REQUESTED, REFUND_RETRIED)).values('object_id')
     return Order.objects.filter(
         event=event, status=Order.STATUS_CANCELED, sales_channel__identifier=RESALE_CHANNEL,
         pk__in=gone, refunds__isnull=True,
-    ).exclude(pk__in=requested).distinct().select_related('event').order_by('pk')
+    ).exclude(pk__in=handled).distinct().select_related('event').order_by('pk')
 
 
 def _retry_refund(order):
-    """Refunds a "gone" order the process did not get to, once: afterwards
-    it holds a refund or a request for one. Checked again on the locked
-    order row; an order with nothing left to refund is left alone, so the
-    "gone" email is not repeated. Returns 1 when it refunded."""
+    """Refunds a "gone" order the process did not get to, once. Under the
+    order's lock it checks again that there is no refund, no request for one,
+    no earlier retry and something left to refund, and commits the
+    `…refund_retried` marker. The provider's refund and the "gone" email
+    follow outside that transaction, so a process that dies after the
+    provider refunded is not refunded again. Returns 1 when it refunded."""
     try:
         with transaction.atomic():
             locked = Order.objects.select_for_update(of=OF_SELF).select_related('event').get(pk=order.pk)
-            requested = locked.all_logentries().filter(action_type=REFUND_REQUESTED).exists()
-            if locked.refunds.exists() or requested or locked.pending_sum >= 0:
+            handled = locked.all_logentries().filter(action_type__in=(REFUND_REQUESTED, REFUND_RETRIED)).exists()
+            if locked.refunds.exists() or handled or locked.pending_sum >= 0:
                 return 0
             entry = locked.all_logentries().filter(action_type=GONE).first()
             amount = Decimal(entry.parsed_data.get('amount', '0'))
-            # Under the lock, so two runs cannot both refund.
-            _refund(order.pk)
+            locked.log_action(REFUND_RETRIED, data={'amount': str(amount)})
+        _refund(order.pk)
         _send_gone(locked, amount)
     except Exception as e:
         _log_failure(order, e, STEP_REFUND)

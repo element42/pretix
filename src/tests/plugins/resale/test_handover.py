@@ -953,6 +953,31 @@ def test_gone_order_with_nothing_left_to_refund_is_not_told_again(event, resale_
     assert not [m for m in djmail.outbox if 'no longer available' in m.subject]
 
 
+@pytest.mark.django_db
+def test_retried_refund_is_not_made_again_after_a_crash_past_the_provider(event, resale_item, monkeypatch,
+                                                                          django_capture_on_commit_callbacks):
+    """The retry commits its marker before it calls the provider, outside
+    its transaction: a process that dies after the provider refunded is not
+    refunded again by the next run."""
+    order = gone_unrefunded(event, resale_item, monkeypatch, django_capture_on_commit_callbacks)
+    real = handover._try_auto_refund
+    calls = []
+
+    def refund_then_crash(*args, **kwargs):
+        calls.append(args)
+        real(*args, **kwargs)
+        raise Crash()
+
+    monkeypatch.setattr(handover, '_try_auto_refund', refund_then_crash)
+    with pytest.raises(Crash):
+        reconcile(LATER())
+    assert len(calls) == 1
+    reconcile(LATER())
+    assert len(calls) == 1
+    assert order.refunds.get().amount == Decimal('19.50')
+    assert logged(order, 'refund_retried').count() == 1
+
+
 # Failures, each kind once
 
 
