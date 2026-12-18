@@ -301,3 +301,10 @@ def position_status(sender, order, position, request, **kwargs):
             'actions': format_html('<a class="btn-chip testdummy-status-action" href="#">Go</a>'),
             'order_actions': format_html('<a class="btn-outline testdummy-order-action" href="#">Order action</a>'),
         }
+
+
+@receiver(order_position_actions, dispatch_uid="dummy_order_position_tone")
+def position_tone(sender, order, position, request, **kwargs):
+    tone = sender.settings.get('testdummy_position_tone', default=None)
+    if tone:
+        return {'tone': tone}

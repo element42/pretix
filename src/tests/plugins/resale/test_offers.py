@@ -442,6 +442,7 @@ def test_order_page_shows_resell_offered_and_resold(client, event, position):
     resell = row.select_one('.downloads a.btn-chip')
     assert resell.get_text(strip=True) == 'Resell'
     assert resell['href'] == offer_url(order, position)
+    assert not {'row-warning', 'row-danger'} & set(row['class'])
     # No second list of tickets, and no resale-page button without an open offer.
     assert not [h for h in doc.select('main h2') if h.get_text(strip=True) == 'Resale']
     assert not resale_page_button(doc)
@@ -459,6 +460,8 @@ def test_order_page_shows_resell_offered_and_resold(client, event, position):
     # The status reads under the ticket's name; only the button stands by the downloads.
     assert 'Offered for resale' in [s.get_text(strip=True) for s in row.select('.what .sub')]
     assert 'Offered for resale' not in row.select_one('.downloads').get_text()
+    # An open offer tints the row orange.
+    assert 'row-warning' in row['class'] and 'row-danger' not in row['class']
     form = row.select_one('.downloads form[method="post"]')
     assert form['action'] == offer_url(order, position) + 'withdraw/'
     assert form.select_one('input[name="csrfmiddlewaretoken"]')
@@ -470,6 +473,7 @@ def test_order_page_shows_resell_offered_and_resold(client, event, position):
     assert reload(o).state == ResaleOffer.STATE_WITHDRAWN
     row, doc = ticket_row(client, order)
     assert row.select_one('.downloads a.btn-chip').get_text(strip=True) == 'Resell'
+    assert not {'row-warning', 'row-danger'} & set(row['class'])
 
     # Sold: the ticket reads "Resold", without buttons.
     o2 = offer(reload(position))
@@ -480,6 +484,8 @@ def test_order_page_shows_resell_offered_and_resold(client, event, position):
     row, doc = ticket_row(client, order)
     assert 'Resold' in row.get_text()
     assert not row.select('.downloads')
+    # A resold ticket's row is tinted red.
+    assert 'row-danger' in row['class'] and 'row-warning' not in row['class']
     assert offer_url(order, position) not in str(doc)
 
 

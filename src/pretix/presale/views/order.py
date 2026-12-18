@@ -109,6 +109,10 @@ from pretix.presale.views.robots import NoSearchIndexViewMixin
 
 logger = logging.getLogger(__name__)
 
+# The tones order_position_actions may give a ticket's row, weakest first;
+# the strongest given wins. fragment_downloads.html maps each to a class.
+ROW_TONES = ('', 'warning', 'danger')
+
 
 class OrderDetailMixin(NoSearchIndexViewMixin):
     def _allow_anonymous_access(self):
@@ -322,7 +326,7 @@ class OrderDetails(EventViewMixin, OrderDetailMixin, CartMixin, TicketPageMixin,
 
         order_actions = {}
         for line in ctx['cart']['positions']:
-            actions, line.order_status = [], []
+            actions, line.order_status, line.order_tone = [], [], ''
             for receiver, response in order_position_actions.send_robust(
                 self.request.event, order=self.order, position=line, request=self.request,
             ):
@@ -335,6 +339,9 @@ class OrderDetails(EventViewMixin, OrderDetailMixin, CartMixin, TicketPageMixin,
                     actions.append(conditional_escape(response['actions']))
                 if response.get('status'):
                     line.order_status.append(conditional_escape(response['status']))
+                tone = response.get('tone')
+                if tone in ROW_TONES and ROW_TONES.index(tone) > ROW_TONES.index(line.order_tone):
+                    line.order_tone = tone
                 if response.get('order_actions') and receiver not in order_actions:
                     order_actions[receiver] = conditional_escape(response['order_actions'])
             line.order_actions = mark_safe(''.join(actions))

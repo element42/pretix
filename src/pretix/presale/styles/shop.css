@@ -695,6 +695,17 @@
     .rows .row .sub {
         @apply text-sm text-muted;
     }
+    /*
+     * A ticket row's tone (order_position_actions): a faint tint of the
+     * alerts' amber or red and a thin left border in it; the text keeps its
+     * colours. Rows have no hover state, so the tint holds on hover.
+     */
+    .rows .row.row-warning {
+        @apply border-l-2 border-amber-400/60 bg-amber-500/10;
+    }
+    .rows .row.row-danger {
+        @apply border-l-2 border-red-400/60 bg-red-500/10;
+    }
     .downloads {
         @apply flex flex-wrap justify-end gap-2;
     }

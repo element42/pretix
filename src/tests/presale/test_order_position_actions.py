@@ -135,3 +135,35 @@ class OrderPositionActionsTest(BaseOrdersTest):
         buttons = [b.get_text(strip=True) for b in holder.find_all(['a', 'button'], recursive=False)]
         assert buttons.index('Order action') == buttons.index('Change details') + 1
         assert len(doc.select('main .order-actions')) == 1
+
+    def test_a_tone_colours_the_ticket_row(self):
+        for tone in ('warning', 'danger'):
+            self.event.settings.set('testdummy_position_tone', tone)
+            row = self.ticket_row(self.order_page())
+            assert 'row-' + tone in row['class']
+            assert {'row-warning', 'row-danger'} - {'row-' + tone} & set(row['class']) == set()
+
+    def test_no_tone_and_an_unknown_tone_leave_the_row_plain(self):
+        row = self.ticket_row(self.order_page())
+        assert row['class'] == ['row', 'cart-row']
+        self.event.settings.set('testdummy_position_tone', 'loud')
+        row = self.ticket_row(self.order_page())
+        assert row['class'] == ['row', 'cart-row']
+
+
+def test_tones_are_faint_tints_with_a_left_border():
+    # The tints are the alerts' amber and red: faint, so the text keeps its
+    # contrast on the dark look; rows have no hover state to restyle.
+    import re
+
+    from django.contrib.staticfiles import finders
+
+    with open(finders.find('pretixpresale/shop/shop.build.css')) as f:
+        css = f.read()
+    for selector in ('.rows .row.row-warning', '.rows .row.row-danger'):
+        rules = re.findall(re.escape(selector) + r'\{([^}]*)\}', css)
+        assert rules, selector
+        # Tailwind splits a colour with a fallback over several blocks.
+        joined = ';'.join(rules)
+        assert 'border-left-width:2px' in joined and 'background-color' in joined, (selector, rules)
+    assert not re.findall(r'\.rows \.row:hover', css)

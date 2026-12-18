@@ -348,10 +348,11 @@ def _order_actions(request, order, latest):
 def position_actions(sender, order, position, request, **kwargs):
     """The ticket's resale state on the order page: "Resell" beside its
     downloads while it can be offered; for an open offer, also while resale
-    is off, "Offered for resale" under the ticket's name and "Withdraw"
-    beside its downloads. A resold ticket gets nothing here: its blocked
-    reason reads "Resold". While the order has an open offer, a "Resale"
-    button to the resale page stands among the order's buttons."""
+    is off, "Offered for resale" under the ticket's name, "Withdraw"
+    beside its downloads and an orange row (tone warning). A resold ticket
+    only gets a red row (tone danger): its blocked reason reads "Resold".
+    While the order has an open offer, a "Resale" button to the resale
+    page stands among the order's buttons."""
     event = sender
     latest = _latest_offers(request, order)
     answer = {}
@@ -362,7 +363,9 @@ def position_actions(sender, order, position, request, **kwargs):
     if offer and offer.state == ResaleOffer.STATE_OFFERED:
         state = 'offered'
         answer['status'] = _('Offered for resale')
+        answer['tone'] = 'warning'
     elif offer and offer.state in offers.HANDED_OVER:
+        answer['tone'] = 'danger'
         return answer
     elif offers.can_offer(position, latest_offer=offer):
         state = 'resell'
