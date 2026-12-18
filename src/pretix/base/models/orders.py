@@ -1041,7 +1041,10 @@ class Order(LockModel, LoggedModel):
 
         if self.status == self.STATUS_PENDING:
             return True
-        if not self.event.settings.get('payment_term_accept_late') and not ignore_date and not force:
+        accept_late = self.sales_channel.type_instance.accept_late_payments
+        if not isinstance(accept_late, bool):  # None, or a property of a channel type registered as a class
+            accept_late = self.event.settings.get('payment_term_accept_late')
+        if not accept_late and not ignore_date and not force:
             return error_messages['late']
 
         return self._is_still_available(count_waitinglist=count_waitinglist, force=force, lock=lock)

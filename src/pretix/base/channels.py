@@ -22,6 +22,7 @@
 import logging
 import warnings
 from collections import OrderedDict
+from typing import Optional
 
 from django.dispatch import receiver
 from django.utils.translation import gettext_lazy as _
@@ -122,6 +123,15 @@ class SalesChannelType:
         If this property is ``True``, this sales channel can be selected for automatic discounts.
         """
         return True
+
+    @property
+    def accept_late_payments(self) -> Optional[bool]:
+        """
+        If this property is ``False``, a payment on an expired order of this sales channel is refused, even if the
+        event accepts late payments. If it is ``True``, such a payment is accepted, even if the event does not.
+        The default, ``None``, keeps the event's setting ``payment_term_accept_late``.
+        """
+        return None
 
     @property
     def required_event_plugin(self) -> str:
