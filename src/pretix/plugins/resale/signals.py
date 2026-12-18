@@ -93,8 +93,9 @@ def copy_settings(sender, other, item_map, tax_map, **kwargs):
         if ticket != resale and ticket in item_map and resale in item_map
     }
     sender.settings.resale_map = json.dumps(mapping)
-    # A copy into another organiser: its resale products are sold in its resale channel only, as
-    # the settings page needs, and the window belongs to the old dates.
+    # On every copy, also within one organiser: each mapped resale product is sold in the copy's
+    # resale channel only, as the settings page requires (so the map survives the next save), and
+    # the window belongs to the old dates.
     for item in sender.items.filter(pk__in={int(resale) for resale in mapping.values()}):
         item.all_sales_channels = False
         item.save(update_fields=['all_sales_channels'])
