@@ -614,7 +614,7 @@ def test_a_count_above_free_is_refused_with_nothing_added(client, event, ticket,
     assert not CartPosition.objects.filter(item=resale_item).exists()
     assert current_cart(client, event)[0] == web_cart
     assert CartPosition.objects.filter(cart_id=web_cart, item=ticket).count() == 1
-    assert soup(r).select_one('.alert') is not None
+    assert 'There are not enough of these tickets free any more. Please choose again.' in text(r)
 
 
 @pytest.mark.django_db
