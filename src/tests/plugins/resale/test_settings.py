@@ -117,7 +117,11 @@ def assert_refused(r, event, message):
 @pytest.mark.django_db
 def test_page_needs_settings_permission(client, event, items):
     user = User.objects.create_user('reader@example.org', 'reader')
-    team = Team.objects.create(organizer=event.organizer, limit_event_permissions={'event.orders:read': True})
+    # Every event permission but the settings one.
+    team = Team.objects.create(organizer=event.organizer, limit_event_permissions={
+        'event.orders:read': True, 'event.orders:write': True, 'event.settings.payment:write': True,
+        'event.items:write': True,
+    })
     team.members.add(user)
     team.limit_events.add(event)
     client.force_login(user)
@@ -205,6 +209,32 @@ def test_refuses_a_window_that_does_not_end_after_it_starts(logged_in_client, ev
 
 
 @pytest.mark.django_db
+def test_an_empty_window_field_means_the_events_default(logged_in_client, event, items):
+    # The default window is from the sale start (Jan 10) to the event (Feb 1).
+    event.settings.resale_starts = datetime(2030, 3, 1, tzinfo=timezone.utc)
+    r = logged_in_client.post(url(event), form_data(items, ends_0='2030-01-20', ends_1='10:00:00'))
+    assert r.status_code == 302
+    s = settings_of(event)
+    assert s.resale_starts is None
+    assert s.resale_ends == datetime(2030, 1, 20, 10, 0, tzinfo=timezone.utc)
+
+
+@pytest.mark.django_db
+def test_an_empty_window_field_is_not_checked_against_the_saved_value(logged_in_client, event, items):
+    event.settings.resale_starts = datetime(2029, 12, 1, tzinfo=timezone.utc)
+    r = logged_in_client.post(url(event), form_data(items, ends_0='2030-01-05', ends_1='10:00:00'))
+    assert_refused(r, event, 'The resale window must end after it starts.')
+
+
+@pytest.mark.django_db
+def test_an_empty_end_means_the_events_end(logged_in_client, event, items):
+    event.settings.resale_ends = datetime(2030, 1, 5, tzinfo=timezone.utc)
+    r = logged_in_client.post(url(event), form_data(items, starts_0='2030-01-20', starts_1='10:00:00'))
+    assert r.status_code == 302
+    assert settings_of(event).resale_ends is None
+
+
+@pytest.mark.django_db
 def test_refuses_resale_without_a_payment_method_in_the_channel(logged_in_client, event, items):
     event.settings.set('payment_manual__restrict_to_sales_channels', ['web'])
     r = logged_in_client.post(url(event), form_data(items))
@@ -213,6 +243,14 @@ def test_refuses_resale_without_a_payment_method_in_the_channel(logged_in_client
     # Left off, the map saves.
     r = logged_in_client.post(url(event), form_data(items, enabled=None))
     assert r.status_code == 302
+
+
+@pytest.mark.django_db
+def test_the_free_provider_is_no_payment_method(logged_in_client, event, items):
+    event.settings.set('payment_manual__restrict_to_sales_channels', ['web'])
+    event.settings.set('payment_free__restrict_to_sales_channels', ['web', 'resale'])
+    r = logged_in_client.post(url(event), form_data(items))
+    assert_refused(r, event, 'No active payment method is offered in the resale channel.')
 
 
 @pytest.mark.django_db
@@ -335,8 +373,26 @@ def test_copy_without_a_tax_rule_has_none(event, items):
 
 @pytest.mark.django_db
 def test_copy_into_another_organiser_has_the_channel(event, items):
+    event.settings.resale_starts = datetime(2030, 1, 12, tzinfo=timezone.utc)
+    event.settings.resale_ends = datetime(2030, 1, 30, tzinfo=timezone.utc)
+    event.settings.resale_map = json.dumps({str(items['Early'].pk): items['Resale Early'].pk})
     other = Organizer.objects.create(name='Other', slug='other')
     assert not other.sales_channels.filter(identifier='resale').exists()
     new = copy(event, organizer=other)
     assert other.sales_channels.filter(identifier='resale').count() == 1
     assert new.settings.resale_enabled is False
+    channel = other.sales_channels.get(identifier='resale')
+    resale = new.items.get(name='Resale Early')
+    assert resale.all_sales_channels is False
+    assert list(resale.limit_sales_channels.all()) == [channel]
+    assert new.settings.resale_starts is None
+    assert new.settings.resale_ends is None
+
+
+@pytest.mark.django_db
+def test_the_log_holds_the_map_change(logged_in_client, event, items):
+    logged_in_client.post(url(event), form_data(items))
+    entry = event.logentry_set.filter(action_type='pretix.event.settings').latest('pk')
+    assert json.loads(entry.data)['resale_map'] == {
+        str(items['Early'].pk): items['Resale Early'].pk, str(items['Late'].pk): items['Resale Late'].pk,
+    }

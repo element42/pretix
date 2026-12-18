@@ -22,12 +22,12 @@ import json
 
 from django import forms
 from django.core.exceptions import ValidationError
-from django.utils.translation import gettext, gettext_lazy as _
+from django.utils.translation import gettext, gettext_lazy as _, pgettext_lazy
 
 from pretix.control.forms import SplitDateTimeField, SplitDateTimePickerWidget
 
 from .channels import IDENTIFIER
-from .settings import _end, _start, resale_map, turn_on
+from .settings import resale_map, turn_on
 
 MAP_PREFIX = 'tickets_'
 
@@ -55,7 +55,8 @@ def sold_in_resale_channel(event):
 def has_payment_method(event):
     """Whether an active payment method allows the resale channel."""
     for provider in event.get_payment_providers().values():
-        if provider.is_enabled and IDENTIFIER in provider.settings.get(
+        # The free provider takes no payment.
+        if provider.identifier != 'free' and provider.is_enabled and IDENTIFIER in provider.settings.get(
                 '_restrict_to_sales_channels', as_type=list, default=['web']):
             return True
     return False
@@ -83,7 +84,7 @@ class ResaleSettingsForm(forms.Form):
         required=False,
     )
     charge = forms.DecimalField(
-        label=_("Resale charge"),
+        label=pgettext_lazy("settings label", "Resale charge"),
         help_text=_("What the seller's refund is short of the price: the buyer pays the price, the seller "
                     "gets it back less this charge."),
         min_value=0, max_digits=10, decimal_places=2,
@@ -177,8 +178,9 @@ class ResaleSettingsForm(forms.Form):
                     gettext("{ticket} is taken by two resale products.").format(ticket=ticket.name),
                     code='twice',
                 ))
-        starts = data.get('starts') or _start(event)
-        ends = data.get('ends') or _end(event)
+        # An empty field is the event's default, not the saved value.
+        starts = data.get('starts') or event.presale_start
+        ends = data.get('ends') or event.date_to or event.date_from
         if starts and ends and ends <= starts:
             errors.append(ValidationError(_("The resale window must end after it starts."), code='window'))
         if data.get('enabled'):

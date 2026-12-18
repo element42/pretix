@@ -18,6 +18,8 @@
 # You should have received a copy of the GNU Affero General Public License along with this program.  If not, see
 # <https://www.gnu.org/licenses/>.
 #
+import json
+
 from django.contrib import messages
 from django.shortcuts import redirect
 from django.urls import reverse
@@ -81,9 +83,10 @@ class SettingsView(EventSettingsViewMixin, EventPermissionRequiredMixin, FormVie
 
     def form_valid(self, form):
         form.save()
-        self.request.event.log_action('pretix.event.settings', user=self.request.user, data={
-            k: str(form.cleaned_data[k]) for k in form.changed_data if not k.startswith('tickets_')
-        })
+        data = {k: str(form.cleaned_data[k]) for k in form.changed_data if not k.startswith('tickets_')}
+        if any(k.startswith('tickets_') for k in form.changed_data):
+            data['resale_map'] = json.loads(self.request.event.settings.resale_map)
+        self.request.event.log_action('pretix.event.settings', user=self.request.user, data=data)
         messages.success(self.request, _('Your changes have been saved.'))
         return redirect(self.get_success_url())
 

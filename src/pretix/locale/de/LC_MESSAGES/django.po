@@ -41351,6 +41351,7 @@ msgid "Empty: when the event ends, or when it starts when it has no end."
 msgstr "Leer: wenn die Veranstaltung endet, oder wenn sie beginnt, falls sie kein Ende hat."
 
 #: pretix/plugins/resale/forms.py
+msgctxt "settings label"
 msgid "Resale charge"
 msgstr "Weiterverkaufsgebühr"
 
@@ -41439,3 +41440,7 @@ msgstr "Kein Produkt wird im Weiterverkaufskanal verkauft. Legen Sie ein Produkt
 msgid "Window and charge"
 msgstr "Zeitraum und Gebühr"
 
+
+#: pretix/plugins/resale/signals.py
+msgid "Resale charge"
+msgstr "Weiterverkaufsgebühr"

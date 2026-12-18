@@ -86,13 +86,21 @@ def copy_settings(sender, other, item_map, tax_map, **kwargs):
     point at the copied products and tax rule (an entry whose products were
     not copied goes), its organiser has the resale channel, and resale is
     off until it is turned on there."""
-    ensure_channel(sender.organizer)
+    channel = ensure_channel(sender.organizer)
     mapping = {
         str(item_map[ticket].pk): item_map[resale].pk
         for ticket, resale in resale_map(other).items()
         if ticket != resale and ticket in item_map and resale in item_map
     }
     sender.settings.resale_map = json.dumps(mapping)
+    # A copy into another organiser: its resale products are sold in its resale channel only, as
+    # the settings page needs, and the window belongs to the old dates.
+    for item in sender.items.filter(pk__in={int(resale) for resale in mapping.values()}):
+        item.all_sales_channels = False
+        item.save(update_fields=['all_sales_channels'])
+        item.limit_sales_channels.set([channel])
+    sender.settings.delete('resale_starts')
+    sender.settings.delete('resale_ends')
     rule = tax_map.get(other.settings.resale_charge_tax_rule)
     if rule:
         sender.settings.resale_charge_tax_rule = rule.pk

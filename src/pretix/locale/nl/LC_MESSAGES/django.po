@@ -40572,8 +40572,13 @@ msgid "Empty: when the event ends, or when it starts when it has no end."
 msgstr "Leeg: als het evenement eindigt, of als het begint wanneer het geen einde heeft."
 
 #: pretix/plugins/resale/forms.py
+msgctxt "settings label"
 msgid "Resale charge"
 msgstr "Doorverkoopkosten"
+
+#: pretix/plugins/resale/signals.py
+msgid "Resale charge"
+msgstr "doorverkoopkosten"
 
 #: pretix/plugins/resale/forms.py
 msgid "What the seller's refund is short of the price: the buyer pays the price, the seller gets it back less this charge."
