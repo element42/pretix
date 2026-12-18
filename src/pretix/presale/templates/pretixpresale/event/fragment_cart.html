@@ -120,7 +120,11 @@
                         <dd class="text-danger">
                             <span class="fa fa-ban fa-fw text-danger" aria-hidden="true"></span>
                             <strong>
-                                {% trans "This ticket is blocked." %}
+                                {% if line.blocked_display_reasons %}
+                                    {{ line.blocked_display_reasons|join:", " }}
+                                {% else %}
+                                    {% trans "This ticket is blocked." %}
+                                {% endif %}
                             </strong>
                         </dd>
                     </div>

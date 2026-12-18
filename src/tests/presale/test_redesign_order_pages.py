@@ -125,7 +125,7 @@ class OrderPagesTest(BaseOrdersTest):
         with scopes_disabled():
             v = self.event.vouchers.create(code='SPRING')
             self.ticket_pos.voucher = v
-            self.ticket_pos.blocked = ['admin']
+            self.ticket_pos.blocked = ['unexplained']
             self.ticket_pos.save()
         row = self.page(self.order_url()).select_one('main section.rows .row')
         assert 'SPRING' in row.get_text()

@@ -2701,6 +2701,16 @@ class OrderPosition(AbstractPosition):
         return reasons
 
     @property
+    def blocked_display_reasons(self) -> list:
+        """
+        The reasons a plugin gives for this ticket being blocked, in words a
+        ticket holder can read. Blocks no plugin explains are left out.
+        """
+        if not self.blocked:
+            return []
+        return [r for b, r in self.blocked_reasons.items() if str(r) != b]
+
+    @property
     def can_modify_answers(self) -> bool:
         """
         ``True`` if the user can change the question answers / attendee names that are
