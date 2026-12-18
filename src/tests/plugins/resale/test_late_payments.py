@@ -35,6 +35,7 @@ from pretix.base.models import (
     Event, Order, OrderPayment, OrderPosition, OrderRefund, Organizer,
 )
 from pretix.base.models.items import Quota
+from pretix.base.notifications import get_all_notification_types
 from pretix.base.payment import PaymentException
 from pretix.base.signals import periodic_task
 from pretix.plugins.resale import signals as resale_signals
@@ -314,7 +315,7 @@ def test_periodic_receiver_logs_a_failing_reconcile_and_still_refunds_late(event
 
 
 @pytest.mark.django_db
-def test_an_order_with_a_failed_refund_and_a_late_payment_is_left_to_the_organiser(event, item, caplog):
+def test_an_order_with_a_failed_refund_and_a_late_payment_is_left_to_the_organiser(event, item):
     order = expired_order(event, item, status=Order.STATUS_CANCELED)
     first = order.payments.get()
     first.state = OrderPayment.PAYMENT_STATE_CONFIRMED
@@ -325,12 +326,11 @@ def test_an_order_with_a_failed_refund_and_a_late_payment_is_left_to_the_organis
     )
     order.payments.create(provider=PROVIDER, amount=Decimal('10.00'), state=OrderPayment.PAYMENT_STATE_CONFIRMED)
     djmail.outbox = []
-    with caplog.at_level(logging.WARNING):
-        assert refund_late_payments(now()) == 0
+    assert refund_late_payments(now()) == 0
     assert order.refunds.count() == 1
     assert not logged(order, 'late_payment_refunded').exists()
     assert not djmail.outbox
-    assert 'left for the organiser' in caplog.text
+    assert logged(order, 'late_payment_left').count() == 1
 
 
 @pytest.mark.django_db
@@ -340,3 +340,111 @@ def test_a_plain_late_payment_is_refunded_for_exactly_its_amount(event, item):
     assert refund_late_payments(now()) == 1
     assert order.refunds.get().amount == Decimal('12.34')
     assert order.refunds.get().payment == order.payments.get()
+
+
+@pytest.mark.django_db
+def test_failed_late_refund_reaches_the_organiser(event, item):
+    order = pay_late(expired_order(event, item))
+    order.payments.update(provider='manual')
+    assert refund_late_payments(now()) == 1
+    order = reload(order)
+    assert order.status == Order.STATUS_CANCELED
+    assert requested(order).count() == 1
+    assert logged(order, 'late_payment_refunded').count() == 1
+    # The organiser has been told once: the next run does not try again.
+    assert refund_late_payments(now()) == 0
+    assert requested(order).count() == 1
+    assert logged(order, 'late_payment_refunded').count() == 1
+
+
+def late_payment(order, at=None, **kwargs):
+    return order.payments.create(
+        provider=PROVIDER, amount=Decimal('19.50'), state=OrderPayment.PAYMENT_STATE_CONFIRMED,
+        payment_date=at, **kwargs,
+    )
+
+
+@pytest.mark.django_db
+def test_a_half_created_gone_refund_is_left_alone(event, item):
+    """Two payments before the "gone" entry, a refund row for one: the gone
+    path is still at work."""
+    order = gone_order(event, item)
+    other = late_payment(order, now() - timedelta(hours=1))
+    order.refunds.create(
+        payment=order.payments.exclude(pk=other.pk).get(), provider=PROVIDER, amount=Decimal('19.50'),
+        state=OrderRefund.REFUND_STATE_DONE, source=OrderRefund.REFUND_SOURCE_BUYER,
+    )
+    late_payment(order, now() + timedelta(minutes=1))
+    assert refund_late_payments(after_the_margin()) == 0
+    assert order.refunds.count() == 1
+    assert not logged(order, 'late_payment_refunded').exists()
+
+
+@pytest.mark.django_db
+def test_a_gone_order_younger_than_the_margin_is_left_alone(event, item):
+    order = gone_order(event, item)
+    order.refunds.create(
+        payment=order.payments.get(), provider=PROVIDER, amount=Decimal('19.50'),
+        state=OrderRefund.REFUND_STATE_DONE, source=OrderRefund.REFUND_SOURCE_BUYER,
+    )
+    late_payment(order, now() + timedelta(minutes=1))
+    assert refund_late_payments(now()) == 0
+    assert not logged(order, 'late_payment_refunded').exists()
+    assert refund_late_payments(after_the_margin()) == 1
+    assert order.refunds.count() == 2
+
+
+@pytest.mark.django_db
+def test_a_payment_without_a_date_counts_by_its_creation(event, item):
+    order = gone_order(event, item)
+    reconcile(after_the_margin())
+    later = late_payment(order)
+    OrderPayment.objects.filter(pk=later.pk).update(created=now() + timedelta(minutes=1))
+    assert refund_late_payments(after_the_margin()) == 1
+    assert [e.parsed_data['payment'] for e in logged(reload(order), 'late_payment_refunded')] == [later.local_id]
+    # A dateless payment created before the "gone" entry stays with the gone path.
+    order2 = gone_order(event, item, code='LATE2')
+    early = late_payment(order2)
+    OrderPayment.objects.filter(pk=early.pk).update(created=now() - timedelta(hours=2))
+    reconcile(after_the_margin())
+    assert refund_late_payments(after_the_margin()) == 0
+    assert not logged(reload(order2), 'late_payment_refunded').exists()
+
+
+@pytest.mark.django_db
+def test_two_runs_give_one_entry_and_one_notification_for_an_order_left_to_the_organiser(event, item):
+    order = expired_order(event, item, status=Order.STATUS_CANCELED)
+    first = order.payments.get()
+    first.state = OrderPayment.PAYMENT_STATE_CONFIRMED
+    first.save()
+    order.refunds.create(
+        payment=first, provider=PROVIDER, amount=Decimal('19.50'), state=OrderRefund.REFUND_STATE_FAILED,
+        source=OrderRefund.REFUND_SOURCE_BUYER,
+    )
+    late_payment(order, now())
+    locked = []
+    real = handover._refund_late
+    monkey = pytest.MonkeyPatch()
+    monkey.setattr(handover, '_refund_late', lambda *a: locked.append(a) or real(*a))
+    try:
+        assert refund_late_payments(now()) == 0
+        assert refund_late_payments(now()) == 0
+    finally:
+        monkey.undo()
+    entry = logged(order, 'late_payment_left').get()
+    assert entry.action_type in get_all_notification_types(event)
+    # The second run does not even lock the order.
+    assert len(locked) == 1
+
+
+@pytest.mark.django_db
+def test_orders_with_nothing_late_are_not_locked(event, item, monkeypatch):
+    """A payment that carries the marker, and a payment before the "gone" entry."""
+    marked = expired_order(event, item, status=Order.STATUS_CANCELED)
+    marked.payments.update(state=OrderPayment.PAYMENT_STATE_CONFIRMED, provider='manual')
+    assert refund_late_payments(now()) == 1
+    gone_order(event, item, code='LATE2')
+    locked = []
+    monkeypatch.setattr(handover, '_refund_late', lambda *a: locked.append(a) or 0)
+    assert refund_late_payments(after_the_margin()) == 0
+    assert locked == []

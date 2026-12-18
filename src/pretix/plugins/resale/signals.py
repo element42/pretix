@@ -76,6 +76,10 @@ def register_notifications(sender, **kwargs):
             sender, HANDOVER_FAILED, _('Resale: hand-over failed'),
             _('Resale: the hand-over for order {order.code} failed'),
         ),
+        ParametrizedOrderNotificationType(
+            sender, handover.LATE_LEFT, _('Resale: late payment left for the organiser'),
+            _('Resale: a late payment for order {order.code} needs a manual refund'),
+        ),
     )
 
 
@@ -106,6 +110,7 @@ def register_resale_shredder(sender, **kwargs):
                                          'and the payment refunded.'))
 @log_entry_types.new(PLUGIN + '.seller_cancelled_after_sale',
                      _('Resale: the seller cancelled the order after the ticket was sold.'))
+@log_entry_types.new(PLUGIN + '.late_payment_left', _('Resale: a late payment was left for the organiser to refund.'))
 @log_entry_types.new(PLUGIN + '.refund_retried', _('Resale: the refund of the cancelled order was retried.'))
 class ResaleLogEntryType(OrderLogEntryType):
     pass
