@@ -23,31 +23,38 @@ seller gets the ticket's price minus the resale charge back.
 
 The hand-over zeroed the sold ticket and added the charge as a fee, so the
 seller's order owes the refund: its pending sum is the refund, negative.
-`refund` pays it through pretix's automatic refunds in three steps:
+`refund` pays it through pretix's automatic refunds, as `_try_auto_refund`
+does, in three steps:
 
-1. Under the offer's row lock (skipped while another run holds it) and the
-   seller's order's, the offer goes from `sold` to `refunding`, committed
-   before any money moves. An order that no longer owes the refund (an
-   organiser refunded by hand, say) makes it `refund_failed` instead.
-2. In a second transaction that holds the offer's row lock again, the
-   refunds are proposed, created and run, and the offer becomes `refunded`
-   or `refund_failed`. While it moves money, another run skips the offer.
-3. The "refunded" email follows the commit.
+1. One transaction: the offer is taken under its row lock (skipped while
+   another run holds it), then the seller's ticket and order. Still `sold`,
+   due and owed (an organiser may have refunded by hand), it becomes
+   `refunding` with the time, and the refunds are created from
+   `propose_auto_refunds`. That commits before any money moves, so the
+   record of each refund is there before the provider pays.
+2. Outside any transaction, the provider runs each refund. A provider error
+   marks that refund failed, as pretix does.
+3. One transaction: under the offer's lock, refunds all in transit or done
+   and adding up to the amount make it `refunded`, with the "refunded"
+   email after the commit; anything else makes it `refund_failed`.
 
-An offer a run finds in `refunding` and can lock is left from a process that
-died after step 1, maybe after the provider accepted: it is reported as
-`refund_failed`, never refunded again. A `refund_failed` offer is not
-retried, and each failure is reported once: the seller's order logs
-`…refund_failed`, which notifies the organiser."""
+An offer a run finds `refunding` longer than `REFUND_MARGIN` is left from a
+process that died, maybe after the provider paid: it is reported as
+`refund_failed`, its refunds there for the organiser to check, and never
+refunded again. A younger one is left alone, as its refund may be running.
+A `refund_failed` offer is not retried, and each failure is reported once:
+the seller's order logs `…refund_failed`, which notifies the organiser.
+
+Every step has to commit for real, so `refund_due` and `refund` refuse to
+run inside a caller's transaction."""
 import logging
 from decimal import Decimal
 
-from django.contrib.contenttypes.models import ContentType
 from django.db import transaction
 from django.utils.timezone import now
 from django_scopes import scopes_disabled
 
-from pretix.base.models import Event, LogEntry, Order, OrderRefund
+from pretix.base.models import Event, Order, OrderPosition, OrderRefund
 from pretix.base.payment import PaymentException
 from pretix.helpers.database import OF_SELF
 
@@ -55,6 +62,7 @@ from ..models import ResaleOffer
 from ..settings import MAIL_REFUNDED
 from ..webhooks import REFUND_FAILED
 from . import offers
+from .handover import REFUND_MARGIN
 
 logger = logging.getLogger(__name__)
 
@@ -74,17 +82,17 @@ FAILED_LATER_REASON = 'failed_later'
 ERROR = 'error'
 
 
-class _Failed(Exception):
-    def __init__(self, reason, detail=''):
-        super().__init__(detail or reason)
-        self.reason = reason
-        self.detail = detail
+def _outside_transactions():
+    """Raises RuntimeError inside a caller's atomic block, where nothing
+    would commit before the money moves: a durable block refuses to nest."""
+    with transaction.atomic(durable=True):
+        pass
 
 
-def _lock(pk, state):
-    """The offer in `state`, its row locked, or None when another run holds
-    it or its state moved on."""
-    return ResaleOffer.objects.select_for_update(skip_locked=True, of=OF_SELF).select_related(
+def _lock(pk, state, skip_locked=True):
+    """The offer in `state`, its row locked, or None when its state moved on
+    or, with `skip_locked`, another run holds it."""
+    return ResaleOffer.objects.select_for_update(skip_locked=skip_locked, of=OF_SELF).select_related(
         'position__order__event',
     ).filter(pk=pk, state=state).first()
 
@@ -104,33 +112,31 @@ def _fail(offer, reason, detail='', **extra):
     _report(offer, reason, detail, **extra)
 
 
-def _start(pk):
-    """Step 1: `sold` to `refunding`, committed. Returns whether the money
-    is to move."""
-    with transaction.atomic():
+def _refund_ids(offer):
+    return sorted(offer.refunds.values_list('pk', flat=True))
+
+
+def _start(pk, now_dt):
+    """Step 1: `sold` to `refunding`, with the refunds created, committed.
+    Returns the refunds to run, or None."""
+    with transaction.atomic(durable=True):
         offer = _lock(pk, ResaleOffer.STATE_SOLD)
-        if offer is None:
-            return False
-        # The offer before the order, as the hand-over locks them.
-        order = Order.objects.select_for_update(of=OF_SELF).get(pk=offer.position.order_id)
-        if order.pending_sum > -offer.refund_amount:
+        if offer is None or offer.refund_due is None or offer.refund_due > now_dt:
+            return None
+        # The ticket before the order, as the hand-over and a scan lock them.
+        OrderPosition.all.select_for_update(of=OF_SELF).filter(pk=offer.position_id).first()
+        order = Order.objects.select_for_update(of=OF_SELF).select_related('event').get(pk=offer.position.order_id)
+        amount = offer.refund_amount
+        if order.pending_sum > -amount:
             _fail(offer, NOT_OWED, pending_sum=str(order.pending_sum))
-            return False
-        offer.state = ResaleOffer.STATE_REFUNDING
-        offer.save(update_fields=['state'])
-    return True
-
-
-def _run(order, amount):
-    """Proposes, creates and runs the refunds of `amount`, each as pretix's
-    automatic refund does. Returns the refunds; raises _Failed unless every
-    one ends in transit or done."""
-    proposals = order.propose_auto_refunds(amount)
-    if sum(proposals.values(), Decimal('0.00')) != amount:
-        raise _Failed(NO_FULL_PROPOSAL, 'proposed {}'.format(sum(proposals.values(), Decimal('0.00'))))
-    made = []
-    for payment, value in proposals.items():
-        with transaction.atomic():
+            return None
+        proposals = order.propose_auto_refunds(amount)
+        proposed = sum(proposals.values(), Decimal('0.00'))
+        if proposed != amount:
+            _fail(offer, NO_FULL_PROPOSAL, 'proposed {}'.format(proposed))
+            return None
+        made = []
+        for payment, value in proposals.items():
             r = order.refunds.create(
                 payment=payment, source=OrderRefund.REFUND_SOURCE_ADMIN, state=OrderRefund.REFUND_STATE_CREATED,
                 amount=value, comment=COMMENT, provider=payment.provider,
@@ -139,55 +145,75 @@ def _run(order, amount):
                 'local_id': r.local_id,
                 'provider': r.provider,
             })
-        made.append(r)
+            made.append(r)
+        offer.refunds.add(*made)
+        offer.state = ResaleOffer.STATE_REFUNDING
+        offer.refund_started = now()
+        offer.save(update_fields=['state', 'refund_started'])
+    return made
+
+
+def _execute(made):
+    """Step 2, outside any transaction: the provider runs each refund.
+    Returns the errors, as text."""
+    errors = []
+    for r in made:
         try:
             r.payment_provider.execute_refund(r)
         except PaymentException as e:
             with transaction.atomic():
                 r.state = OrderRefund.REFUND_STATE_FAILED
                 r.save()
-                order.log_action('pretix.event.order.refund.failed', {
+                r.order.log_action('pretix.event.order.refund.failed', {
                     'local_id': r.local_id,
                     'provider': r.provider,
                     'error': str(e),
                 })
-            raise _Failed(PROVIDER_FAILED, str(e))
-        r.refresh_from_db()
-        if r.state not in SUCCEEDED:
-            raise _Failed(NOT_COMPLETED, 'refund {} is {}'.format(r.full_id, r.state))
-    return made
+            errors.append(str(e))
+        except Exception as e:
+            # Not a refusal: the refund keeps its state for the organiser.
+            logger.exception('The resale refund %s failed', r.full_id)
+            errors.append('{}: {}'.format(type(e).__name__, e))
+    return errors
 
 
-def _pay(pk):
-    """Step 2: moves the money under the offer's lock. Returns the refunded
-    offer, or None."""
-    with transaction.atomic():
-        offer = _lock(pk, ResaleOffer.STATE_REFUNDING)
+def _finish(pk, errors):
+    """Step 3: `refunded` when every refund is in transit or done and they
+    add up to the amount, else `refund_failed`. Returns the refunded offer,
+    or None."""
+    with transaction.atomic(durable=True):
+        offer = _lock(pk, ResaleOffer.STATE_REFUNDING, skip_locked=False)
         if offer is None:
             return None
-        order = offer.position.order
-        try:
-            made = _run(order, offer.refund_amount)
-        except _Failed as e:
-            # The refunds made stay, with their states.
-            _fail(offer, e.reason, e.detail)
+        refunds = list(offer.refunds.all())
+        ids = sorted(r.pk for r in refunds)
+        if errors:
+            _fail(offer, PROVIDER_FAILED, '; '.join(errors), refunds=ids)
+            return None
+        total = sum((r.amount for r in refunds), Decimal('0.00'))
+        if total != offer.refund_amount or any(r.state not in SUCCEEDED for r in refunds):
+            _fail(offer, NOT_COMPLETED, ', '.join('{} {}'.format(r.full_id, r.state) for r in refunds), refunds=ids)
             return None
         offer.state = ResaleOffer.STATE_REFUNDED
         offer.refunded_at = now()
         offer.save(update_fields=['state', 'refunded_at'])
-        order.log_action(REFUNDED, data=offers._log_data(offer, refunds=[r.pk for r in made]))
+        offer.position.order.log_action(REFUNDED, data=offers._log_data(offer, refunds=ids))
     return offer
 
 
-def refund(offer):
-    """Refunds the `sold` offer's seller (module docstring). It never
-    raises: a failure after the offer was taken makes it `refund_failed`,
-    reported once."""
+def refund(offer, now_dt=None):
+    """Refunds the `sold` offer's seller once it is due by `now_dt` (module
+    docstring). Raises RuntimeError inside a caller's transaction; otherwise
+    it never raises. A failure before any refund was made leaves the offer
+    `sold`, for the next run; after, it becomes `refund_failed`, reported
+    once."""
+    _outside_transactions()
     pk = offer.pk
     try:
-        if not _start(pk):
+        made = _start(pk, now_dt or now())
+        if made is None:
             return
-        done = _pay(pk)
+        done = _finish(pk, _execute(made))
     except Exception as e:
         logger.exception('The resale refund of offer %s failed', pk)
         _fail_left(pk, e)
@@ -200,26 +226,30 @@ def refund(offer):
 
 
 def _fail_left(pk, error):
-    """An offer whose refund broke off: reported, unless it is still `sold`
-    (no money moved, the next run tries again)."""
+    """An offer whose refund broke off after its refunds were made: reported
+    now, not after the margin."""
     try:
-        with transaction.atomic():
+        with transaction.atomic(durable=True):
             offer = _lock(pk, ResaleOffer.STATE_REFUNDING)
             if offer is not None:
-                _fail(offer, ERROR, '{}: {}'.format(type(error).__name__, error))
+                _fail(offer, ERROR, '{}: {}'.format(type(error).__name__, error), refunds=_refund_ids(offer))
     except Exception:
         logger.exception('Could not report the failed resale refund of offer %s', pk)
 
 
-def _report_left_refunding(event):
-    """Offers left `refunding` by a process that died: reported, not
-    refunded again. One that a running refund holds is skipped."""
-    for pk in ResaleOffer.objects.filter(event=event, state=ResaleOffer.STATE_REFUNDING).values_list('pk', flat=True):
+def _report_left_refunding(event, now_dt):
+    """Offers `refunding` since before the margin, left by a process that
+    died: reported, not refunded again. A younger one may be refunding right
+    now and is left alone."""
+    left = ResaleOffer.objects.filter(
+        event=event, state=ResaleOffer.STATE_REFUNDING, refund_started__lt=now_dt - REFUND_MARGIN,
+    ).values_list('pk', flat=True)
+    for pk in left:
         try:
-            with transaction.atomic():
+            with transaction.atomic(durable=True):
                 offer = _lock(pk, ResaleOffer.STATE_REFUNDING)
                 if offer is not None:
-                    _fail(offer, LEFT_REFUNDING)
+                    _fail(offer, LEFT_REFUNDING, refunds=_refund_ids(offer))
         except Exception:
             logger.exception('Could not report the resale offer %s left refunding', pk)
 
@@ -227,26 +257,17 @@ def _report_left_refunding(event):
 def _report_failed_later(event):
     """`refunded` offers whose refund has since failed or been cancelled at
     the provider become `refund_failed`, reported once."""
-    order_type = ContentType.objects.get_for_model(Order)
-    refunds_of = {}
-    for entry in LogEntry.objects.filter(event=event, content_type=order_type, action_type=REFUNDED):
-        data = entry.parsed_data
-        if data.get('offer') is not None:
-            refunds_of[data['offer']] = data.get('refunds', [])
-    failed = set(OrderRefund.objects.filter(
-        pk__in=[r for rs in refunds_of.values() for r in rs], state__in=FAILED_LATER,
-    ).values_list('pk', flat=True))
-    if not failed:
-        return
-    for pk, refunds in refunds_of.items():
-        gone = sorted(failed.intersection(refunds))
-        if not gone:
-            continue
+    failed = {}
+    for offer_pk, refund_pk in OrderRefund.objects.filter(
+        resale_offers__event=event, resale_offers__state=ResaleOffer.STATE_REFUNDED, state__in=FAILED_LATER,
+    ).values_list('resale_offers', 'pk'):
+        failed.setdefault(offer_pk, []).append(refund_pk)
+    for pk, refunds in sorted(failed.items()):
         try:
-            with transaction.atomic():
+            with transaction.atomic(durable=True):
                 offer = _lock(pk, ResaleOffer.STATE_REFUNDED)
                 if offer is not None:
-                    _fail(offer, FAILED_LATER_REASON, refunds=gone)
+                    _fail(offer, FAILED_LATER_REASON, refunds=sorted(refunds))
         except Exception:
             logger.exception('Could not report the failed refund of resale offer %s', pk)
 
@@ -254,15 +275,16 @@ def _report_failed_later(event):
 def refund_due(now_dt):
     """Refunds every `sold` offer whose grace days have passed by `now_dt`,
     each on its own, and reports offers left `refunding` and refunds that
-    failed later."""
+    failed later. Raises RuntimeError inside a caller's transaction."""
+    _outside_transactions()
     with scopes_disabled():
         for event in Event.objects.filter(plugins__contains=PLUGIN):
             if PLUGIN not in event.get_plugins():
                 continue
-            _report_left_refunding(event)
+            _report_left_refunding(event, now_dt)
             _report_failed_later(event)
             due = ResaleOffer.objects.filter(
                 event=event, state=ResaleOffer.STATE_SOLD, refund_due__lte=now_dt,
             ).order_by('refund_due', 'pk')
             for offer in due:
-                refund(offer)
+                refund(offer, now_dt)

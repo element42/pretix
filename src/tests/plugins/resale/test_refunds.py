@@ -31,7 +31,7 @@ import pytest
 from django.conf import settings as django_settings
 from django.core import mail as djmail
 from django.core.cache import cache
-from django.db import connection
+from django.db import connection, transaction
 from django.utils.timezone import now
 from django_scopes import scope, scopes_disabled
 from tests.testdummy.payment import DummyPartialRefundablePaymentProvider
@@ -45,7 +45,7 @@ from pretix.base.signals import periodic_task
 from pretix.plugins.resale.channels import ensure_channel
 from pretix.plugins.resale.models import ResaleOffer
 from pretix.plugins.resale.services.offers import offer
-from pretix.plugins.resale.services.refunds import refund_due
+from pretix.plugins.resale.services.refunds import refund, refund_due
 from pretix.plugins.resale.settings import turn_on
 
 PLUGIN = 'pretix.plugins.resale'
@@ -257,9 +257,10 @@ def test_one_failing_offer_does_not_stop_the_others(event, ticket, resale_item, 
 
 
 @pytest.mark.django_db
-def test_one_offer_raising_does_not_stop_the_others(event, ticket, resale_item, provider, monkeypatch):
-    """Not a refusal but an error: the offer taken is reported, the next one
-    refunded."""
+def test_error_before_any_refund_leaves_the_offer_for_the_next_run(event, ticket, resale_item, provider,
+                                                                   monkeypatch):
+    """An error before a refund was made moves no money: the offer stays
+    sold for the next run, and the next offer is refunded."""
     first = sold(event, ticket, resale_item, 'SELL1')
     second = sold(event, ticket, resale_item, 'SELL2')
     real = Order.propose_auto_refunds
@@ -271,9 +272,60 @@ def test_one_offer_raising_does_not_stop_the_others(event, ticket, resale_item, 
 
     monkeypatch.setattr(Order, 'propose_auto_refunds', propose)
     refund_due(LATER())
-    assert reload(first).state == ResaleOffer.STATE_REFUND_FAILED
-    assert 'boom' in failures(first).get().parsed_data['error']
+    assert reload(first).state == ResaleOffer.STATE_SOLD
+    assert not seller_order(first).refunds.exists()
     assert reload(second).state == ResaleOffer.STATE_REFUNDED
+
+    monkeypatch.undo()
+    monkeypatch.setattr(DummyPartialRefundablePaymentProvider, 'execute_refund', lambda self, r: r.done())
+    refund_due(LATER())
+    assert reload(first).state == ResaleOffer.STATE_REFUNDED
+
+
+@pytest.mark.django_db
+def test_provider_error_that_is_no_refusal_is_reported(event, ticket, resale_item, provider, monkeypatch):
+    first = sold(event, ticket, resale_item, 'SELL1')
+    second = sold(event, ticket, resale_item, 'SELL2')
+
+    def execute_refund(self, r):
+        if r.order.code == 'SELL1':
+            raise RuntimeError('boom')
+        r.done()
+
+    monkeypatch.setattr(DummyPartialRefundablePaymentProvider, 'execute_refund', execute_refund)
+    refund_due(LATER())
+    assert reload(first).state == ResaleOffer.STATE_REFUND_FAILED
+    entry = failures(first).get()
+    assert 'boom' in entry.parsed_data['error']
+    # The refund made stays, for the organiser to check at the provider.
+    r = seller_order(first).refunds.get()
+    assert r.state == OrderRefund.REFUND_STATE_CREATED
+    assert entry.parsed_data['refunds'] == [r.pk]
+    assert reload(second).state == ResaleOffer.STATE_REFUNDED
+
+
+@pytest.mark.django_db
+def test_refund_is_committed_before_the_provider_runs(event, ticket, resale_item, provider, monkeypatch):
+    """The provider runs outside any transaction, after the refund and the
+    `refunding` state are recorded."""
+    o = sold(event, ticket, resale_item, 'SELL1')
+    seen = []
+
+    def execute_refund(self, r):
+        seen.append((
+            [a for a in connection.atomic_blocks if not a._from_testcase],
+            ResaleOffer.objects.get(pk=o.pk).state,
+            OrderRefund.objects.get(pk=r.pk).state,
+        ))
+        r.done()
+
+    monkeypatch.setattr(DummyPartialRefundablePaymentProvider, 'execute_refund', execute_refund)
+    refund_due(LATER())
+    assert seen == [([], ResaleOffer.STATE_REFUNDING, OrderRefund.REFUND_STATE_CREATED)]
+    o = reload(o)
+    assert o.state == ResaleOffer.STATE_REFUNDED
+    assert list(o.refunds.all()) == list(seller_order(o).refunds.all())
+    assert o.refund_started is not None
 
 
 @pytest.mark.django_db
@@ -299,9 +351,17 @@ def test_offer_left_refunding_is_reported_not_retried(event, ticket, resale_item
     """A process died after the offer became `refunding`, maybe after the
     provider accepted: the next run reports it and moves no money."""
     o = sold(event, ticket, resale_item, 'SELL1')
-    ResaleOffer.objects.filter(pk=o.pk).update(state=ResaleOffer.STATE_REFUNDING)
-    refund_due(LATER())
-    refund_due(LATER())
+    started = now()
+    ResaleOffer.objects.filter(pk=o.pk).update(
+        state=ResaleOffer.STATE_REFUNDING, refund_started=started, refund_due=started - timedelta(days=1),
+    )
+    # Younger than the margin, the refund may be running: left alone.
+    refund_due(started + timedelta(minutes=9))
+    assert reload(o).state == ResaleOffer.STATE_REFUNDING
+    assert not failures(o).exists()
+
+    refund_due(started + timedelta(minutes=11))
+    refund_due(started + timedelta(minutes=12))
     assert reload(o).state == ResaleOffer.STATE_REFUND_FAILED
     assert not seller_order(o).refunds.exists()
     assert provider.calls == []
@@ -360,18 +420,101 @@ def test_periodic_task_never_raises(event, ticket, resale_item, provider, monkey
     periodic_task.send(sender=None)
 
 
+@pytest.mark.django_db(transaction=True)
+def test_refund_refuses_to_run_inside_a_transaction(event, ticket, resale_item, provider):
+    """Nothing would commit before the money moves: inside a caller's
+    transaction, refund_due and refund raise and change nothing."""
+    with scopes_disabled():
+        o = sold(event, ticket, resale_item, 'SELL1')
+        ResaleOffer.objects.filter(pk=o.pk).update(refund_due=now() - timedelta(minutes=1))
+        with transaction.atomic():
+            with pytest.raises(RuntimeError):
+                refund_due(now())
+            with pytest.raises(RuntimeError):
+                refund(reload(o))
+        assert reload(o).state == ResaleOffer.STATE_SOLD
+        assert not seller_order(o).refunds.exists()
+        assert provider.calls == []
+
+        refund_due(now())
+        assert reload(o).state == ResaleOffer.STATE_REFUNDED
+
+
 # Concurrency, on PostgreSQL
 
 HOLD = 1.5
 
 
+def due_now(o):
+    ResaleOffer.objects.filter(pk=o.pk).update(refund_due=now() - timedelta(minutes=1))
+
+
+def race(first_hold):
+    """Runs refund_due(now()) twice: the second run starts once the first
+    has reached `first_hold`. Returns the errors."""
+    errors = []
+
+    def run():
+        try:
+            refund_due(now())
+        except Exception as e:
+            errors.append(e)
+        finally:
+            connection.close()
+
+    first = threading.Thread(target=run)
+    first.start()
+    assert first_hold.wait(30), 'the first run never reached its hold'
+    second = threading.Thread(target=run)
+    second.start()
+    for t in (first, second):
+        t.join(30)
+    assert not first.is_alive() and not second.is_alive()
+    return errors
+
+
+def assert_refunded_once(o, provider):
+    with scopes_disabled():
+        assert reload(o).state == ResaleOffer.STATE_REFUNDED
+        assert seller_order(o).refunds.count() == 1
+        assert provider.calls == ['SELL1']
+        assert not failures(o).exists()
+
+
 @pytest.mark.django_db(transaction=True)
 def test_race_two_runs_refund_once(event, ticket, resale_item, provider, monkeypatch):
-    """A second run while the first moves the money skips the offer: one
-    refund, and no failure reported."""
+    """Two runs take the same offer at once: the second skips the offer the
+    first holds while it makes the refund. One refund, no failure."""
     if 'sqlite3' in django_settings.DATABASES['default']['ENGINE']:
         pytest.skip('the lock needs PostgreSQL (element42/test-postgres.sh)')
-    o = sold(event, ticket, resale_item, 'SELL1')
+    with scopes_disabled():
+        o = sold(event, ticket, resale_item, 'SELL1')
+        due_now(o)
+    holding = threading.Event()
+    real = Order.propose_auto_refunds
+
+    def slow_propose(self, amount, payments=None):
+        # Inside the first transaction, holding the offer's lock.
+        holding.set()
+        time.sleep(HOLD)
+        return real(self, amount, payments)
+
+    monkeypatch.setattr(Order, 'propose_auto_refunds', slow_propose)
+    assert race(holding) == []
+    assert_refunded_once(o, provider)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_race_run_during_the_provider_call_leaves_the_offer_alone(event, ticket, resale_item, provider,
+                                                                  monkeypatch):
+    """A second run arrives after the first committed `refunding` and while
+    the provider runs, holding no lock: the offer is younger than the
+    margin, so it is neither refunded again nor reported."""
+    if 'sqlite3' in django_settings.DATABASES['default']['ENGINE']:
+        pytest.skip('the lock needs PostgreSQL (element42/test-postgres.sh)')
+    with scopes_disabled():
+        o = sold(event, ticket, resale_item, 'SELL1')
+        due_now(o)
     holding = threading.Event()
 
     def slow_refund(self, refund):
@@ -381,27 +524,5 @@ def test_race_two_runs_refund_once(event, ticket, resale_item, provider, monkeyp
         refund.done()
 
     monkeypatch.setattr(DummyPartialRefundablePaymentProvider, 'execute_refund', slow_refund)
-    errors = []
-
-    def run():
-        try:
-            refund_due(LATER())
-        except Exception as e:
-            errors.append(e)
-        finally:
-            connection.close()
-
-    first = threading.Thread(target=run)
-    first.start()
-    assert holding.wait(30), 'the first run never reached the provider'
-    second = threading.Thread(target=run)
-    second.start()
-    for t in (first, second):
-        t.join(30)
-    assert not first.is_alive() and not second.is_alive()
-    assert errors == []
-    with scopes_disabled():
-        assert reload(o).state == ResaleOffer.STATE_REFUNDED
-        assert seller_order(o).refunds.count() == 1
-        assert provider.calls == ['SELL1']
-        assert not failures(o).exists()
+    assert race(holding) == []
+    assert_refunded_once(o, provider)

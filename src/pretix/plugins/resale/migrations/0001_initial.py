@@ -59,10 +59,12 @@ class Migration(migrations.Migration):
                 ('sold_at', models.DateTimeField(null=True)),
                 ('refund_due', models.DateTimeField(null=True)),
                 ('refunded_at', models.DateTimeField(null=True)),
+                ('refund_started', models.DateTimeField(null=True)),
                 ('buyer_position', models.ForeignKey(null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to='pretixbase.orderposition')),
                 ('event', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='resale_offers', to='pretixbase.event')),
                 ('position', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='resale_offers', to='pretixbase.orderposition')),
                 ('resale_item', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='+', to='pretixbase.item')),
+                ('refunds', models.ManyToManyField(related_name='resale_offers', to='pretixbase.orderrefund')),
             ],
             options={
                 'ordering': ('created', 'pk'),

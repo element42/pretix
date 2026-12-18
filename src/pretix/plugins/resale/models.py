@@ -24,7 +24,7 @@ from django.utils.crypto import get_random_string
 from django.utils.translation import gettext_lazy as _
 from django_scopes import ScopedManager
 
-from pretix.base.models import Event, Item, OrderPosition
+from pretix.base.models import Event, Item, OrderPosition, OrderRefund
 
 
 class ResaleOffer(models.Model):
@@ -61,6 +61,12 @@ class ResaleOffer(models.Model):
     buyer_position = models.ForeignKey(OrderPosition, null=True, on_delete=models.SET_NULL, related_name='+')
     refund_due = models.DateTimeField(null=True)
     refunded_at = models.DateTimeField(null=True)
+    # When the offer became `refunding`: a later run reports an offer left
+    # `refunding` only once this is older than a margin.
+    refund_started = models.DateTimeField(null=True)
+    # The seller's refunds made for this offer; their states tell whether it
+    # was refunded, and whether a refund failed later.
+    refunds = models.ManyToManyField(OrderRefund, related_name='resale_offers')
 
     objects = ScopedManager(organizer='event__organizer')
 
