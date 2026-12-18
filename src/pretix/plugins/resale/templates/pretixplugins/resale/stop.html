@@ -1,0 +1,31 @@
+{% extends "pretixpresale/event/base.html" %}
+{% load i18n %}
+{% load eventurl %}
+{% load versioned_static %}
+{% comment %}
+    The stop link of a resale alert. Opening it deletes nothing, as a mail
+    program may open links: the button does.
+{% endcomment %}
+{% block title %}{% trans "Stop resale alerts" %}{% endblock %}
+{% block custom_header %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% versioned_static "pretixplugins/resale/resale.css" %}">
+{% endblock %}
+{% block header %}{% include "pretixpresale/shop/back_to_shop.html" %}{% endblock %}
+{% block content %}
+    <div class="page-title">
+        <h1>{% trans "Stop resale alerts" %}</h1>
+    </div>
+    {% if stopped %}
+        <div class="alert alert-success" role="status">{% trans "You will no longer get emails about resale tickets." %}</div>
+        <p><a href="{% eventurl event "plugins:resale:page" %}">{% trans "Back to the resale page" %}</a></p>
+    {% else %}
+        <form method="post" class="page-form">
+            {% csrf_token %}
+            <div class="panel prose-shop text-sm">
+                <p>{% trans "Stop the emails about tickets offered for resale?" %}</p>
+            </div>
+            <button type="submit" class="btn-main">{% trans "Stop alerts" %}</button>
+        </form>
+    {% endif %}
+{% endblock %}
