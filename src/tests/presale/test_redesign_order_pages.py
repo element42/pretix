@@ -157,6 +157,16 @@ class OrderPagesTest(BaseOrdersTest):
         assert '23.00' in fold.summary.get_text()
         assert not fold.select('form')
 
+    def test_your_information_stands_open(self):
+        self.set_status(Order.STATUS_PAID)
+        doc = self.page(self.order_url())
+        panel = [d for d in doc.select('main details.form-panel')
+                 if d.summary.get_text(strip=True) == 'Your information']
+        assert len(panel) == 1
+        # Open from the start, folding like the panels beside it.
+        assert panel[0].has_attr('open')
+        assert self.order.email in panel[0].get_text()
+
     def test_expired_and_cancelled_order_pages_are_short(self):
         for status, heading in ((Order.STATUS_EXPIRED, 'Order expired'), (Order.STATUS_CANCELED, 'Order canceled')):
             self.set_status(status)

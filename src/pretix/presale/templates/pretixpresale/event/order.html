@@ -11,7 +11,7 @@
     wait for approval) or, once it is closed, one line and a way back to the
     shop; the tickets with their downloads, a button for all of them in one
     file right under them, and the event's date and place;
-    the lines and total, folded; invoices; the buyer's details, folded; and
+    the lines and total, folded; invoices; the buyer's details, open but foldable; and
     the links to change or cancel. Plugins add panels through order_info_top
     and order_info, and buttons to that last row through
     order_position_actions' order_actions. Changing the products bought stays on pretix's own page.
@@ -127,7 +127,7 @@
         <p class="text-sm text-muted">{% trans "You need to select a payment method above before you can request an invoice." %}</p>
     {% endif %}
     {% if order.status == "p" or order.status == "n" %}
-        <details class="form-panel">
+        <details class="form-panel" open>
             <summary>{% trans "Your information" %}</summary>
             {% include "pretixpresale/shop/order_details.html" %}
         </details>
