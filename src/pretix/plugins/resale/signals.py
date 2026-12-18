@@ -40,13 +40,14 @@ from pretix.base.signals import (
     register_sales_channel_types,
 )
 from pretix.control.signals import nav_event_settings
+from pretix.helpers.periodic import minimum_interval
 from pretix.multidomain.urlreverse import eventreverse
 from pretix.presale.signals import front_page_bottom, order_position_actions
 
 from .channels import ResaleSalesChannelType, ensure_channel
 from .models import ResaleOffer
 from .placeholders import placeholders
-from .services import handover, offers
+from .services import handover, offers, refunds
 from .settings import resale_item_ids, resale_map
 from .shredder import ResaleAlertShredder
 from .webhooks import HANDOVER_FAILED, REFUND_FAILED, webhook_events
@@ -100,7 +101,6 @@ def register_resale_shredder(sender, **kwargs):
 @log_entry_types.new(PLUGIN + '.bought', _('Resale: the ticket was bought through resale.'))
 @log_entry_types.new(PLUGIN + '.late_payment_refunded', _('Resale: a late payment was refunded.'))
 @log_entry_types.new(PLUGIN + '.refunded', _('Resale: the seller was refunded.'))
-@log_entry_types.new(REFUND_FAILED, _('Resale: the refund failed.'))
 @log_entry_types.new(HANDOVER_FAILED, _('Resale: the hand-over failed.'))
 @log_entry_types.new(PLUGIN + '.gone', _('Resale: the ticket was no longer available, the order was cancelled '
                                          'and the payment refunded.'))
@@ -109,6 +109,15 @@ def register_resale_shredder(sender, **kwargs):
 @log_entry_types.new(PLUGIN + '.refund_retried', _('Resale: the refund of the cancelled order was retried.'))
 class ResaleLogEntryType(OrderLogEntryType):
     pass
+
+
+@log_entry_types.new(REFUND_FAILED, _('Resale: the refund failed.'))
+class RefundFailedLogEntryType(OrderLogEntryType):
+    """A failed refund; one that could not start is retried, and says so."""
+    def display(self, logentry, data):
+        if data.get('reason') == refunds.ERROR_RETRYING:
+            return _('Resale: the refund could not start and will be retried.')
+        return super().display(logentry, data)
 
 
 @receiver(nav_event_settings, dispatch_uid='resale_nav_settings')
@@ -337,6 +346,17 @@ def on_periodic_task(sender, **kwargs):
         handover.reconcile(now())
     except Exception:
         logger.exception('Resale step periodic_task failed')
+
+
+@receiver(periodic_task, dispatch_uid='resale_refund_due')
+@minimum_interval(minutes_after_success=5)
+def on_periodic_refund(sender, **kwargs):
+    """Refunds the sellers whose grace days have passed (services/refunds.py).
+    The interval is a courtesy; each offer's row lock is the guard."""
+    try:
+        refunds.refund_due(now())
+    except Exception:
+        logger.exception('Resale step refund_due failed')
 
 
 def resale_page_url(event):
