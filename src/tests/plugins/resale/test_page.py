@@ -100,6 +100,11 @@ def make_offers(event, ticket, count, code='SELL'):
         offer(OrderPosition.objects.create(order=order, item=ticket, price=Decimal('19.50')))
 
 
+def buy(item, count=1):
+    """The page's form: the count of one product."""
+    return {'item_%d' % item.pk: str(count)}
+
+
 def soup(response):
     return BeautifulSoup(response.content, 'lxml')
 
@@ -123,7 +128,11 @@ def test_page_lists_resale_products_with_free_count(client, event, ticket, resal
     assert 'Beats only (resale)' in rows[0].select_one('.ticket-name').get_text()
     assert '€19.50' in rows[0].select_one('.ticket-price').get_text()
     assert '2 left' in rows[0].select_one('.ticket-name').get_text()
-    assert rows[0].select_one('form[method=post] button[type=submit]') is not None
+    stepper = rows[0].select_one('.stepper input[type=number]')
+    assert stepper['name'] == 'item_%d' % resale_item.pk
+    assert stepper['max'] == '2'
+    assert soup(r).select_one('form[method=post] button[type=submit]').get_text(strip=True) == 'Proceed to checkout'
+    assert rows[0].select('button') == []
     assert CLOSED not in text(r)
 
 
@@ -164,7 +173,7 @@ def test_event_page_has_no_link_without_a_resale_product(client, event, ticket):
 @pytest.mark.django_db
 def test_add_to_cart_starts_a_resale_cart_and_reaches_checkout(client, event, ticket, resale_item):
     make_offers(event, ticket, 2)
-    r = client.post(ADD, {'item': resale_item.pk})
+    r = client.post(ADD, buy(resale_item))
     assert r.status_code == 302
     assert r['Location'].endswith('/dummy/dummy/checkout/start')
     cart_id, cart = current_cart(client, event)
@@ -178,10 +187,10 @@ def test_add_to_cart_starts_a_resale_cart_and_reaches_checkout(client, event, ti
 
 
 @pytest.mark.django_db
-def test_add_to_cart_takes_one_position_of_the_given_product_only(client, event, ticket, resale_item):
+def test_add_to_cart_takes_only_the_listed_resale_products(client, event, ticket, resale_item):
     make_offers(event, ticket, 2)
-    client.post(ADD, {'item': resale_item.pk, 'item_%d' % ticket.pk: '3'})
-    client.post(ADD, {'item': ticket.pk})
+    client.post(ADD, {**buy(resale_item), 'item_%d' % ticket.pk: '3'})
+    client.post(ADD, {'item_%d' % ticket.pk: '1'})
     assert list(CartPosition.objects.values_list('item_id', flat=True)) == [resale_item.pk]
 
 
@@ -205,7 +214,7 @@ def test_notice_when_web_cart_would_be_replaced(client, event, ticket, resale_it
     assert NOTICE in text(client.get(PAGE))
     # Adding the resale ticket replaces them.
     web_cart = current_cart(client, event)[0]
-    client.post(ADD, {'item': resale_item.pk})
+    client.post(ADD, buy(resale_item))
     assert not CartPosition.objects.filter(cart_id=web_cart).exists()
     assert NOTICE not in text(client.get(PAGE))
 
@@ -219,7 +228,7 @@ def test_closed_outside_the_window(client, event, ticket, resale_item):
     assert CLOSED in text(r)
     assert soup(r).select('.ticket') == []
     assert soup(r).select('form[method=post]') == []
-    r = client.post(ADD, {'item': resale_item.pk})
+    r = client.post(ADD, buy(resale_item))
     assert r.status_code == 302
     assert not CartPosition.objects.exists()
     event.settings.resale_ends = now() + timedelta(days=1)
@@ -235,7 +244,7 @@ def test_closed_while_resale_is_off(client, event, ticket, resale_item):
     assert r.status_code == 200
     assert CLOSED in text(r)
     assert soup(r).select('.ticket') == []
-    client.post(ADD, {'item': resale_item.pk})
+    client.post(ADD, buy(resale_item))
     assert not CartPosition.objects.exists()
 
 
@@ -249,7 +258,7 @@ def test_nothing_to_add_when_no_offer_is_free(client, event, ticket, resale_item
     assert len(rows) == 1
     assert 'Sold out' in rows[0].get_text()
     assert rows[0].select('button') == []
-    r = client.post(ADD, {'item': resale_item.pk}, follow=True)
+    r = client.post(ADD, buy(resale_item), follow=True)
     assert r.status_code == 200
     # The web cart stays, and no resale cart came of it.
     assert current_cart(client, event)[0] == web_cart
@@ -327,7 +336,7 @@ def test_service_fee_applies_to_resale_orders(client, event, ticket, resale_item
     with service_fee():
         assert '1.00' in soup(client.get(PAGE)).select_one('.ticket').get_text()
         assert 'service fee' in soup(client.get(PAGE)).select_one('.ticket').get_text()
-        client.post(ADD, {'item': resale_item.pk})
+        client.post(ADD, buy(resale_item))
         session = client.session
         session['carts'][current_cart(client, event)[0]]['email'] = 'buyer@example.org'
         session.save()
@@ -350,7 +359,7 @@ def test_page_shows_no_fee_line_without_a_fee(client, event, ticket, resale_item
 @pytest.mark.django_db
 def test_resale_checkout_offers_a_payment_method(client, event, ticket, resale_item):
     make_offers(event, ticket, 1)
-    client.post(ADD, {'item': resale_item.pk})
+    client.post(ADD, buy(resale_item))
     session = client.session
     session['carts'][current_cart(client, event)[0]]['email'] = 'buyer@example.org'
     session.save()
@@ -363,7 +372,7 @@ def test_resale_checkout_offers_a_payment_method(client, event, ticket, resale_i
 @pytest.mark.django_db
 def test_adding_a_web_ticket_after_a_resale_ticket_starts_a_web_cart(client, event, ticket, resale_item):
     make_offers(event, ticket, 1)
-    client.post(ADD, {'item': resale_item.pk})
+    client.post(ADD, buy(resale_item))
     resale_cart = current_cart(client, event)[0]
     client.post('/dummy/dummy/cart/add', {'item_%d' % ticket.pk: '1'}, follow=True)
     cart_id, cart = current_cart(client, event)
@@ -408,7 +417,7 @@ def test_closed_when_the_shops_sale_has_ended(client, event, ticket, resale_item
     assert r.status_code == 200
     assert CLOSED in text(r)
     assert soup(r).select('.ticket') == []
-    r = client.post(ADD, {'item': resale_item.pk})
+    r = client.post(ADD, buy(resale_item))
     assert r.status_code == 302
     assert current_cart(client, event)[0] == web_cart
     assert CartPosition.objects.filter(cart_id=web_cart, item=ticket).count() == 1
@@ -437,7 +446,7 @@ def test_a_failed_add_leaves_a_web_cart_not_a_resale_one(client, event, ticket, 
     make_offers(event, ticket, 1)
     client.post('/dummy/dummy/cart/add', {'item_%d' % ticket.pk: '1'}, follow=True)
     with mock.patch('pretix.plugins.resale.views.CartManager.commit', side_effect=CartError('The last one is gone.')):
-        r = client.post(ADD, {'item': resale_item.pk}, follow=True)
+        r = client.post(ADD, buy(resale_item), follow=True)
     assert 'The last one is gone.' in text(r)
     cart_id, cart = current_cart(client, event)
     assert 'sales_channel' not in cart
@@ -470,14 +479,14 @@ def test_product_outside_its_own_sale_dates_is_not_sold(client, event, ticket, r
     assert 'Sold out' in row.get_text()
     assert 'left' not in row.get_text()
     assert row.select('button') == []
-    client.post(ADD, {'item': resale_item.pk})
+    client.post(ADD, buy(resale_item))
     assert not CartPosition.objects.exists()
 
 
 @pytest.mark.django_db
 def test_no_notice_on_a_resale_cart(client, event, ticket, resale_item):
     make_offers(event, ticket, 2)
-    client.post(ADD, {'item': resale_item.pk})
+    client.post(ADD, buy(resale_item))
     assert CartPosition.objects.filter(item=resale_item).count() == 1
     assert NOTICE not in text(client.get(PAGE))
 
@@ -494,7 +503,7 @@ def test_closed_before_the_shops_sale_starts(client, event, ticket, resale_item)
     assert r.status_code == 200
     assert CLOSED in text(r)
     assert soup(r).select('.ticket') == []
-    client.post(ADD, {'item': resale_item.pk})
+    client.post(ADD, buy(resale_item))
     assert current_cart(client, event)[0] == web_cart
     assert not CartPosition.objects.filter(item=resale_item).exists()
     assert soup(client.get('/dummy/dummy/')).select_one('a[href="%s"]' % PAGE) is None
@@ -515,7 +524,7 @@ def test_a_failed_add_deletes_positions_the_commit_left(client, event, ticket, r
         raise CartError('Gone after all.')
 
     with mock.patch('pretix.plugins.resale.views.CartManager.commit', commit_then_fail):
-        client.post(ADD, {'item': resale_item.pk})
+        client.post(ADD, buy(resale_item))
     assert not CartPosition.objects.filter(cart_id=seen['cart_id']).exists()
     cart_id, cart = current_cart(client, event)
     assert cart_id != seen['cart_id']
@@ -534,7 +543,7 @@ def test_page_fee_is_rounded_as_the_order_rounds_it(client, event, ticket, resal
     make_offers(event, ticket, 1)
     with service_fee(amount=Decimal('5.00'), tax_rule=rule):
         assert 'plus €4.99 service fee' in text(client.get(PAGE))
-        client.post(ADD, {'item': resale_item.pk})
+        client.post(ADD, buy(resale_item))
         session = client.session
         session['carts'][current_cart(client, event)[0]]['email'] = 'buyer@example.org'
         session.save()
@@ -551,3 +560,108 @@ def test_the_old_dutch_path_is_gone(client, event, ticket, resale_item):
     assert client.get('/dummy/dummy/doorverkoop/').status_code == 404
     assert client.post('/dummy/dummy/doorverkoop/add/', {'item': resale_item.pk}).status_code == 404
     assert client.get(PAGE).status_code == 200
+
+
+# Several tickets in one order, with the shop's steppers.
+
+
+@pytest.fixture
+def second_resale_item(event):
+    channel = event.organizer.sales_channels.get(identifier='resale')
+    other = event.items.create(name='Bites & Beats', default_price=Decimal('44.50'), admission=True)
+    event.quotas.create(name='Shop 2', size=10).items.add(other)
+    item = event.items.create(name='Bites & Beats (resale)', default_price=Decimal('44.50'), admission=True,
+                              all_sales_channels=False)
+    item.limit_sales_channels.add(channel)
+    event.quotas.create(name='Resale 2', size=0).items.add(item)
+    mapping = json.loads(event.settings.resale_map)
+    mapping[str(other.pk)] = item.pk
+    event.settings.resale_map = json.dumps(mapping)
+    return other, item
+
+
+@pytest.mark.django_db
+def test_two_tickets_of_one_product_in_one_order(client, event, ticket, resale_item):
+    make_offers(event, ticket, 3)
+    r = client.post(ADD, buy(resale_item, 2))
+    assert r.status_code == 302 and r['Location'].endswith('/checkout/start')
+    cart_id, cart = current_cart(client, event)
+    assert cart['sales_channel'] == 'resale'
+    assert list(CartPosition.objects.filter(cart_id=cart_id).values_list('item_id', flat=True)) == [
+        resale_item.pk, resale_item.pk]
+    assert '1 left' in text(client.get(PAGE))
+
+
+@pytest.mark.django_db
+def test_one_each_of_two_products(client, event, ticket, resale_item, second_resale_item):
+    other, other_resale = second_resale_item
+    make_offers(event, ticket, 1)
+    make_offers(event, other, 1, code='OTH')
+    r = client.post(ADD, {**buy(resale_item), **buy(other_resale)})
+    assert r['Location'].endswith('/checkout/start')
+    cart_id = current_cart(client, event)[0]
+    assert sorted(CartPosition.objects.filter(cart_id=cart_id).values_list('item_id', flat=True)) == sorted(
+        [resale_item.pk, other_resale.pk])
+
+
+@pytest.mark.django_db
+def test_a_count_above_free_is_refused_with_nothing_added(client, event, ticket, resale_item):
+    make_offers(event, ticket, 2)
+    client.post('/dummy/dummy/cart/add', {'item_%d' % ticket.pk: '1'}, follow=True)
+    web_cart = current_cart(client, event)[0]
+    r = client.post(ADD, buy(resale_item, 3), follow=True)
+    assert r.status_code == 200
+    assert not CartPosition.objects.filter(item=resale_item).exists()
+    assert current_cart(client, event)[0] == web_cart
+    assert CartPosition.objects.filter(cart_id=web_cart, item=ticket).count() == 1
+    assert soup(r).select_one('.alert') is not None
+
+
+@pytest.mark.django_db
+def test_a_count_above_the_limit_per_order_fails_as_the_cart_fails(client, event, ticket, resale_item):
+    make_offers(event, ticket, 3)
+    resale_item.max_per_order = 1
+    resale_item.save()
+    assert soup(client.get(PAGE)).select_one('.stepper input')['max'] == '1'
+    r = client.post(ADD, buy(resale_item, 2), follow=True)
+    assert not CartPosition.objects.filter(item=resale_item).exists()
+    assert 'sales_channel' not in current_cart(client, event)[1]
+    assert soup(r).select_one('.alert') is not None
+
+
+@pytest.mark.django_db
+def test_all_zeros_stay_on_the_page(client, event, ticket, resale_item):
+    make_offers(event, ticket, 1)
+    client.post('/dummy/dummy/cart/add', {'item_%d' % ticket.pk: '1'}, follow=True)
+    web_cart = current_cart(client, event)[0]
+    r = client.post(ADD, buy(resale_item, 0))
+    assert r.status_code == 302 and r['Location'].endswith('/resale/')
+    r = client.post(ADD, buy(resale_item, 0), follow=True)
+    assert 'You did not select any products.' in text(r)
+    assert current_cart(client, event)[0] == web_cart
+    assert CartPosition.objects.filter(cart_id=web_cart, item=ticket).count() == 1
+
+
+@pytest.mark.django_db
+def test_the_steppers_max_is_the_free_count(client, event, ticket, resale_item, second_resale_item):
+    other, other_resale = second_resale_item
+    make_offers(event, ticket, 4)
+    make_offers(event, other, 1, code='OTH')
+    doc = soup(client.get(PAGE))
+    assert doc.select_one('input[name=item_%d]' % resale_item.pk)['max'] == '4'
+    assert doc.select_one('input[name=item_%d]' % other_resale.pk)['max'] == '1'
+    assert any('stepper.js' in s['src'] for s in doc.select('script[type=module][src]'))
+
+
+@pytest.mark.django_db
+def test_the_steppers_max_is_the_events_limit_per_order_when_lower(client, event, ticket, resale_item):
+    make_offers(event, ticket, 4)
+    event.settings.max_items_per_order = 3
+    assert soup(client.get(PAGE)).select_one('.stepper input')['max'] == '3'
+
+
+@pytest.mark.django_db
+def test_a_row_without_a_free_place_has_no_stepper(client, event, ticket, resale_item):
+    r = client.get(PAGE)
+    assert soup(r).select('.stepper') == []
+    assert soup(r).select('form button[type=submit]') == []

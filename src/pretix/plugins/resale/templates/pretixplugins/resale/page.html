@@ -1,5 +1,6 @@
 {% extends "pretixpresale/event/base.html" %}
 {% load i18n %}
+{% load l10n %}
 {% load money %}
 {% load eventurl %}
 {% load rich_text %}
@@ -15,6 +16,7 @@
 {% block custom_header %}
     {{ block.super }}
     <link rel="stylesheet" href="{% versioned_static "pretixplugins/resale/resale.css" %}">
+    {% if not closed %}<script type="module" src="{% versioned_static "pretixpresale/shop/js/stepper.js" %}"></script>{% endif %}
 {% endblock %}
 {% block header %}{% include "pretixpresale/shop/back_to_shop.html" %}{% endblock %}
 {% block content %}
@@ -28,6 +30,8 @@
             <div class="alert alert-warning" role="status">{% trans "Adding a resale ticket replaces the tickets in your cart." %}</div>
         {% endif %}
         {% if rows %}
+            <form method="post" action="{% eventurl event "plugins:resale:add" %}" class="flex flex-col gap-4">
+            {% csrf_token %}
             <section class="tickets" aria-label="{% trans "Tickets" %}">
                 {% for row in rows %}
                     <article class="ticket{% if not row.buyable %} is-out{% endif %}" id="resale-{{ row.item.pk }}">
@@ -48,11 +52,12 @@
                         </div>
                         <div class="ticket-action">
                             {% if row.buyable %}
-                                <form method="post" action="{% eventurl event "plugins:resale:add" %}">
-                                    {% csrf_token %}
-                                    <input type="hidden" name="item" value="{{ row.item.pk }}">
-                                    <button type="submit" class="btn-main" aria-describedby="resale-{{ row.item.pk }}-name">{% trans "Add to cart" %}</button>
-                                </form>
+                                <div class="stepper" role="group" aria-labelledby="resale-{{ row.item.pk }}-name"
+                                     data-decrease="{% trans "Decrease quantity" %}" data-increase="{% trans "Increase quantity" %}">
+                                    <input type="number" name="item_{{ row.item.pk }}" id="item_{{ row.item.pk }}" min="0"
+                                           max="{{ row.max|unlocalize }}" value="0" inputmode="numeric"
+                                           aria-label="{% trans "Quantity" %}">
+                                </div>
                             {% else %}
                                 <span class="ticket-state">{% trans "Sold out" %}</span>
                             {% endif %}
@@ -60,6 +65,10 @@
                     </article>
                 {% endfor %}
             </section>
+            {% if any_buyable %}
+                <button type="submit" class="btn-main">{% trans "Proceed to checkout" %}</button>
+            {% endif %}
+            </form>
         {% else %}
             <p class="resale-empty">{% trans "There are no tickets for resale." %}</p>
         {% endif %}

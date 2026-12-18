@@ -20,6 +20,7 @@
 #
 """The resale plugin's pages."""
 import json
+import sys
 from decimal import Decimal
 
 from django.contrib import messages
@@ -196,7 +197,7 @@ class WithdrawView(_PositionMixin, View):
 
 
 CLOSED = _('Resale is closed.')
-NOTHING_FREE = _('This ticket is no longer for sale. Someone else was quicker.')
+NOTHING_FREE = _('There are not enough of these tickets free any more. Please choose again.')
 
 
 def _listed_items(event):
@@ -218,6 +219,14 @@ def _on_sale(item):
         (item.available_from and item.available_from > now()) or
         (item.available_until and item.available_until < now())
     )
+
+
+def _max_per_order(event, item):
+    """How many of the product one order may hold, as the shop's stepper limits it."""
+    channel = ensure_channel(event.organizer)
+    if channel.type_instance.unlimited_items_per_order:
+        return sys.maxsize
+    return item.max_per_order or int(event.settings.max_items_per_order)
 
 
 def _service_fee(request, item, taxed, net):
@@ -277,6 +286,7 @@ class ResalePageView(_ResaleMixin, TemplateView):
                 taxed = get_price(item)
                 fee = _service_fee(self.request, item, taxed, net)
                 free = offers.free_count(item)
+                buyable = free > 0 and _on_sale(item)
                 ctx['rows'].append({
                     'item': item,
                     'name': item.name,
@@ -284,43 +294,64 @@ class ResalePageView(_ResaleMixin, TemplateView):
                     'price': taxed.net if net else taxed.gross,
                     'fee': fee,
                     'free': free,
-                    'buyable': free > 0 and _on_sale(item),
+                    'buyable': buyable,
+                    'max': min(free, _max_per_order(event, item)) if buyable else 0,
                 })
+            ctx['any_buyable'] = any(row['buyable'] for row in ctx['rows'])
             ctx['replaces_cart'] = self.web_cart_would_be_replaced()
         return ctx
 
 
 class ResaleAddView(_ResaleMixin, View):
-    """"Add to cart" (POST): starts a cart in the resale channel with one
-    place of the product, and leads to the checkout. The visitor's cart is
-    replaced only once the product has a free place."""
+    """"Continue" (POST): starts a cart in the resale channel with the chosen
+    number of places of each product, in one cart call, and leads to the
+    checkout. The visitor's cart is replaced only once every count fits the
+    free places."""
     http_method_names = ['post']
 
-    def _back(self, message=None):
+    def _back(self, message=None, level=messages.ERROR):
         if message:
-            messages.error(self.request, message)
+            messages.add_message(self.request, level, message)
         return redirect(eventreverse(self.request.event, 'plugins:resale:page'))
+
+    def _counts(self, items):
+        """The chosen count per listed product, from the page's fields."""
+        counts = {}
+        for item in items:
+            value = self.request.POST.get('item_%d' % item.pk, '').strip()
+            if not value:
+                continue
+            try:
+                count = int(value)
+            except ValueError:
+                raise CartError(_('Please enter numbers only.'))
+            if count < 0:
+                raise CartError(_('Please enter positive numbers only.'))
+            if count:
+                counts[item] = count
+        return counts
 
     def post(self, request, *args, **kwargs):
         event = request.event
         if not self.is_open:
             return self._back(CLOSED)
         try:
-            item_id = int(request.POST.get('item', ''))
-        except ValueError:
-            return self._back(cart_errors['not_for_sale'])
-        item = next((i for i in _listed_items(event) if i.pk == item_id), None)
-        if item is None:
-            return self._back(cart_errors['not_for_sale'])
-        if not _on_sale(item) or not offers.free_count(item):
-            return self._back(NOTHING_FREE)
+            counts = self._counts(_listed_items(event))
+        except CartError as e:
+            return self._back(str(e))
+        if not counts:
+            return self._back(cart_errors['empty'], messages.WARNING)
+        for item, count in counts.items():
+            if not _on_sale(item) or count > offers.free_count(item):
+                return self._back(NOTHING_FREE)
         channel = ensure_channel(event.organizer)
         cart_id = start_cart_in_sales_channel(request, channel)
         try:
             manager = CartManager(event=event, cart_id=cart_id, sales_channel=channel)
             manager.add_new_items([{
-                'item': item.pk, 'variation': None, 'count': 1, 'price': '', 'voucher': None, 'subevent': None,
-            }])
+                'item': item.pk, 'variation': None, 'count': count, 'price': '', 'voucher': None,
+                'subevent': None,
+            } for item, count in counts.items()])
             manager.commit()
         except (CartError, LockTimeoutException) as e:
             # The old cart is gone: do not leave the visitor in the resale channel.
