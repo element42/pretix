@@ -31,7 +31,8 @@ from pretix.base.invoicing.transmission import (
 from pretix.base.models import Invoice, LogEntry
 from pretix.base.notifications import Notification, NotificationType
 from pretix.base.signals import (
-    register_data_exporters, register_multievent_data_exporters,
+    orderposition_blocked_display, register_data_exporters,
+    register_multievent_data_exporters,
     register_notification_types, register_payment_providers,
     register_sales_channel_types, register_ticket_outputs,
 )
@@ -272,3 +273,9 @@ def _order_info(name):
 for _signal, _name in ((order_info_top, 'order-info-top'), (order_info, 'order-info'),
                        (position_info_top, 'position-info-top'), (position_info, 'position-info')):
     _signal.connect(_order_info(_name), weak=False, dispatch_uid='dummy_%s' % _name)
+
+
+@receiver(orderposition_blocked_display, dispatch_uid="dummy_orderposition_blocked_display")
+def blocked_display(sender, orderposition, block_name, **kwargs):
+    if block_name == 'testdummy:resold':
+        return 'Resold'

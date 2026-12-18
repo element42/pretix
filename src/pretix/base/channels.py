@@ -140,6 +140,16 @@ class SalesChannelType:
         """
         return
 
+    @property
+    def presale_cart(self) -> bool:
+        """
+        If this property is ``True``, a page of the online shop may start a visitor's cart in this sales
+        channel (``pretix.presale.views.cart.start_cart_in_sales_channel``); the shop's cart and checkout
+        pages then run in it, and the order is placed in it. The shop's other pages stay in ``web``.
+        Defaults to ``False``.
+        """
+        return False
+
 
 def get_all_sales_channel_types():
     from pretix.base.signals import register_sales_channel_types

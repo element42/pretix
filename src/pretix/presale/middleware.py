@@ -39,7 +39,7 @@ from django_scopes import scope
 from pretix.base.timemachine import time_machine_now_assigned_from_request
 from pretix.presale.signals import process_response
 
-from .utils import _detect_event
+from .utils import _detect_event, get_presale_sales_channel
 
 
 class EventMiddleware:
@@ -67,10 +67,10 @@ class EventMiddleware:
         with scope(organizer=getattr(request, 'organizer', None)), \
              time_machine_now_assigned_from_request(request):
             if not hasattr(request, 'sales_channel') and hasattr(request, 'organizer'):
-                # The environ lookup is only relevant during unit testing
-                request.sales_channel = request.organizer.sales_channels.get(
-                    identifier=request.environ.get('PRETIX_SALES_CHANNEL', 'web')
-                )
+                # Django sets resolver_match only after the middleware; the
+                # cart's lookup needs it now for the widget's cart namespace.
+                request.resolver_match = url
+                request.sales_channel = get_presale_sales_channel(request, url.url_name)
 
             response = self.get_response(request)
 
