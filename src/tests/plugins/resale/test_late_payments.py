@@ -37,6 +37,7 @@ from pretix.base.models import (
 from pretix.base.models.items import Quota
 from pretix.base.notifications import get_all_notification_types
 from pretix.base.payment import PaymentException
+from pretix.base.services.notifications import notify
 from pretix.base.signals import periodic_task
 from pretix.plugins.resale import signals as resale_signals
 from pretix.plugins.resale.channels import ensure_channel
@@ -378,6 +379,7 @@ def test_a_half_created_gone_refund_is_left_alone(event, item):
     assert refund_late_payments(after_the_margin()) == 0
     assert order.refunds.count() == 1
     assert not logged(order, 'late_payment_refunded').exists()
+    assert not logged(order, 'late_payment_left').exists()
 
 
 @pytest.mark.django_db
@@ -412,7 +414,8 @@ def test_a_payment_without_a_date_counts_by_its_creation(event, item):
 
 
 @pytest.mark.django_db
-def test_two_runs_give_one_entry_and_one_notification_for_an_order_left_to_the_organiser(event, item):
+def test_two_runs_give_one_entry_and_one_notification_for_an_order_left_to_the_organiser(
+        event, item, monkeypatch, django_capture_on_commit_callbacks):
     order = expired_order(event, item, status=Order.STATUS_CANCELED)
     first = order.payments.get()
     first.state = OrderPayment.PAYMENT_STATE_CONFIRMED
@@ -424,17 +427,38 @@ def test_two_runs_give_one_entry_and_one_notification_for_an_order_left_to_the_o
     late_payment(order, now())
     locked = []
     real = handover._refund_late
-    monkey = pytest.MonkeyPatch()
-    monkey.setattr(handover, '_refund_late', lambda *a: locked.append(a) or real(*a))
-    try:
+    monkeypatch.setattr(handover, '_refund_late', lambda *a: locked.append(a) or real(*a))
+    sent = []
+    monkeypatch.setattr(notify, 'apply_async', lambda *a, **k: sent.append(k.get('args', a[:1] and a[0])))
+    with django_capture_on_commit_callbacks(execute=True):
         assert refund_late_payments(now()) == 0
         assert refund_late_payments(now()) == 0
-    finally:
-        monkey.undo()
     entry = logged(order, 'late_payment_left').get()
     assert entry.action_type in get_all_notification_types(event)
+    assert [entry.pk in ids for ids in sent] == [True]
     # The second run does not even lock the order.
     assert len(locked) == 1
+
+
+@pytest.mark.django_db
+def test_a_gone_order_whose_refund_was_only_requested_is_left_to_the_organiser(
+        event, item, monkeypatch, django_capture_on_commit_callbacks):
+    order = gone_order(event, item)
+    order.log_action('pretix.event.order.refund.requested')
+    late_payment(order, now() + timedelta(minutes=1))
+    djmail.outbox = []
+    assert refund_late_payments(now()) == 0
+    assert not logged(order, 'late_payment_left').exists()
+    sent = []
+    monkeypatch.setattr(notify, 'apply_async', lambda *a, **k: sent.append(k.get('args', a[:1] and a[0])))
+    with django_capture_on_commit_callbacks(execute=True):
+        assert refund_late_payments(after_the_margin()) == 0
+        assert refund_late_payments(after_the_margin()) == 0
+    entry = logged(order, 'late_payment_left').get()
+    assert [entry.pk in ids for ids in sent] == [True]
+    assert order.refunds.count() == 0
+    assert not logged(order, 'late_payment_refunded').exists()
+    assert not djmail.outbox
 
 
 @pytest.mark.django_db

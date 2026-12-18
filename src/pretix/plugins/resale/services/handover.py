@@ -492,14 +492,17 @@ def _gone_settled(order, logs, payments, now_dt):
     if gone is None:
         return True
     retried = logs.filter(action_type=REFUND_RETRIED).order_by('-datetime').first()
+    requested = logs.filter(action_type=REFUND_REQUESTED).order_by('-datetime').first()
     owned = {p.pk for p in payments}
     earlier = [
         p for p in order.payments.filter(state=OrderPayment.PAYMENT_STATE_CONFIRMED)
         if p.pk not in owned and _paid_at(p) <= gone.datetime
     ]
-    if retried is None and any(not p.refunds.exists() for p in earlier):
+    # A refund the gone path could only request, or retried, is the organiser's or the retry's.
+    handed = retried or requested
+    if handed is None and any(not p.refunds.exists() for p in earlier):
         return False
-    newest = max([gone.datetime] + ([retried.datetime] if retried else []) +
+    newest = max([gone.datetime] + [e.datetime for e in (retried, requested) if e] +
                  [r.created for p in earlier for r in p.refunds.all()])
     return newest < now_dt - REFUND_MARGIN
 
