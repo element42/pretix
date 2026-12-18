@@ -280,7 +280,7 @@ def test_page_stylesheet_is_served(client, event, ticket, resale_item):
 
 
 @contextlib.contextmanager
-def service_fee():
+def service_fee(amount=Decimal('1.00'), tax_rule=None):
     """A service fee of one euro per admission ticket among the `positions`
     the signal receives, as pretix_servicefees computes it for an order (this
     test environment has no such plugin). Like the real cart receiver, the
@@ -297,7 +297,7 @@ def service_fee():
             if not count:
                 return []
             return [(None, [OrderFee(
-                fee_type=OrderFee.FEE_TYPE_SERVICE, value=Decimal('1.00') * count, tax_rate=Decimal('0.00'),
+                fee_type=OrderFee.FEE_TYPE_SERVICE, value=amount * count, tax_rate=Decimal('0.00'), tax_rule=tax_rule,
                 tax_value=Decimal('0.00'),
             )])]
 
@@ -317,9 +317,8 @@ def test_page_fee_is_for_one_ticket_whatever_the_visitors_cart_holds(client, eve
         assert 'plus €1.00 service fee' in text(client.get(PAGE))
         client.post('/dummy/dummy/cart/add', {'item_%d' % ticket.pk: '2'}, follow=True)
         assert CartPosition.objects.filter(item=ticket).count() == 2
-        page = text(client.get(PAGE))
-    assert 'plus €1.00 service fee' in page
-    assert '€2.00' not in page and '€3.00' not in page
+        notes = [n.get_text(strip=True) for n in soup(client.get(PAGE)).select('.ticket .ticket-price .note')]
+    assert notes == ['plus €1.00 service fee']
 
 
 @pytest.mark.django_db
@@ -521,3 +520,27 @@ def test_a_failed_add_deletes_positions_the_commit_left(client, event, ticket, r
     cart_id, cart = current_cart(client, event)
     assert cart_id != seen['cart_id']
     assert 'sales_channel' not in cart
+
+
+@pytest.mark.django_db
+def test_page_fee_is_rounded_as_the_order_rounds_it(client, event, ticket, resale_item):
+    # 2.54 and 5.00 at 19%: the rounded net sum has a gross total one cent
+    # below the lines' sum, and the larger line, the fee, takes the cent.
+    rule = event.tax_rules.create(rate=Decimal('19.00'), name='VAT')
+    resale_item.tax_rule = rule
+    resale_item.default_price = Decimal('2.54')
+    resale_item.save()
+    event.settings.tax_rounding = 'sum_by_net'
+    make_offers(event, ticket, 1)
+    with service_fee(amount=Decimal('5.00'), tax_rule=rule):
+        assert 'plus €4.99 service fee' in text(client.get(PAGE))
+        client.post(ADD, {'item': resale_item.pk})
+        session = client.session
+        session['carts'][current_cart(client, event)[0]]['email'] = 'buyer@example.org'
+        session.save()
+        r = client.post('/dummy/dummy/checkout/payment/', {
+            'payment': 'banktransfer', 'place_order': '1', 'shown_total': '7.53',
+        })
+    assert r.status_code == 302 and '/order/' in r['Location']
+    order = Order.objects.get(all_positions__item=resale_item)
+    assert [f.value for f in order.fees.all()] == [Decimal('4.99')]

@@ -38,7 +38,7 @@ from pretix.base.services.cart import (
 )
 from pretix.base.services.locking import LockTimeoutException
 from pretix.base.services.orders import OrderError, error_messages
-from pretix.base.services.pricing import get_price
+from pretix.base.services.pricing import apply_rounding, get_price
 from pretix.base.signals import order_fee_calculation
 from pretix.control.permissions import EventPermissionRequiredMixin
 from pretix.control.views.event import EventSettingsViewMixin
@@ -240,6 +240,10 @@ def _service_fee(request, item, taxed, net):
             fees += response
     for fee in fees:
         fee._calculate_tax(invoice_address=address, event=event)
+        if fee.tax_rule and not fee.tax_rule.pk:
+            fee.tax_rule = None
+    # The rounding the order applies to its lines, as `_apply_rounding_and_fees` does.
+    apply_rounding(event.settings.tax_rounding, address, event.currency, [position, *fees])
     return sum((fee.net_value if net else fee.value for fee in fees), Decimal('0.00'))
 
 
