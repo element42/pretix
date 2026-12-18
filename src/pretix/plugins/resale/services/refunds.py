@@ -80,6 +80,8 @@ PROVIDER_FAILED = 'provider_failed'
 NOT_COMPLETED = 'not_completed'
 FAILED_LATER_REASON = 'failed_later'
 ERROR = 'error'
+# An error before any refund was made: the offer stays `sold` for the next run.
+ERROR_RETRYING = 'error_retrying'
 
 
 def _outside_transactions():
@@ -205,8 +207,8 @@ def refund(offer, now_dt=None):
     """Refunds the `sold` offer's seller once it is due by `now_dt` (module
     docstring). Raises RuntimeError inside a caller's transaction; otherwise
     it never raises. A failure before any refund was made leaves the offer
-    `sold`, for the next run; after, it becomes `refund_failed`, reported
-    once."""
+    `sold` for the next run, reported once; after, it becomes
+    `refund_failed`, reported once."""
     _outside_transactions()
     pk = offer.pk
     try:
@@ -226,13 +228,32 @@ def refund(offer, now_dt=None):
 
 
 def _fail_left(pk, error):
-    """An offer whose refund broke off after its refunds were made: reported
-    now, not after the margin."""
+    """An offer whose refund broke off. After its refunds were made it is
+    reported now, not after the margin. Before, it is still `sold` and is
+    retried by the next run: the failure is logged once per offer on the
+    seller's order, which notifies the organiser, as the hand-over's
+    `_log_failure` does; a repeat goes to the server log only."""
+    detail = '{}: {}'.format(type(error).__name__, error)
     try:
         with transaction.atomic(durable=True):
             offer = _lock(pk, ResaleOffer.STATE_REFUNDING)
             if offer is not None:
-                _fail(offer, ERROR, '{}: {}'.format(type(error).__name__, error), refunds=_refund_ids(offer))
+                _fail(offer, ERROR, detail, refunds=_refund_ids(offer))
+                return
+            offer = ResaleOffer.objects.select_related('position__order__event').filter(
+                pk=pk, state=ResaleOffer.STATE_SOLD,
+            ).first()
+            if offer is None:
+                return
+            order = offer.position.order
+            told = any(
+                e.parsed_data.get('offer') == pk and e.parsed_data.get('reason') == ERROR_RETRYING
+                for e in order.all_logentries().filter(action_type=REFUND_FAILED)
+            )
+            if told:
+                logger.warning('The resale refund of offer %s failed again: %s', pk, detail)
+                return
+            _report(offer, ERROR_RETRYING, detail)
     except Exception:
         logger.exception('Could not report the failed resale refund of offer %s', pk)
 

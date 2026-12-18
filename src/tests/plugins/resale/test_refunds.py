@@ -260,7 +260,9 @@ def test_one_failing_offer_does_not_stop_the_others(event, ticket, resale_item, 
 def test_error_before_any_refund_leaves_the_offer_for_the_next_run(event, ticket, resale_item, provider,
                                                                    monkeypatch):
     """An error before a refund was made moves no money: the offer stays
-    sold for the next run, and the next offer is refunded."""
+    sold for the next run, and the next offer is refunded. The failure is
+    logged on the seller's order and notifies the organiser, once across
+    runs."""
     first = sold(event, ticket, resale_item, 'SELL1')
     second = sold(event, ticket, resale_item, 'SELL2')
     real = Order.propose_auto_refunds
@@ -272,9 +274,16 @@ def test_error_before_any_refund_leaves_the_offer_for_the_next_run(event, ticket
 
     monkeypatch.setattr(Order, 'propose_auto_refunds', propose)
     refund_due(LATER())
+    refund_due(LATER())
     assert reload(first).state == ResaleOffer.STATE_SOLD
     assert not seller_order(first).refunds.exists()
+    entry = failures(first).get()
+    assert entry.parsed_data['reason'] == 'error_retrying'
+    assert entry.parsed_data['offer'] == first.pk
+    assert 'boom' in entry.parsed_data['error']
+    assert entry.notification_type is not None
     assert reload(second).state == ResaleOffer.STATE_REFUNDED
+    assert not failures(second).exists()
 
     monkeypatch.undo()
     monkeypatch.setattr(DummyPartialRefundablePaymentProvider, 'execute_refund', lambda self, r: r.done())
