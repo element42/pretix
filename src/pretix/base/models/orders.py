@@ -2703,12 +2703,10 @@ class OrderPosition(AbstractPosition):
     @property
     def blocked_display_reasons(self) -> list:
         """
-        The reasons a plugin gives for this ticket being blocked, in words a
-        ticket holder can read. Blocks no plugin explains are left out.
+        The reasons pretix or a plugin gives for this ticket being blocked, in words a
+        ticket holder can read. Blocks nobody explains are left out.
         """
-        if not self.blocked:
-            return []
-        return [r for b, r in self.blocked_reasons.items() if str(r) != b]
+        return [r for b, r in (self.blocked_reasons or {}).items() if str(r) != b]
 
     @property
     def can_modify_answers(self) -> bool:
