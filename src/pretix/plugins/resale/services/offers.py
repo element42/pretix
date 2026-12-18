@@ -26,7 +26,7 @@ plus the sold offers whose buyer's ticket the quota still counts (not
 cancelled, its order paid or pending). Every change is made under the
 quota's lock, the one the cart takes, and recomputes the size from the
 offers."""
-from django.db import transaction
+from django.db import connection, transaction
 from django.utils.timezone import now
 from django.utils.translation import gettext_lazy as _
 
@@ -35,7 +35,6 @@ from pretix.base.models import Order, OrderPosition
 from pretix.base.services.locking import lock_objects
 from pretix.base.services.orders import OrderError
 from pretix.base.templatetags.money import money_filter
-from pretix.helpers.database import OF_SELF
 from pretix.multidomain.urlreverse import eventreverse_absolute
 
 from ..models import ResaleOffer
@@ -72,13 +71,17 @@ def resale_open(event, now_dt=None):
 
 
 def can_offer(position, now_dt=None):
-    """Whether the ticket's holder can offer it for resale now."""
+    """Whether the ticket's holder can offer it for resale now: an admission
+    ticket, not an add-on, of a type with a resale product (spec, "Who can
+    offer")."""
     order = position.order
     event = order.event
     return (
         resale_open(event, now_dt) and
         order.status == Order.STATUS_PAID and
         not position.canceled and
+        position.addon_to_id is None and
+        position.item.admission and
         not position.blocked and
         not position.checkins.exists() and
         resale_item_for(position) is not None and
@@ -107,6 +110,7 @@ def quota_size(resale_item):
     held = offers.filter(
         state__in=HANDED_OVER,
         buyer_position__isnull=False,
+        buyer_position__item=resale_item,
         buyer_position__canceled=False,
         buyer_position__order__status__in=(Order.STATUS_PAID, Order.STATUS_PENDING),
     ).count()
@@ -193,7 +197,12 @@ def offer(position, *, user=None, auth=None):
         raise OrderError(CANNOT_OFFER)
     with transaction.atomic():
         quotas = lock_quota(resale_item)
-        position = OrderPosition.objects.select_for_update(of=OF_SELF).select_related(
+        # The order's row too: a cancellation of the whole order changes only
+        # the order and tells the plugin after its commit, so the offer waits
+        # for it (and sees the order cancelled) or it waits for the offer
+        # (and its receiver sees the offer).
+        of = ('self', 'order') if connection.features.has_select_for_update_of else ()
+        position = OrderPosition.objects.select_for_update(of=of).select_related(
             'order', 'order__event', 'item',
         ).get(pk=position.pk)
         if not can_offer(position):

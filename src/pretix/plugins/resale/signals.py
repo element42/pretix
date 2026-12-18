@@ -100,43 +100,72 @@ def register_offer_notifications(sender, **kwargs):
 
 
 def _guarded(order, step, work):
-    """Runs `work` in a savepoint, so a failure (a lock timeout, an integrity
-    error) rolls back only that work and never reaches the payment, scan or
-    cancellation that sent the signal. The failure is logged on the order
-    after the savepoint, which notifies the organiser."""
+    """Runs a receiver's whole work in a savepoint, so a failure (a lock
+    timeout, an integrity error) rolls back only that work and never reaches
+    the payment, scan or cancellation that sent the signal. The failure is
+    logged on the order after the savepoint, which notifies the organiser.
+    `order` may be a callable that gives the order, read only for the log."""
     try:
         with transaction.atomic():
             work()
     except Exception as e:
-        logger.exception('Resale step %s failed for order %s', step, order.code)
+        logger.exception('Resale step %s failed', step)
         try:
-            order.log_action(FAILED, data={'step': step, 'error': '{}: {}'.format(type(e).__name__, e)})
+            target = order() if callable(order) else order
+            target.log_action(FAILED, data={'step': step, 'error': '{}: {}'.format(type(e).__name__, e)})
         except Exception:
-            logger.exception('Could not log the failed resale step %s for order %s', step, order.code)
+            logger.exception('Could not log the failed resale step %s', step)
 
 
-def _force_withdraw(order, step, offer):
-    _guarded(order, step, lambda: offers.withdraw(offer, forced=True))
-
-
-def _withdraw_cancelled(order, step):
+def _withdraw_cancelled(order):
     """Takes the order's cancelled tickets off offer, without an email."""
     open_offers = ResaleOffer.objects.filter(
         position__order=order, state=ResaleOffer.STATE_OFFERED,
     ).select_related('position', 'resale_item')
     for offer in open_offers:
         if order.status == Order.STATUS_CANCELED or offer.position.canceled:
-            _force_withdraw(order, step, offer)
+            offers.withdraw(offer, forced=True)
 
 
-def _sync_buyer_side(order, step):
-    """Resizes the quota of each resale product the order holds."""
+def _sync_buyer_side(order):
+    """Resizes the quota of each resale product the order holds, or held as
+    a buyer: a buyer's ticket changed to another product leaves no place
+    behind."""
     ids = resale_item_ids(order.event)
-    if not ids:
-        return
-    held = set(order.all_positions.filter(item_id__in=ids).values_list('item_id', flat=True))
+    held = set(order.all_positions.filter(item_id__in=ids).values_list('item_id', flat=True)) if ids else set()
+    held |= set(ResaleOffer.objects.filter(buyer_position__order=order).values_list('resale_item_id', flat=True))
     for item in order.event.items.filter(pk__in=held):
-        _guarded(order, step, lambda item=item: offers.sync_quota(item))
+        offers.sync_quota(item)
+
+
+def _report_cancelled_after_sale(order):
+    """A seller's ticket cancelled after it was sold frees a place in the
+    main quota while the buyer's ticket stays valid: logged once per offer on
+    the seller's order for the organiser, who is notified. The cancellation
+    stands."""
+    sold = ResaleOffer.objects.filter(
+        position__order=order, state__in=offers.HANDED_OVER,
+    ).select_related('position', 'buyer_position__order')
+    reported = None
+    for offer in sold:
+        if order.status != Order.STATUS_CANCELED and not offer.position.canceled:
+            continue
+        if reported is None:
+            reported = {
+                e.parsed_data.get('offer')
+                for e in order.all_logentries().filter(action_type=SELLER_CANCELLED_AFTER_SALE)
+            }
+        if offer.pk in reported:
+            continue
+        buyer = offer.buyer_position
+        order.log_action(SELLER_CANCELLED_AFTER_SALE, data={
+            'offer': offer.pk,
+            'position': offer.position_id,
+            'positionid': offer.position.positionid,
+            'state': offer.state,
+            'buyer_order': buyer.order.code if buyer else None,
+        })
+        reported.add(offer.pk)
 
 
 @receiver(orderposition_blocked_display, dispatch_uid='resale_blocked_display')
@@ -151,56 +180,47 @@ def on_checkin(sender, checkin, **kwargs):
     that fails leaves the check-in standing."""
     if checkin.type != Checkin.TYPE_ENTRY or checkin.position_id is None:
         return
-    position = checkin.position
-    for offer in ResaleOffer.objects.filter(position=position, state=ResaleOffer.STATE_OFFERED):
-        _force_withdraw(position.order, 'checkin_created', offer)
 
+    def work():
+        for offer in ResaleOffer.objects.filter(position_id=checkin.position_id, state=ResaleOffer.STATE_OFFERED):
+            offers.withdraw(offer, forced=True)
 
-def _report_cancelled_after_sale(order):
-    """A seller's ticket cancelled after it was sold frees a place in the
-    main quota while the buyer's ticket stays valid: logged on the seller's
-    order for the organiser, who is notified. The cancellation stands."""
-    sold = ResaleOffer.objects.filter(
-        position__order=order, state__in=offers.HANDED_OVER,
-    ).select_related('position', 'buyer_position__order')
-    for offer in sold:
-        if order.status != Order.STATUS_CANCELED and not offer.position.canceled:
-            continue
-        buyer = offer.buyer_position
-        order.log_action(SELLER_CANCELLED_AFTER_SALE, data={
-            'offer': offer.pk,
-            'position': offer.position_id,
-            'positionid': offer.position.positionid,
-            'state': offer.state,
-            'buyer_order': buyer.order.code if buyer else None,
-        })
+    _guarded(lambda: checkin.position.order, 'checkin_created', work)
 
 
 @receiver(order_canceled, dispatch_uid='resale_order_canceled')
 def on_order_canceled(sender, order, **kwargs):
-    _withdraw_cancelled(order, 'order_canceled')
-    _guarded(order, 'order_canceled', lambda: _report_cancelled_after_sale(order))
-    _sync_buyer_side(order, 'order_canceled')
+    def work():
+        _withdraw_cancelled(order)
+        _report_cancelled_after_sale(order)
+        _sync_buyer_side(order)
+
+    _guarded(order, 'order_canceled', work)
 
 
 @receiver(order_changed, dispatch_uid='resale_order_changed')
 def on_order_changed(sender, order, **kwargs):
-    _withdraw_cancelled(order, 'order_changed')
-    _sync_buyer_side(order, 'order_changed')
+    def work():
+        _withdraw_cancelled(order)
+        _report_cancelled_after_sale(order)
+        _sync_buyer_side(order)
+
+    _guarded(order, 'order_changed', work)
 
 
 @receiver(order_expired, dispatch_uid='resale_order_expired')
 def on_order_expired(sender, order, **kwargs):
-    _sync_buyer_side(order, 'order_expired')
+    _guarded(order, 'order_expired', lambda: _sync_buyer_side(order))
 
 
 @receiver(order_reactivated, dispatch_uid='resale_order_reactivated')
 def on_order_reactivated(sender, order, **kwargs):
-    _sync_buyer_side(order, 'order_reactivated')
+    _guarded(order, 'order_reactivated', lambda: _sync_buyer_side(order))
 
 
 def resale_page_url(event):
     """The resale page (spec, "Address"), event-scoped at `doorverkoop/`."""
+    # Built by hand until Task 7 adds the page's route, which replaces this.
     return eventreverse(event, 'presale:event.index') + 'doorverkoop/'
 
 
@@ -208,10 +228,9 @@ def resale_page_url(event):
 def order_info_panel(sender, order, request, **kwargs):
     """The order page's resale panel: per ticket, "Resell" while it can be
     offered, "Offered for resale" with "Withdraw", or "Resold"; and while
-    resale is open, a link to the resale page."""
+    resale is open, a link to the resale page. Open offers and resold
+    tickets show also while resale is off."""
     event = sender
-    if not event.settings.resale_enabled:
-        return ''
     now_dt = now()
     is_open = offers.resale_open(event, now_dt)
     latest = {}
@@ -220,20 +239,19 @@ def order_info_panel(sender, order, request, **kwargs):
     rows = []
     for position in order.positions.select_related('item', 'variation'):
         offer = latest.get(position.pk)
-        url = eventreverse(event, 'plugins:resale:offer', kwargs={
-            'order': order.code, 'secret': order.secret, 'position': position.positionid,
-        })
         if offer and offer.state == ResaleOffer.STATE_OFFERED:
             state = 'offered'
         elif offer and offer.state in offers.HANDED_OVER:
             state = 'sold'
-        elif offers.can_offer(position, now_dt):
+        elif is_open and offers.can_offer(position, now_dt):
             state = 'resell'
         else:
             continue
+        kwargs = {'order': order.code, 'secret': order.secret, 'position': position.positionid}
         rows.append({
             'label': offers.ticket_label(position), 'state': state,
-            'offer_url': url, 'withdraw_url': url + 'withdraw/',
+            'offer_url': eventreverse(event, 'plugins:resale:offer', kwargs=kwargs),
+            'withdraw_url': eventreverse(event, 'plugins:resale:withdraw', kwargs=kwargs),
         })
     if not rows and not is_open:
         return ''

@@ -537,3 +537,119 @@ def test_race_offer_and_withdraw_on_postgres(event, ticket, resale_item, monkeyp
     with scopes_disabled():
         assert resale_quota(resale_item).size == 1
         assert ResaleOffer.objects.filter(state=ResaleOffer.STATE_OFFERED).count() == 1
+
+
+# Review fixes
+
+
+@pytest.mark.django_db
+def test_cannot_offer_a_non_admission_product(event, ticket, resale_item):
+    extra = event.items.create(name='Locker', default_price=Decimal('19.50'), admission=False)
+    event.settings.resale_map = json.dumps({str(ticket.pk): resale_item.pk, str(extra.pk): resale_item.pk})
+    pos = make_order(event, extra).positions.get()
+    assert not can_offer(pos)
+
+
+@pytest.mark.django_db
+def test_cannot_offer_an_add_on(event, ticket, resale_item):
+    order = make_order(event, ticket)
+    main = order.positions.get()
+    addon = OrderPosition.objects.create(order=order, item=ticket, price=Decimal('19.50'), addon_to=main)
+    assert can_offer(main)
+    assert not can_offer(addon)
+
+
+@pytest.mark.django_db
+def test_changing_the_buyers_product_frees_the_place(event, ticket, sold, resale_item):
+    event.quotas.create(name='Tickets', size=10).items.add(ticket)
+    assert resale_quota(resale_item).size == 1
+    buyer = OrderPosition.objects.get(pk=sold.buyer_position_id)
+    ocm = OrderChangeManager(buyer.order, notify=False)
+    ocm.change_item(buyer, ticket, None)
+    ocm.commit()
+    assert reload(buyer).item == ticket
+    # No phantom place: the buyer's ticket is no longer the resale product.
+    assert resale_quota(resale_item).size == 0
+
+
+@pytest.mark.django_db
+def test_sold_position_cancelled_by_order_change_is_reported_once(event, ticket, sold, position):
+    other = OrderPosition.objects.create(order=position.order, item=ticket, price=Decimal('19.50'))
+    ocm = OrderChangeManager(reload(position.order), notify=False)
+    ocm.cancel(OrderPosition.objects.get(pk=position.pk))
+    ocm.commit()
+    entries = position.order.all_logentries().filter(action_type='pretix.plugins.resale.seller_cancelled_after_sale')
+    assert [e.parsed_data['offer'] for e in entries] == [sold.pk]
+    # Another change, then the whole order's cancellation: still one report.
+    ocm = OrderChangeManager(reload(position.order), notify=False)
+    ocm.change_price(OrderPosition.objects.get(pk=other.pk), Decimal('18.00'))
+    ocm.commit()
+    cancel_order(position.order.pk, send_mail=False)
+    assert entries.count() == 1
+
+
+@pytest.mark.django_db
+def test_order_page_keeps_open_offers_while_resale_is_off(client, event, position):
+    order = position.order
+    offer(position)
+    event.settings.resale_enabled = False
+    content = client.get(order_url(order)).content.decode()
+    assert 'Offered for resale' in content
+    assert offer_url(order, position) + 'withdraw/' in content
+    assert '/dummy/dummy/doorverkoop/' not in content
+
+
+@pytest.mark.django_db
+def test_views_refuse_get_for_a_state_change(client, position):
+    order = position.order
+    client.get(offer_url(order, position))
+    assert not ResaleOffer.objects.filter(position=position).exists()
+    o = offer(position)
+    assert client.get(offer_url(order, position) + 'withdraw/').status_code == 405
+    assert reload(o).state == ResaleOffer.STATE_OFFERED
+
+
+@pytest.mark.django_db(transaction=True)
+def test_race_offer_and_order_cancellation_on_postgres(event, ticket, resale_item, monkeypatch):
+    """The seller's order is cancelled while one of its tickets is being
+    offered: the cancellation waits for the offer's lock on the order, so its
+    receiver sees the offer and withdraws it. No offer stays open on a
+    cancelled order."""
+    if 'sqlite3' in django_settings.DATABASES['default']['ENGINE']:
+        pytest.skip('the lock needs PostgreSQL (element42/test-postgres.sh)')
+    pos = make_order(event, ticket).positions.get()
+
+    holding = threading.Event()
+    real_send = offers._send
+
+    def slow_send(o, mail_texts):
+        real_send(o, mail_texts)
+        # The offer is inside its transaction, not yet committed.
+        holding.set()
+        time.sleep(HOLD)
+
+    monkeypatch.setattr(offers, '_send', slow_send)
+    errors = []
+
+    def run(fn):
+        try:
+            with scopes_disabled():
+                fn()
+        except Exception as e:
+            errors.append(e)
+        finally:
+            connection.close()
+
+    a = threading.Thread(target=run, args=(lambda: offer(OrderPosition.objects.get(pk=pos.pk)),))
+    a.start()
+    assert holding.wait(30), 'the offer never reached its email'
+    b = threading.Thread(target=run, args=(lambda: cancel_order(pos.order_id, send_mail=False),))
+    b.start()
+    a.join(30)
+    b.join(30)
+    assert not a.is_alive() and not b.is_alive()
+    assert errors == []
+    with scopes_disabled():
+        assert Order.objects.get(pk=pos.order_id).status == Order.STATUS_CANCELED
+        assert not ResaleOffer.objects.filter(state=ResaleOffer.STATE_OFFERED).exists()
+        assert resale_quota(resale_item).size == 0
