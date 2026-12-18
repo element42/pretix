@@ -40580,6 +40580,10 @@ msgstr "Doorverkoop: het ticket was niet meer beschikbaar; de bestelling is gean
 msgid "Resale: the seller cancelled the order after the ticket was sold."
 msgstr "Doorverkoop: de verkoper heeft de bestelling geannuleerd nadat het ticket was verkocht."
 
+#: pretix/plugins/resale/signals.py
+msgid "Resale: the refund of the cancelled order was retried."
+msgstr "Doorverkoop: de terugbetaling van de geannuleerde bestelling is opnieuw geprobeerd."
+
 #: pretix/plugins/resale/webhooks.py
 msgid "Resale: ticket sold"
 msgstr "Doorverkoop: ticket verkocht"
@@ -40641,7 +40645,7 @@ msgctxt "settings label"
 msgid "Resale charge"
 msgstr "Doorverkoopkosten"
 
-#: pretix/plugins/resale/signals.py
+#: pretix/plugins/resale/services/handover.py
 msgid "Resale charge"
 msgstr "doorverkoopkosten"
 
