@@ -18,16 +18,21 @@
 # You should have received a copy of the GNU Affero General Public License along with this program.  If not, see
 # <https://www.gnu.org/licenses/>.
 #
+import json
+
 from django.dispatch import receiver
+from django.urls import resolve, reverse
 from django.utils.translation import gettext_lazy as _
 
 from pretix.base.models import Event
 from pretix.base.notifications import ParametrizedOrderNotificationType
 from pretix.base.signals import (
-    register_notification_types, register_sales_channel_types,
+    event_copy_data, register_notification_types, register_sales_channel_types,
 )
+from pretix.control.signals import nav_event_settings
 
-from .channels import ResaleSalesChannelType
+from .channels import ResaleSalesChannelType, ensure_channel
+from .settings import resale_map
 
 PLUGIN = 'pretix.plugins.resale'
 REFUND_FAILED = 'pretix.plugins.resale.refund_failed'
@@ -57,3 +62,40 @@ def register_notifications(sender, **kwargs):
             _('Resale: the hand-over for order {order.code} failed'),
         ),
     )
+
+
+@receiver(nav_event_settings, dispatch_uid='resale_nav_settings')
+def navbar_settings(sender, request, **kwargs):
+    if not request.user.has_event_permission(request.organizer, request.event, 'event.settings.general:write',
+                                             request=request):
+        return []
+    url = resolve(request.path_info)
+    return [{
+        'label': _('Resale'),
+        'url': reverse('plugins:resale:settings', kwargs={
+            'event': request.event.slug,
+            'organizer': request.organizer.slug,
+        }),
+        'active': url.namespace == 'plugins:resale' and url.url_name == 'settings',
+    }]
+
+
+@receiver(event_copy_data, dispatch_uid='resale_copy')
+def copy_settings(sender, other, item_map, tax_map, **kwargs):
+    """pretix has copied the settings: the copy's map and charge tax rule
+    point at the copied products and tax rule (an entry whose products were
+    not copied goes), its organiser has the resale channel, and resale is
+    off until it is turned on there."""
+    ensure_channel(sender.organizer)
+    mapping = {
+        str(item_map[ticket].pk): item_map[resale].pk
+        for ticket, resale in resale_map(other).items()
+        if ticket != resale and ticket in item_map and resale in item_map
+    }
+    sender.settings.resale_map = json.dumps(mapping)
+    rule = tax_map.get(other.settings.resale_charge_tax_rule)
+    if rule:
+        sender.settings.resale_charge_tax_rule = rule.pk
+    else:
+        sender.settings.delete('resale_charge_tax_rule')
+    sender.settings.resale_enabled = False

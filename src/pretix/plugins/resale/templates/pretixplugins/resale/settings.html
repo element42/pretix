@@ -1,0 +1,49 @@
+{% extends "pretixcontrol/event/settings_base.html" %}
+{% load i18n %}
+{% load bootstrap3 %}
+{% block inside %}
+    <h1>{% trans "Resale" %}</h1>
+    <p>
+        {% blocktrans trimmed %}
+            Each resale product stands for the ticket types you tick under it. When a ticket holder offers such a
+            ticket, the resale product gains a place for sale.
+        {% endblocktrans %}
+    </p>
+    {% if warnings %}
+        <div class="alert alert-warning">
+            <p>{% trans "Check before you sell:" %}</p>
+            <ul>
+                {% for warning in warnings %}<li>{{ warning }}</li>{% endfor %}
+            </ul>
+        </div>
+    {% endif %}
+    <form action="" method="post" class="form-horizontal">
+        {% csrf_token %}
+        {% bootstrap_form_errors form %}
+        {% bootstrap_field form.enabled layout="control" %}
+        <fieldset>
+            <legend>{% trans "Resale products" %}</legend>
+            {% for product, field in form.map_fields %}
+                {% bootstrap_field field layout="control" %}
+            {% empty %}
+                <p class="text-muted">
+                    {% blocktrans trimmed %}
+                        No product is sold in the resale channel. Create a product, sell it only in the resale
+                        channel and give it a quota of its own.
+                    {% endblocktrans %}
+                </p>
+            {% endfor %}
+        </fieldset>
+        <fieldset>
+            <legend>{% trans "Window and charge" %}</legend>
+            {% bootstrap_field form.starts layout="control" %}
+            {% bootstrap_field form.ends layout="control" %}
+            {% bootstrap_field form.charge layout="control" %}
+            {% bootstrap_field form.charge_tax_rule layout="control" %}
+            {% bootstrap_field form.grace_days layout="control" %}
+        </fieldset>
+        <div class="form-group submit-group">
+            <button type="submit" class="btn btn-primary btn-save">{% trans "Save" %}</button>
+        </div>
+    </form>
+{% endblock %}

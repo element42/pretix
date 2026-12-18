@@ -41210,3 +41210,121 @@ msgid "{hours} hour"
 msgid_plural "{hours} hours"
 msgstr[0] "{hours} Stunde"
 msgstr[1] "{hours} Stunden"
+
+#: pretix/plugins/resale/signals.py
+msgid "Resale"
+msgstr "Weiterverkauf"
+
+#: pretix/plugins/resale/forms.py
+msgid "Enable resale"
+msgstr "Weiterverkauf aktivieren"
+
+#: pretix/plugins/resale/forms.py
+msgid "Ticket holders can offer their tickets for resale on the resale page of the event."
+msgstr "Ticketinhaber können ihre Tickets auf der Weiterverkaufsseite der Veranstaltung zum Verkauf anbieten."
+
+#: pretix/plugins/resale/forms.py
+msgid "Resale starts"
+msgstr "Der Weiterverkauf beginnt"
+
+#: pretix/plugins/resale/forms.py
+msgid "Empty: when the sale starts, or from now when it has no start."
+msgstr "Leer: wenn der Verkauf beginnt, oder ab sofort, wenn er keinen Beginn hat."
+
+#: pretix/plugins/resale/forms.py
+msgid "Resale ends"
+msgstr "Der Weiterverkauf endet"
+
+#: pretix/plugins/resale/forms.py
+msgid "Empty: when the event ends, or when it starts when it has no end."
+msgstr "Leer: wenn die Veranstaltung endet, oder wenn sie beginnt, falls sie kein Ende hat."
+
+#: pretix/plugins/resale/forms.py
+msgid "Resale charge"
+msgstr "Weiterverkaufsgebühr"
+
+#: pretix/plugins/resale/forms.py
+msgid "What the seller's refund is short of the price: the buyer pays the price, the seller gets it back less this charge."
+msgstr "Um wie viel die Erstattung an den Verkäufer unter dem Preis liegt: Der Käufer zahlt den Preis, der Verkäufer erhält ihn abzüglich dieser Gebühr zurück."
+
+#: pretix/plugins/resale/forms.py
+msgid "Tax rule of the charge"
+msgstr "Steuerregel der Gebühr"
+
+#: pretix/plugins/resale/forms.py
+msgid "Empty: the event's default tax rule."
+msgstr "Leer: die Standard-Steuerregel der Veranstaltung."
+
+#: pretix/plugins/resale/forms.py
+msgid "The event's default tax rule"
+msgstr "Die Standard-Steuerregel der Veranstaltung"
+
+#: pretix/plugins/resale/forms.py
+msgid "Days until the refund"
+msgstr "Tage bis zur Erstattung"
+
+#: pretix/plugins/resale/forms.py
+msgid "The seller is refunded this many days after the sale."
+msgstr "Der Verkäufer erhält sein Geld so viele Tage nach dem Verkauf zurück."
+
+#: pretix/plugins/resale/forms.py
+#, python-brace-format
+msgid "{product} must be sold only in the resale channel."
+msgstr "{product} darf nur im Weiterverkaufskanal verkauft werden."
+
+#: pretix/plugins/resale/forms.py
+#, python-brace-format
+msgid "{product} needs a quota of its own, used by no other product."
+msgstr "{product} braucht ein eigenes Kontingent, das kein anderes Produkt nutzt."
+
+#: pretix/plugins/resale/forms.py
+#, python-brace-format
+msgid "{ticket} is taken by two resale products."
+msgstr "{ticket} ist zwei Weiterverkaufsprodukten zugeordnet."
+
+#: pretix/plugins/resale/forms.py
+msgid "The resale window must end after it starts."
+msgstr "Der Weiterverkaufszeitraum muss nach seinem Beginn enden."
+
+#: pretix/plugins/resale/forms.py
+msgid "No active payment method is offered in the resale channel. Allow the resale channel in a payment method's settings first."
+msgstr "Im Weiterverkaufskanal wird keine aktive Zahlungsmethode angeboten. Erlaube den Weiterverkaufskanal zuerst in den Einstellungen einer Zahlungsmethode."
+
+#: pretix/plugins/resale/forms.py
+msgid "The event is not sold in the resale channel."
+msgstr "Die Veranstaltung wird nicht im Weiterverkaufskanal verkauft."
+
+#: pretix/plugins/resale/views.py
+#, python-brace-format
+msgid "The order placed and order paid emails do not contain {resale_note}."
+msgstr "Die E-Mails zu aufgegebenen und bezahlten Bestellungen enthalten {resale_note} nicht."
+
+#: pretix/plugins/resale/views.py
+msgid "Unpaid resale orders hold a ticket until they expire. Set the payment term in minutes and turn on automatic expiry."
+msgstr "Unbezahlte Weiterverkaufsbestellungen halten ein Ticket, bis sie ablaufen. Stelle die Zahlungsfrist in Minuten ein und aktiviere das automatische Ablaufen."
+
+#: pretix/plugins/resale/views.py
+#, python-brace-format
+msgid "Check-in list {list} does not include {product}."
+msgstr "Check-in-Liste {list} enthält {product} nicht."
+
+#: pretix/plugins/resale/templates/pretixplugins/resale/settings.html
+msgid "Each resale product stands for the ticket types you tick under it. When a ticket holder offers such a ticket, the resale product gains a place for sale."
+msgstr "Jedes Weiterverkaufsprodukt steht für die Tickettypen, die du darunter ankreuzt. Bietet ein Ticketinhaber ein solches Ticket an, erhält das Weiterverkaufsprodukt einen Platz zum Verkauf."
+
+#: pretix/plugins/resale/templates/pretixplugins/resale/settings.html
+msgid "Check before you sell:"
+msgstr "Prüfe vor dem Verkauf:"
+
+#: pretix/plugins/resale/templates/pretixplugins/resale/settings.html
+msgid "Resale products"
+msgstr "Weiterverkaufsprodukte"
+
+#: pretix/plugins/resale/templates/pretixplugins/resale/settings.html
+msgid "No product is sold in the resale channel. Create a product, sell it only in the resale channel and give it a quota of its own."
+msgstr "Kein Produkt wird im Weiterverkaufskanal verkauft. Lege ein Produkt an, verkaufe es nur im Weiterverkaufskanal und gib ihm ein eigenes Kontingent."
+
+#: pretix/plugins/resale/templates/pretixplugins/resale/settings.html
+msgid "Window and charge"
+msgstr "Zeitraum und Gebühr"
+
