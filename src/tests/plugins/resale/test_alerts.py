@@ -335,4 +335,3 @@ def test_post_is_refused_while_every_product_has_a_free_place(client, event, bea
     assert r.status_code == 302
     assert not ResaleAlert.objects.exists()
     assert djmail.outbox == []
-
