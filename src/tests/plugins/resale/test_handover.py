@@ -40,7 +40,8 @@ from pretix.base.models import (
 from pretix.base.services.checkin import CheckInError, perform_checkin
 from pretix.base.services.locking import LockTimeoutException
 from pretix.base.services.orders import (
-    OrderChangeManager, cancel_order, mark_order_expired, reactivate_order,
+    OrderChangeManager, OrderError, cancel_order, mark_order_expired,
+    reactivate_order,
 )
 from pretix.base.signals import periodic_task
 from pretix.plugins.resale import signals as resale_signals
@@ -649,3 +650,304 @@ def test_race_checkin_during_hand_over_leaves_one_valid_ticket(event, ticket, re
         assert ResaleOffer.objects.get(pk=o.pk).state == ResaleOffer.STATE_WITHDRAWN
         assert Order.objects.get(pk=buyer.pk).status == Order.STATUS_CANCELED
         assert resale_quota(resale_item).size == 0
+
+
+# The seller's order, locked
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('other_offer', [False, True])
+def test_seller_order_cancelled_during_the_hand_over_is_not_sold(event, ticket, resale_item, monkeypatch,
+                                                                 django_capture_on_commit_callbacks, other_offer):
+    """pretix's cancel commits the seller's order before its receiver waits
+    on the resale quota the hand-over holds. A cancel that commits after the
+    ticket's checks is read on the seller's locked order row, and the offer
+    is passed over."""
+    o = seller_ticket(event, ticket, 'SELL1')
+    newer = seller_ticket(event, ticket, 'SELL2') if other_offer else None
+    real = handover._sellable
+
+    def cancel_meanwhile(seller):
+        result = real(seller)
+        if seller.pk == o.position_id:
+            Order.objects.filter(pk=seller.order_id).update(status=Order.STATUS_CANCELED)
+        return result
+
+    monkeypatch.setattr(handover, '_sellable', cancel_meanwhile)
+    order = buyer_order(event, resale_item)
+    with django_capture_on_commit_callbacks(execute=True):
+        pay(order)
+    assert reload(o).state == ResaleOffer.STATE_OFFERED
+    assert not seller_position(o).blocked
+    assert not seller_position(o).order.fees.exists()
+    order = reload(order)
+    if other_offer:
+        assert order.status == Order.STATUS_PAID
+        assert reload(newer).buyer_position == order.positions.get()
+    else:
+        assert order.status == Order.STATUS_CANCELED
+        assert logged(order, 'gone').count() == 1
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('condition', ['not paid', 'cancelled', 'blocked'])
+def test_unsellable_oldest_offer_is_passed_over(event, ticket, resale_item, condition):
+    oldest = seller_ticket(event, ticket, 'SELL1')
+    newer = seller_ticket(event, ticket, 'SELL2')
+    pos = seller_position(oldest)
+    # Through update(), past the receivers that would withdraw the offer.
+    if condition == 'not paid':
+        Order.objects.filter(pk=pos.order_id).update(status=Order.STATUS_PENDING)
+    elif condition == 'cancelled':
+        OrderPosition.all.filter(pk=pos.pk).update(canceled=True)
+    else:
+        OrderPosition.all.filter(pk=pos.pk).update(blocked=['admin'])
+    pay(buyer_order(event, resale_item))
+    assert reload(oldest).state == ResaleOffer.STATE_OFFERED
+    assert reload(newer).state == ResaleOffer.STATE_SOLD
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('change', ['change_item', 'add_position'])
+def test_sale_change_refuses_to_grow_a_quota(event, ticket, resale_item, monkeypatch, change):
+    weekend = event.items.create(name='Weekend', default_price=Decimal('39.00'), admission=True)
+    event.quotas.create(name='Weekend', size=10).items.add(weekend)
+    order = make_order(event, [(ticket, Decimal('19.50'))], 'SELL1')
+    calls = count_lock_calls(monkeypatch)
+    ocm = handover._SaleChange(order, notify=False)
+    if change == 'change_item':
+        ocm.change_item(order.positions.get(), weekend, None)
+    else:
+        ocm.add_position(weekend, None, Decimal('39.00'))
+    with pytest.raises(OrderError):
+        ocm.commit()
+    assert calls == []
+    assert [p.item for p in reload(order).positions.all()] == [ticket]
+
+
+@pytest.mark.django_db
+def test_sale_change_refuses_to_take_a_seat(event, ticket):
+    order = make_order(event, [(ticket, Decimal('19.50'))], 'SELL1')
+    ocm = handover._SaleChange(order, notify=False)
+    ocm._seatdiff['a seat'] += 1
+    with pytest.raises(OrderError):
+        ocm._create_locks()
+
+
+# Only the resale channel's orders
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('channel', ['web', 'api'])
+def test_paid_order_outside_the_resale_channel_is_left_alone(event, ticket, resale_item, channel,
+                                                             django_capture_on_commit_callbacks):
+    event.organizer.sales_channels.get_or_create(identifier=channel, defaults={'label': channel, 'type': channel})
+    o = seller_ticket(event, ticket)
+    order = make_order(event, [(resale_item, Decimal('19.50'))], 'OTHER', status=Order.STATUS_PENDING,
+                       email='buyer@example.org', channel=channel)
+    order.payments.create(provider=PROVIDER, amount=order.total, state=OrderPayment.PAYMENT_STATE_CREATED)
+    with django_capture_on_commit_callbacks(execute=True):
+        pay(order)
+    with django_capture_on_commit_callbacks(execute=True):
+        assert reconcile(now()) == 0
+    assert reload(order).status == Order.STATUS_PAID
+    assert reload(o).state == ResaleOffer.STATE_OFFERED
+    assert not order.all_logentries().filter(action_type__startswith=PLUGIN).exists()
+
+
+# Failures notify once
+
+
+def fail_commit(monkeypatch, orders=None):
+    """Makes the change of the seller's order fail: of `orders`, or of every
+    order."""
+    real = OrderChangeManager.commit
+
+    def commit(self, *args, **kwargs):
+        if orders is None or self.order.pk in orders:
+            raise RuntimeError('boom')
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(OrderChangeManager, 'commit', commit)
+
+
+@pytest.mark.django_db
+def test_failure_notifies_once_per_ticket_until_it_succeeds(event, ticket, resale_item, monkeypatch):
+    o = seller_ticket(event, ticket, 'SELL1')
+    fail_commit(monkeypatch)
+    buyer = pay(buyer_order(event, resale_item))
+    assert reconcile(now()) == 1
+    assert reconcile(now()) == 1
+    assert logged(buyer, 'handover_failed').count() == 1
+    monkeypatch.undo()
+    reconcile(now())
+    assert reload(o).state == ResaleOffer.STATE_SOLD
+
+    # A ticket added later is a new one: its failure notifies again, once.
+    OrderPosition.objects.create(order=buyer, item=resale_item, price=Decimal('19.50'))
+    seller_ticket(event, ticket, 'SELL2')
+    fail_commit(monkeypatch)
+    reconcile(now())
+    reconcile(now())
+    assert logged(buyer, 'handover_failed').count() == 2
+
+
+@pytest.mark.django_db
+def test_failure_of_one_sellers_order_moves_on_to_the_next_offer(event, ticket, resale_item, monkeypatch):
+    oldest = seller_ticket(event, ticket, 'SELL1')
+    newer = seller_ticket(event, ticket, 'SELL2')
+    fail_commit(monkeypatch, orders={seller_position(oldest).order_id})
+    buyer = pay(buyer_order(event, resale_item))
+    assert reload(oldest).state == ResaleOffer.STATE_OFFERED
+    assert not seller_position(oldest).blocked
+    assert reload(newer).buyer_position == buyer.positions.get()
+    assert not logged(buyer, 'handover_failed').exists()
+
+
+@pytest.mark.django_db
+def test_ticket_added_after_the_hand_over_without_an_offer_notifies_once(event, ticket, resale_item,
+                                                                         django_capture_on_commit_callbacks):
+    """The order holds a handed-over ticket, so "gone" does not cancel it:
+    the organiser is told, once."""
+    seller_ticket(event, ticket)
+    buyer = pay(buyer_order(event, resale_item))
+    OrderPosition.objects.create(order=buyer, item=resale_item, price=Decimal('19.50'))
+    for _ in range(2):
+        with django_capture_on_commit_callbacks(execute=True):
+            reconcile(now())
+    assert reload(buyer).status == Order.STATUS_PAID
+    assert logged(buyer, 'handover_failed').count() == 1
+    assert not logged(buyer, 'gone').exists()
+
+
+# The "gone" step
+
+
+@pytest.mark.django_db
+def test_failing_gone_step_never_reaches_the_payment(event, resale_item, monkeypatch,
+                                                     django_capture_on_commit_callbacks):
+    def boom(order_pk):
+        raise RuntimeError('boom')
+
+    monkeypatch.setattr(handover, '_gone', boom)
+    order = buyer_order(event, resale_item)
+    with django_capture_on_commit_callbacks(execute=True):
+        order = pay(order)
+    assert order.status == Order.STATUS_PAID
+
+
+class Crash(BaseException):
+    """The process dies."""
+
+
+@pytest.mark.django_db
+def test_periodic_run_refunds_a_gone_order_left_unrefunded(event, resale_item, monkeypatch,
+                                                           django_capture_on_commit_callbacks):
+    """A process that died after the "gone" cancel, before the refund: the
+    next run refunds it and tells the buyer, once."""
+    def crash(*args, **kwargs):
+        raise Crash()
+
+    monkeypatch.setattr(handover, '_try_auto_refund', crash)
+    order = buyer_order(event, resale_item)
+    djmail.outbox = []
+    with pytest.raises(Crash):
+        with django_capture_on_commit_callbacks(execute=True):
+            pay(order)
+    order = reload(order)
+    assert order.status == Order.STATUS_CANCELED
+    assert not order.refunds.exists()
+    monkeypatch.undo()
+
+    reconcile(now())
+    reconcile(now())
+    assert order.refunds.get().amount == Decimal('19.50')
+    assert len([m for m in djmail.outbox if 'no longer available' in m.subject]) == 1
+    assert logged(order, 'gone').count() == 1
+
+
+@pytest.mark.django_db
+def test_periodic_run_leaves_a_gone_order_whose_refund_was_requested(event, resale_item, monkeypatch,
+                                                                     django_capture_on_commit_callbacks):
+    order = buyer_order(event, resale_item)
+    order.payments.update(provider='manual')
+    with django_capture_on_commit_callbacks(execute=True):
+        pay(order)
+    called = []
+    monkeypatch.setattr(handover, '_try_auto_refund', lambda *a, **k: called.append(a))
+    reconcile(now())
+    assert called == []
+
+
+# Invoices
+
+
+@pytest.mark.django_db
+def test_hand_over_reissues_the_sellers_invoice(event, ticket, resale_item):
+    from pretix.base.services.invoices import generate_invoice
+
+    event.settings.invoice_generate = 'paid'
+    o = seller_ticket(event, ticket)
+    seller_order = seller_position(o).order
+    first = generate_invoice(seller_order)
+    djmail.outbox = []
+    pay(buyer_order(event, resale_item))
+    invoices = list(seller_order.invoices.order_by('pk'))
+    assert len(invoices) == 3
+    assert invoices[0] == first
+    assert invoices[1].is_cancellation and invoices[1].refers == first
+    assert not invoices[2].is_cancellation
+    assert [line.description for line in invoices[2].lines.all() if 'Resale charge' in line.description]
+    assert len([m for m in djmail.outbox if m.to == ['seller@example.org']]) == 1
+
+
+# The seller's order, under concurrency
+
+
+@pytest.mark.django_db(transaction=True)
+def test_race_seller_cancel_during_hand_over_never_sells_a_cancelled_order(event, ticket, resale_item,
+                                                                           monkeypatch):
+    """The seller cancels while the hand-over checks their ticket. The
+    cancel holds the seller's order and waits on the ticket the hand-over
+    holds; the hand-over waits on the order. PostgreSQL ends one of them:
+    either the cancel fails and the ticket is sold on a paid order, or the
+    hand-over fails, is logged, and the next periodic run, finding the offer
+    withdrawn, cancels and refunds the buyer. Never a sale on a cancelled
+    order."""
+    needs_postgres()
+    o = seller_ticket(event, ticket)
+    buyer = buyer_order(event, resale_item)
+    seller_order_pk = seller_position(o).order_id
+
+    holding = threading.Event()
+    real = handover._sellable
+
+    def slow(*args, **kwargs):
+        result = real(*args, **kwargs)
+        holding.set()
+        time.sleep(HOLD)
+        return result
+
+    monkeypatch.setattr(handover, '_sellable', slow)
+    errors = run_threads(
+        (lambda: pay(Order.objects.get(pk=buyer.pk)), None),
+        (lambda: cancel_order(seller_order_pk, send_mail=False), holding),
+    )
+    assert [e for e in errors if 'deadlock' not in str(e)] == []
+    with scopes_disabled():
+        offer_ = ResaleOffer.objects.get(pk=o.pk)
+        seller_order = Order.objects.get(pk=seller_order_pk)
+        buyer = Order.objects.get(pk=buyer.pk)
+        if offer_.state == ResaleOffer.STATE_SOLD:
+            assert errors and seller_order.status == Order.STATUS_PAID
+            assert buyer.status == Order.STATUS_PAID
+            assert not logged(buyer, 'handover_failed').exists()
+        else:
+            assert errors == []
+            assert 'deadlock' in logged(buyer, 'handover_failed').get().parsed_data['error']
+            assert buyer.status == Order.STATUS_PAID
+            reconcile(now())
+            buyer = Order.objects.get(pk=buyer.pk)
+            assert ResaleOffer.objects.get(pk=o.pk).state == ResaleOffer.STATE_WITHDRAWN
+            assert seller_order.status == Order.STATUS_CANCELED
+            assert buyer.status == Order.STATUS_CANCELED
+            assert buyer.refunds.get().amount == Decimal('19.50')
