@@ -501,7 +501,9 @@ def _refund_late(order):
 
     The marker also keeps `_retry_refund` off the order, and the rules of
     `_late_payments` keep this off what the "gone" step and its retry own, so
-    one payment is refunded by one of the two. Returns 1 when it handled the
+    one payment is refunded by one of the two. When the order holds more
+    unrefunded than its late payments, it is left for the organiser, untouched.
+    Returns 1 when it handled the
     order (the refund made or requested), else 0."""
     try:
         with transaction.atomic():
@@ -512,6 +514,12 @@ def _refund_late(order):
             if not payments:
                 return 0
             amount = sum(p.amount for p in payments)
+            if locked.payment_refund_sum != amount:
+                # Another payment is unrefunded (a refund of it failed or is
+                # pending): `_try_auto_refund` would pay it out too.
+                logger.warning('Resale order %s has unrefunded payments besides its late ones: left for the organiser',
+                               locked.pk)
+                return 0
             if locked.status == Order.STATUS_EXPIRED:
                 _cancel_order(locked, send_mail=False)
             for p in payments:

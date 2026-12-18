@@ -311,3 +311,32 @@ def test_periodic_receiver_logs_a_failing_reconcile_and_still_refunds_late(event
         resale_signals.on_periodic_task(None)
     assert ran == ['late']
     assert 'Resale step reconcile failed' in caplog.text
+
+
+@pytest.mark.django_db
+def test_an_order_with_a_failed_refund_and_a_late_payment_is_left_to_the_organiser(event, item, caplog):
+    order = expired_order(event, item, status=Order.STATUS_CANCELED)
+    first = order.payments.get()
+    first.state = OrderPayment.PAYMENT_STATE_CONFIRMED
+    first.save()
+    order.refunds.create(
+        payment=first, provider=PROVIDER, amount=Decimal('19.50'), state=OrderRefund.REFUND_STATE_FAILED,
+        source=OrderRefund.REFUND_SOURCE_BUYER,
+    )
+    order.payments.create(provider=PROVIDER, amount=Decimal('10.00'), state=OrderPayment.PAYMENT_STATE_CONFIRMED)
+    djmail.outbox = []
+    with caplog.at_level(logging.WARNING):
+        assert refund_late_payments(now()) == 0
+    assert order.refunds.count() == 1
+    assert not logged(order, 'late_payment_refunded').exists()
+    assert not djmail.outbox
+    assert 'left for the organiser' in caplog.text
+
+
+@pytest.mark.django_db
+def test_a_plain_late_payment_is_refunded_for_exactly_its_amount(event, item):
+    order = expired_order(event, item, status=Order.STATUS_CANCELED)
+    order.payments.update(state=OrderPayment.PAYMENT_STATE_CONFIRMED, amount=Decimal('12.34'))
+    assert refund_late_payments(now()) == 1
+    assert order.refunds.get().amount == Decimal('12.34')
+    assert order.refunds.get().payment == order.payments.get()
