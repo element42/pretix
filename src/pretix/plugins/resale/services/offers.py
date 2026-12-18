@@ -38,6 +38,7 @@ and the admin or the seller tries again."""
 from datetime import datetime, time
 
 from django.db import connection, transaction
+from django.db.models import Count
 from django.utils.formats import date_format
 from django.utils.timezone import make_aware, now
 from django.utils.translation import gettext_lazy as _
@@ -46,13 +47,18 @@ from pretix.base.i18n import language
 from pretix.base.models import Order, OrderPosition
 from pretix.base.reldate import RelativeDateWrapper
 from pretix.base.services.locking import lock_objects
+from pretix.base.services.mail import mail
 from pretix.base.services.orders import OrderError
+from pretix.base.services.tasks import EventTask
 from pretix.base.templatetags.money import money_filter
 from pretix.base.timemachine import time_machine_now
+from pretix.celery_app import app
 from pretix.multidomain.urlreverse import eventreverse_absolute
 
-from ..models import ResaleOffer
-from ..settings import MAIL_OFFERED, MAIL_WITHDRAWN, resale_map, window_open
+from ..models import ResaleAlert, ResaleOffer
+from ..settings import (
+    MAIL_ALERT, MAIL_OFFERED, MAIL_WITHDRAWN, resale_map, window_open,
+)
 
 # The block a sold ticket carries; its holder reads "Resold".
 BLOCK_SOLD = 'resale_sold'
@@ -279,6 +285,10 @@ def offer(position, *, user=None, auth=None):
         _resize(resale_item, quotas)
         position.order.log_action('pretix.plugins.resale.offered', data=_log_data(new), user=user, auth=auth)
         _send(new, MAIL_OFFERED)
+        event_id, item_id, order_id = event.pk, resale_item.pk, position.order_id
+        transaction.on_commit(lambda: notify_alerts.apply_async(
+            args=(event_id, item_id, order_id),
+        ))
     return new
 
 
@@ -310,3 +320,37 @@ def withdraw(offer, *, forced=False, lock=True, user=None, auth=None):
         )
         if not forced:
             _send(offer, MAIL_WITHDRAWN)
+
+
+def send_alert_mail(alert, mail_texts, items):
+    """Emails the alert's address one of the plugin's alert texts, in the
+    alert's language, naming `items` (resale products), with the resale page
+    and the stop link. The stop link is a bearer link, so the mail is
+    sensitive."""
+    event = alert.event
+    subject, text = mail_texts
+    with language(alert.locale, event.settings.region):
+        context = {
+            'event': str(event.name),
+            'items': ', '.join(str(i.name) for i in items),
+            'url': eventreverse_absolute(event, 'plugins:resale:page'),
+            'stop_url': eventreverse_absolute(event, 'plugins:resale:stop', kwargs={'token': alert.token}),
+        }
+    return mail(alert.email, subject, text, context, event=event, locale=alert.locale, sensitive=True)
+
+
+@app.task(base=EventTask)
+def notify_alerts(event, item_id, order_id):
+    """Emails the alerts that cover the resale product just offered, in each
+    alert's language, but not the address of the order that offered it. Alerts
+    left with no products (a deleted resale product) are deleted. Sends nothing
+    outside the resale page's window."""
+    ResaleAlert.objects.filter(event=event).annotate(n=Count('items')).filter(n=0).delete()
+    if not page_open(event):
+        return
+    seller = Order.objects.filter(pk=order_id).values_list('email', flat=True).first()
+    seller = ResaleAlert.normalize_email(seller or '')
+    item = event.items.filter(pk=item_id).first()
+    for alert in ResaleAlert.objects.filter(event=event, items__pk=item_id).select_related('event'):
+        if alert.email != seller:
+            send_alert_mail(alert, MAIL_ALERT, [item])

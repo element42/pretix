@@ -2,6 +2,7 @@
 {% load i18n %}
 {% load l10n %}
 {% load money %}
+{% load bootstrap3 %}
 {% load eventurl %}
 {% load rich_text %}
 {% load versioned_static %}
@@ -71,6 +72,28 @@
             </form>
         {% else %}
             <p class="resale-empty">{% trans "There are no tickets for resale." %}</p>
+        {% endif %}
+        {% if alert_rows %}
+            <section class="panel" id="resale-alert-panel">
+                <h2 class="panel-title mb-4">{% trans "Get an email when a ticket is offered" %}</h2>
+                <form method="post" id="resale-alert" action="{% eventurl event "plugins:resale:page" %}" class="flex flex-col gap-4">
+                    {% csrf_token %}
+                    <p class="panel-text">{% trans "Whoever buys first gets the ticket." %}</p>
+                    <fieldset class="flex flex-col gap-2" id="alert-items">
+                        <legend class="panel-text">{% trans "Tickets" %}</legend>
+                        {% for error in alert_form.items.errors %}<p class="help-block" role="alert">{{ error }}</p>{% endfor %}
+                        {% for row in alert_rows %}
+                            <label for="alert-item-{{ row.item.pk }}">
+                                <input type="checkbox" name="items" value="{{ row.item.pk }}" id="alert-item-{{ row.item.pk }}"{% if row.checked %} checked{% endif %}>
+                                {{ row.name }}
+                            </label>
+                        {% endfor %}
+                    </fieldset>
+                    {% bootstrap_field alert_form.email layout="shop" %}
+                    <input type="text" name="website" class="hidden" hidden tabindex="-1" autocomplete="off" aria-hidden="true">
+                    <button type="submit" class="btn-main">{% trans "Email me" %}</button>
+                </form>
+            </section>
         {% endif %}
     {% endif %}
 {% endblock %}

@@ -25,6 +25,7 @@ import sys
 from decimal import Decimal
 
 from django.contrib import messages
+from django.db import IntegrityError, transaction
 from django.http import Http404
 from django.shortcuts import redirect
 from django.urls import reverse
@@ -34,6 +35,7 @@ from django.utils.translation import gettext, gettext_lazy as _
 from django.views import View
 from django.views.generic import FormView, TemplateView
 
+from pretix.base.i18n import get_language_without_region
 from pretix.base.models import CartPosition, InvoiceAddress
 from pretix.base.services.cart import (
     CartError, CartManager, error_messages as cart_errors,
@@ -44,7 +46,9 @@ from pretix.base.services.pricing import apply_rounding, get_price
 from pretix.base.signals import order_fee_calculation
 from pretix.control.permissions import EventPermissionRequiredMixin
 from pretix.control.views.event import EventSettingsViewMixin
+from pretix.helpers.ratelimit import rate_limit
 from pretix.multidomain.urlreverse import eventreverse
+from pretix.plugins.preregistration.views import client_network
 from pretix.presale.views import EventViewMixin
 from pretix.presale.views.cart import (
     cart_sales_channel_identifier, create_empty_cart_id, get_or_create_cart_id,
@@ -54,10 +58,10 @@ from pretix.presale.views.order import OrderDetailMixin
 from pretix.presale.views.robots import NoSearchIndexViewMixin
 
 from .channels import ensure_channel
-from .forms import ResaleSettingsForm
-from .models import ResaleOffer
+from .forms import AlertForm, ResaleSettingsForm
+from .models import ResaleAlert, ResaleOffer
 from .services import offers
-from .settings import resale_item_ids, resale_map
+from .settings import MAIL_ALERT_SET, resale_item_ids, resale_map
 
 PLACEHOLDER = '{resale_note}'
 
@@ -199,6 +203,11 @@ class WithdrawView(_PositionMixin, View):
 
 CLOSED = _('Resale is closed.')
 NOTHING_FREE = _('There are not enough of these tickets free any more. Please choose again.')
+ALERT_SET = _('We will email you when a ticket is offered for resale.')
+
+# Alerts set per IP address and event in an hour, as preregistration's sign-ups.
+ALERTS_PER_IP = 5
+ALERT_WINDOW = 3600
 
 
 def _listed_items(event):
@@ -300,7 +309,93 @@ class ResalePageView(_ResaleMixin, TemplateView):
                 })
             ctx['any_buyable'] = any(row['buyable'] for row in ctx['rows'])
             ctx['replaces_cart'] = self.web_cart_would_be_replaced()
+            if any(row['free'] == 0 for row in ctx['rows']):
+                ctx.update(self.alert_context(ctx['rows']))
         return ctx
+
+    def alert_context(self, rows, form=None):
+        """The alert form's products, ticked as posted, else those with no
+        free place, and the form's errors."""
+        posted = form.data.getlist('items') if form is not None else None
+        if form is None:
+            form = AlertForm(item_ids=[row['item'].pk for row in rows])
+        return {
+            'alert_form': form,
+            'alert_rows': [{
+                'item': row['item'], 'name': row['name'],
+                'checked': str(row['item'].pk) in posted if posted is not None else row['free'] == 0,
+            } for row in rows],
+        }
+
+    def post(self, request, *args, **kwargs):
+        """The alert form. A post that trips the honeypot or the rate limit
+        gets the same confirmation as one that is stored, and nothing is
+        stored."""
+        event = request.event
+        if not self.is_open:
+            messages.error(request, CLOSED)
+            return redirect(eventreverse(event, 'plugins:resale:page'))
+        items = _listed_items(event)
+        if not any(offers.free_count(i) == 0 for i in items):
+            # The page shows no form while every product has a free place.
+            return redirect(eventreverse(event, 'plugins:resale:page'))
+        form = AlertForm(request.POST, item_ids=[i.pk for i in items])
+        if not form.data.get('website'):
+            if not form.is_valid():
+                ctx = self.get_context_data(**kwargs)
+                ctx.update(self.alert_context(ctx['rows'], form))
+                return self.render_to_response(ctx)
+            network = client_network(request)
+            if not (network and rate_limit('resale_alert', event.pk, network,
+                                           max_num=ALERTS_PER_IP, expire_time=ALERT_WINDOW)):
+                chosen = {int(pk) for pk in form.cleaned_data['items']}
+                alert, products = store_alert(event, form.cleaned_data['email'], [i for i in items if i.pk in chosen])
+                offers.send_alert_mail(alert, MAIL_ALERT_SET, products)
+        messages.success(request, ALERT_SET)
+        return redirect(eventreverse(event, 'plugins:resale:page'))
+
+
+def store_alert(event, email, items):
+    """Adds the products to the address's alert, creating it: one alert per
+    address. Returns the alert and every product it covers now."""
+    email = ResaleAlert.normalize_email(email)
+    try:
+        with transaction.atomic():
+            alert, _created = ResaleAlert.objects.get_or_create(
+                event=event, email=email, defaults={'locale': get_language_without_region()},
+            )
+    except IntegrityError:
+        # The same address set an alert at the same moment.
+        alert = ResaleAlert.objects.get(event=event, email=email)
+    alert.items.add(*items)
+    return alert, list(alert.items.order_by('position', 'pk'))
+
+
+class AlertStopView(NoSearchIndexViewMixin, EventViewMixin, TemplateView):
+    """The stop link of an alert: a page with a button (GET deletes nothing,
+    as a mail scanner opens links), whose POST deletes the alert."""
+    template_name = 'pretixplugins/resale/stop.html'
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx['stopped'] = False
+        return ctx
+
+    def alert(self):
+        alert = ResaleAlert.objects.filter(event=self.request.event, token=self.kwargs['token']).first()
+        if alert is None:
+            raise Http404()
+        return alert
+
+    def get(self, request, *args, **kwargs):
+        self.alert()
+        return super().get(request, *args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        self.alert().delete()
+        ctx = self.get_context_data(**kwargs)
+        ctx['stopped'] = True
+        return self.render_to_response(ctx)
 
 
 class ResaleAddView(_ResaleMixin, View):

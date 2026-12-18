@@ -42,6 +42,7 @@ from .test_redesign_frames import REDESIGNED
 UNTRANSLATED_YET = {
     "pretixplugins/resale/offer.html",
     "pretixplugins/resale/page.html",
+    "pretixplugins/resale/stop.html",
 }
 
 # Templates the redesigned pages render from Python rather than include.

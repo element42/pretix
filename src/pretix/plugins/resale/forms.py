@@ -215,3 +215,24 @@ class ResaleSettingsForm(forms.Form):
                 turn_on(event)
         else:
             s.resale_enabled = False
+
+
+class AlertForm(forms.Form):
+    """The resale page's alert form: an address and the resale products it
+    wants to hear about, by their IDs. `website` is the honeypot, hidden from
+    people, so only a bot fills it in."""
+    email = forms.EmailField(
+        label=_("Email"), max_length=254,
+        error_messages={'required': _("Enter your email address.")},
+        widget=forms.EmailInput(attrs={'autocomplete': 'email'}),
+    )
+    items = forms.MultipleChoiceField(
+        required=True,
+        error_messages={'required': _("Choose at least one ticket."),
+                        'invalid_choice': _("This ticket is no longer available.")},
+    )
+    website = forms.CharField(required=False)
+
+    def __init__(self, *args, item_ids=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['items'].choices = [(str(pk), str(pk)) for pk in item_ids]
