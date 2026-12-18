@@ -1,0 +1,35 @@
+{% extends "pretixpresale/event/order_base.html" %}
+{% load i18n %}
+{% load money %}
+{% comment %}
+    Offering a ticket for resale: what the seller gets back and when, that
+    the ticket stays theirs until it is sold, and the button. A plain form.
+{% endcomment %}
+{% block title %}{% trans "Resell" %}{% endblock %}
+{% block step_title %}{% trans "Resell" %}: {{ ticket }}{% endblock %}
+{% block inner %}
+    <form method="post" class="page-form">
+        {% csrf_token %}
+        <div class="panel prose-shop text-sm">
+            <p>
+                {% blocktrans trimmed with amount=refund_amount|money:event.currency charge=charge|money:event.currency %}
+                    Once your ticket is sold, we refund <strong>{{ amount }}</strong>: its price minus the resale
+                    charge of {{ charge }}.
+                {% endblocktrans %}
+                {% blocktrans trimmed count days=days %}
+                    The refund follows {{ days }} day after the sale.
+                {% plural %}
+                    The refund follows {{ days }} days after the sale.
+                {% endblocktrans %}
+            </p>
+            <p>
+                {% blocktrans trimmed %}
+                    Until it is sold, the ticket stays yours and stays valid. You can withdraw the offer on your
+                    order page, unless someone is buying the ticket right now. Checking the ticket in withdraws the
+                    offer.
+                {% endblocktrans %}
+            </p>
+        </div>
+        <button type="submit" class="btn-main">{% trans "Offer for resale" %}</button>
+    </form>
+{% endblock %}

@@ -1,0 +1,238 @@
+#
+# This file is part of Element42's modified version of pretix (Community Edition).
+#
+# Copyright (C) 2026 Element42
+#
+# This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General
+# Public License as published by the Free Software Foundation in version 3 of the License.
+#
+# ADDITIONAL TERMS APPLY: Pursuant to Section 7 of the GNU Affero General Public License, additional terms are
+# applicable granting you additional permissions and placing additional restrictions on your usage of this software.
+# Please refer to the pretix LICENSE file to obtain the full terms applicable to this work. If you did not receive
+# this file, see <https://pretix.eu/about/en/license>.
+#
+# This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+# warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Affero General Public License for more
+# details.
+#
+# You should have received a copy of the GNU Affero General Public License along with this program.  If not, see
+# <https://www.gnu.org/licenses/>.
+#
+"""Offering a ticket for resale and withdrawing it, and the size of each
+resale product's quota.
+
+A resale product's quota holds as many places as there are tickets offered,
+plus the sold offers whose buyer's ticket the quota still counts (not
+cancelled, its order paid or pending). Every change is made under the
+quota's lock, the one the cart takes, and recomputes the size from the
+offers."""
+from django.db import transaction
+from django.utils.timezone import now
+from django.utils.translation import gettext_lazy as _
+
+from pretix.base.i18n import language
+from pretix.base.models import Order, OrderPosition
+from pretix.base.services.locking import lock_objects
+from pretix.base.services.orders import OrderError
+from pretix.base.templatetags.money import money_filter
+from pretix.helpers.database import OF_SELF
+from pretix.multidomain.urlreverse import eventreverse_absolute
+
+from ..models import ResaleOffer
+from ..settings import MAIL_OFFERED, MAIL_WITHDRAWN, resale_map, window_open
+
+# The block a sold ticket carries; its holder reads "Resold".
+BLOCK_SOLD = 'resale_sold'
+BLOCK_SOLD_DISPLAY = _('Resold')
+
+# Offers whose buyer's ticket keeps a place in the quota while the quota
+# counts it.
+HANDED_OVER = (
+    ResaleOffer.STATE_SOLD, ResaleOffer.STATE_REFUNDING, ResaleOffer.STATE_REFUNDED,
+    ResaleOffer.STATE_REFUND_FAILED,
+)
+
+CANNOT_OFFER = _('This ticket cannot be offered for resale.')
+NOT_OFFERED = _('This ticket is not offered for resale.')
+BUSY = _('Someone is buying this ticket right now, so the offer cannot be withdrawn.')
+
+
+def resale_item_for(position):
+    """The resale product the ticket is sold as, or None."""
+    event = position.order.event
+    resale_id = resale_map(event).get(position.item_id)
+    if resale_id is None:
+        return None
+    return event.items.filter(pk=resale_id).first()
+
+
+def resale_open(event, now_dt=None):
+    """Whether resale is on for the event and its window is open."""
+    return bool(event.settings.resale_enabled) and window_open(event, now_dt or now())
+
+
+def can_offer(position, now_dt=None):
+    """Whether the ticket's holder can offer it for resale now."""
+    order = position.order
+    event = order.event
+    return (
+        resale_open(event, now_dt) and
+        order.status == Order.STATUS_PAID and
+        not position.canceled and
+        not position.blocked and
+        not position.checkins.exists() and
+        resale_item_for(position) is not None and
+        position.price > event.settings.resale_charge and
+        not ResaleOffer.objects.filter(position=position, state=ResaleOffer.STATE_OFFERED).exists()
+    )
+
+
+def _quotas(resale_item):
+    return list(resale_item.quotas.all())
+
+
+def lock_quota(resale_item):
+    """Takes the resale product's quota lock as the cart takes it: the
+    transaction's one `lock_objects` call. Returns the quotas."""
+    quotas = _quotas(resale_item)
+    lock_objects(quotas, shared_lock_objects=[resale_item.event])
+    return quotas
+
+
+def quota_size(resale_item):
+    """The size the resale product's quota should have (calls made, "The
+    quota's size")."""
+    offers = ResaleOffer.objects.filter(resale_item=resale_item)
+    offered = offers.filter(state=ResaleOffer.STATE_OFFERED).count()
+    held = offers.filter(
+        state__in=HANDED_OVER,
+        buyer_position__isnull=False,
+        buyer_position__canceled=False,
+        buyer_position__order__status__in=(Order.STATUS_PAID, Order.STATUS_PENDING),
+    ).count()
+    return offered + held
+
+
+def _resize(resale_item, quotas):
+    size = quota_size(resale_item)
+    for quota in quotas:
+        quota.refresh_from_db(fields=['size'])
+        if quota.size != size:
+            quota.size = size
+            quota.save(update_fields=['size'])
+
+
+def sync_quota(resale_item, *, lock=True):
+    """Sizes the resale product's quota by its offers. With `lock` (the
+    default) it takes the quota's lock in a transaction of its own; without,
+    the caller holds it already (`lock_quota`)."""
+    with transaction.atomic():
+        quotas = lock_quota(resale_item) if lock else _quotas(resale_item)
+        _resize(resale_item, quotas)
+
+
+def _free_places(quotas):
+    """The places of the quotas no cart or order holds, or None without a
+    limit."""
+    free = None
+    for quota in quotas:
+        _state, available = quota.availability(count_waitinglist=False)
+        if available is not None:
+            free = available if free is None else min(free, available)
+    return free
+
+
+def ticket_label(position):
+    label = str(position.item.name)
+    if position.variation_id:
+        label += ' – {}'.format(position.variation)
+    if position.attendee_name:
+        label += ' ({})'.format(position.attendee_name)
+    return label
+
+
+def _send(offer, mail_texts):
+    """Emails the seller (the order's address) one of the plugin's fixed
+    texts, in the order's language."""
+    position = offer.position
+    order = position.order
+    event = order.event
+    subject, text = mail_texts
+    with language(order.locale, event.settings.region):
+        context = {
+            'event': event.name,
+            'code': order.code,
+            'ticket': ticket_label(position),
+            'refund_amount': money_filter(offer.refund_amount, event.currency),
+            'refund_days': event.settings.resale_grace_days,
+            'url': eventreverse_absolute(event, 'presale:event.order', kwargs={
+                'order': order.code, 'secret': order.secret,
+            }),
+        }
+        order.send_mail(subject, text, context)
+
+
+def _log_data(offer, **extra):
+    data = {
+        'offer': offer.pk,
+        'position': offer.position_id,
+        'positionid': offer.position.positionid,
+        'resale_item': offer.resale_item_id,
+        'refund_amount': str(offer.refund_amount),
+    }
+    data.update(extra)
+    return data
+
+
+def offer(position, *, user=None, auth=None):
+    """Offers the ticket for resale: its refund is its price minus the
+    resale charge, the resale product's quota grows by one, and the seller
+    gets the "offered" email. Raises OrderError when `can_offer` is false."""
+    resale_item = resale_item_for(position)
+    if resale_item is None:
+        raise OrderError(CANNOT_OFFER)
+    with transaction.atomic():
+        quotas = lock_quota(resale_item)
+        position = OrderPosition.objects.select_for_update(of=OF_SELF).select_related(
+            'order', 'order__event', 'item',
+        ).get(pk=position.pk)
+        if not can_offer(position):
+            raise OrderError(CANNOT_OFFER)
+        event = position.order.event
+        new = ResaleOffer.objects.create(
+            event=event, position=position, resale_item=resale_item,
+            refund_amount=position.price - event.settings.resale_charge,
+        )
+        _resize(resale_item, quotas)
+        position.order.log_action('pretix.plugins.resale.offered', data=_log_data(new), user=user, auth=auth)
+        _send(new, MAIL_OFFERED)
+    return new
+
+
+def withdraw(offer, *, forced=False, user=None, auth=None):
+    """Takes the ticket off offer and the resale product's quota down by one.
+    Unless `forced`, it is refused while no place of the quota is free, as a
+    buyer's cart or unpaid order holds the offer, and the seller gets the
+    "withdrawn" email. A forced withdraw (a check-in, a cancellation) sends
+    nothing and does nothing to an offer no longer offered."""
+    with transaction.atomic():
+        quotas = lock_quota(offer.resale_item)
+        offer = ResaleOffer.objects.select_for_update().select_related(
+            'position', 'position__order', 'position__order__event', 'resale_item',
+        ).get(pk=offer.pk)
+        if offer.state != ResaleOffer.STATE_OFFERED:
+            if forced:
+                return
+            raise OrderError(NOT_OFFERED)
+        if not forced:
+            free = _free_places(quotas)
+            if free is not None and free < 1:
+                raise OrderError(BUSY)
+        offer.state = ResaleOffer.STATE_WITHDRAWN
+        offer.save(update_fields=['state'])
+        _resize(offer.resale_item, quotas)
+        offer.position.order.log_action(
+            'pretix.plugins.resale.withdrawn', data=_log_data(offer, forced=forced), user=user, auth=auth,
+        )
+        if not forced:
+            _send(offer, MAIL_WITHDRAWN)

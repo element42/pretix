@@ -1,0 +1,539 @@
+#
+# This file is part of Element42's modified version of pretix (Community Edition).
+#
+# Copyright (C) 2026 Element42
+#
+# This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General
+# Public License as published by the Free Software Foundation in version 3 of the License.
+#
+# ADDITIONAL TERMS APPLY: Pursuant to Section 7 of the GNU Affero General Public License, additional terms are
+# applicable granting you additional permissions and placing additional restrictions on your usage of this software.
+# Please refer to the pretix LICENSE file to obtain the full terms applicable to this work. If you did not receive
+# this file, see <https://pretix.eu/about/en/license>.
+#
+# This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+# warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Affero General Public License for more
+# details.
+#
+# You should have received a copy of the GNU Affero General Public License along with this program.  If not, see
+# <https://www.gnu.org/licenses/>.
+#
+"""Offering a ticket for resale and withdrawing it: who may offer, what the
+offer does to the resale product's quota, the seller's emails, the order
+page, and the events that take a ticket off offer or resize the quota."""
+import json
+import threading
+import time
+from datetime import timedelta
+from decimal import Decimal
+
+import pytest
+from django.conf import settings as django_settings
+from django.core import mail as djmail
+from django.db import connection
+from django.utils.timezone import now
+from django_scopes import scope, scopes_disabled
+
+from pretix.base.models import (
+    CartPosition, Event, Order, OrderPosition, Organizer,
+)
+from pretix.base.notifications import get_all_notification_types
+from pretix.base.services.checkin import perform_checkin
+from pretix.base.services.locking import LockTimeoutException
+from pretix.base.services.orders import (
+    OrderChangeManager, OrderError, cancel_order, reactivate_order,
+)
+from pretix.plugins.resale.models import ResaleOffer
+from pretix.plugins.resale.services import offers
+from pretix.plugins.resale.services.offers import (
+    BLOCK_SOLD, can_offer, offer, sync_quota, withdraw,
+)
+
+PLUGIN = 'pretix.plugins.resale'
+BUSY = 'Someone is buying this ticket right now, so the offer cannot be withdrawn.'
+
+
+@pytest.fixture
+def organizer():
+    return Organizer.objects.create(name='Dummy', slug='dummy')
+
+
+@pytest.fixture
+def event(organizer):
+    with scopes_disabled():
+        e = Event.objects.create(
+            organizer=organizer, name='Dummy', slug='dummy', date_from=now() + timedelta(days=30), live=True,
+            presale_start=now() - timedelta(days=1), plugins=PLUGIN,
+        )
+    e.settings.resale_enabled = True
+    return e
+
+
+@pytest.fixture(autouse=True)
+def organizer_scope(organizer):
+    with scope(organizer=organizer):
+        yield
+
+
+@pytest.fixture
+def ticket(event):
+    return event.items.create(name='Beats only', default_price=Decimal('19.50'), admission=True)
+
+
+@pytest.fixture
+def resale_item(event, ticket):
+    item = event.items.create(name='Beats only (resale)', default_price=Decimal('19.50'), admission=True)
+    event.quotas.create(name='Resale', size=0).items.add(item)
+    event.settings.resale_map = json.dumps({str(ticket.pk): item.pk})
+    return item
+
+
+def resale_quota(item):
+    return item.quotas.get()
+
+
+def make_order(event, item, code='SELL1', status=Order.STATUS_PAID, locale='en', prices=(Decimal('19.50'),),
+               email='seller@example.org'):
+    order = Order.objects.create(
+        code=code, event=event, email=email, status=status, datetime=now(),
+        expires=now() + timedelta(days=10), total=sum(prices), locale=locale,
+        sales_channel=event.organizer.sales_channels.get(identifier='web'),
+    )
+    for price in prices:
+        OrderPosition.objects.create(order=order, item=item, price=price)
+    return order
+
+
+@pytest.fixture
+def position(event, ticket, resale_item):
+    return make_order(event, ticket).positions.get()
+
+
+def reload(obj):
+    return type(obj).objects.get(pk=obj.pk)
+
+
+def assert_rendered(message):
+    """Every placeholder of the plugin's email was supplied."""
+    assert '{' not in message.subject
+    assert '{' not in message.body
+
+
+# can_offer: one condition each
+
+
+@pytest.mark.django_db
+def test_can_offer_a_paid_mapped_ticket(position):
+    assert can_offer(position)
+
+
+@pytest.mark.django_db
+def test_cannot_offer_unpaid(event, ticket, resale_item):
+    pos = make_order(event, ticket, status=Order.STATUS_PENDING).positions.get()
+    assert not can_offer(pos)
+    with pytest.raises(OrderError):
+        offer(pos)
+
+
+@pytest.mark.django_db
+def test_cannot_offer_cancelled(event, ticket, resale_item):
+    order = make_order(event, ticket, prices=(Decimal('19.50'), Decimal('19.50')))
+    pos = order.positions.first()
+    pos.canceled = True
+    pos.save()
+    assert not can_offer(OrderPosition.all.get(pk=pos.pk))
+
+
+@pytest.mark.django_db
+def test_cannot_offer_blocked(position):
+    position.blocked = ['admin']
+    position.save()
+    assert not can_offer(reload(position))
+
+
+@pytest.mark.django_db
+def test_cannot_offer_checked_in(event, position):
+    clist = event.checkin_lists.create(name='Door', all_products=True)
+    position.checkins.create(list=clist)
+    assert not can_offer(reload(position))
+
+
+@pytest.mark.django_db
+def test_cannot_offer_unmapped(event, resale_item):
+    other = event.items.create(name='Bites & Beats', default_price=Decimal('44.50'), admission=True)
+    pos = make_order(event, other, prices=(Decimal('44.50'),)).positions.get()
+    assert not can_offer(pos)
+
+
+@pytest.mark.django_db
+def test_cannot_offer_price_not_above_charge(event, ticket, resale_item):
+    pos = make_order(event, ticket, prices=(Decimal('2.00'),)).positions.get()
+    assert not can_offer(pos)
+    event.settings.resale_charge = Decimal('1.99')
+    assert can_offer(pos)
+
+
+@pytest.mark.django_db
+def test_cannot_offer_outside_window(event, position):
+    event.settings.resale_ends = now() - timedelta(minutes=1)
+    assert not can_offer(position)
+    event.settings.resale_ends = now() + timedelta(days=1)
+    assert can_offer(position)
+    event.settings.resale_enabled = False
+    assert not can_offer(position)
+
+
+@pytest.mark.django_db
+def test_cannot_offer_twice(position):
+    offer(position)
+    assert not can_offer(position)
+    with pytest.raises(OrderError):
+        offer(position)
+    assert ResaleOffer.objects.filter(position=position).count() == 1
+
+
+# Offering and withdrawing
+
+
+@pytest.mark.django_db
+def test_offer_sets_refund_amount_and_grows_the_quota(position, resale_item):
+    before = resale_quota(resale_item).size
+    o = offer(position)
+    assert o.state == ResaleOffer.STATE_OFFERED
+    assert o.refund_amount == Decimal('17.50')
+    assert o.resale_item == resale_item
+    assert resale_quota(resale_item).size == before + 1
+    assert position.order.all_logentries().filter(action_type='pretix.plugins.resale.offered').count() == 1
+
+
+@pytest.mark.django_db
+def test_offer_sends_the_offered_email_in_the_orders_locale(event, ticket, resale_item):
+    pos = make_order(event, ticket, locale='nl').positions.get()
+    djmail.outbox = []
+    offer(pos)
+    assert len(djmail.outbox) == 1
+    message = djmail.outbox[0]
+    assert message.to == ['seller@example.org']
+    assert_rendered(message)
+    # The amount in the order's language, Dutch: a decimal comma.
+    assert '17,50' in message.body
+    assert '7 ' in message.body
+    assert pos.order.code in message.body
+    assert '/order/{}/{}/'.format(pos.order.code, pos.order.secret) in message.body
+
+
+@pytest.mark.django_db
+def test_withdraw_shrinks_the_quota_and_emails(position, resale_item):
+    o = offer(position)
+    assert resale_quota(resale_item).size == 1
+    djmail.outbox = []
+    withdraw(o)
+    assert reload(o).state == ResaleOffer.STATE_WITHDRAWN
+    assert resale_quota(resale_item).size == 0
+    assert len(djmail.outbox) == 1
+    assert_rendered(djmail.outbox[0])
+    assert 'no longer offered for resale' in djmail.outbox[0].subject
+    assert position.order.all_logentries().filter(action_type='pretix.plugins.resale.withdrawn').count() == 1
+    with pytest.raises(OrderError):
+        withdraw(reload(o))
+
+
+@pytest.mark.django_db
+def test_withdraw_refused_while_a_cart_holds_the_offer(event, position, resale_item):
+    o = offer(position)
+    CartPosition.objects.create(
+        event=event, cart_id='buyer', item=resale_item, price=Decimal('19.50'),
+        expires=now() + timedelta(minutes=10),
+    )
+    with pytest.raises(OrderError) as e:
+        withdraw(o)
+    assert str(e.value) == BUSY
+    assert reload(o).state == ResaleOffer.STATE_OFFERED
+    assert resale_quota(resale_item).size == 1
+    # A forced withdraw (a check-in) still takes it.
+    withdraw(reload(o), forced=True)
+    assert reload(o).state == ResaleOffer.STATE_WITHDRAWN
+
+
+@pytest.mark.django_db
+def test_resale_ticket_can_be_offered_again(event, position, resale_item):
+    sold = offer(position)
+    buyer = make_order(event, resale_item, code='BUY1', email='buyer@example.org').positions.get()
+    sold.state = ResaleOffer.STATE_SOLD
+    sold.buyer_position = buyer
+    sold.save()
+    sync_quota(resale_item)
+    assert resale_quota(resale_item).size == 1
+
+    assert can_offer(buyer)
+    again = offer(buyer)
+    assert again.resale_item == resale_item
+    assert again.refund_amount == Decimal('17.50')
+    assert resale_quota(resale_item).size == 2
+
+
+# Off-offer events on the seller's side
+
+
+@pytest.fixture
+def clist(event):
+    return event.checkin_lists.create(name='Door', all_products=True)
+
+
+@pytest.mark.django_db
+def test_checkin_withdraws_without_email(position, resale_item, clist):
+    o = offer(position)
+    djmail.outbox = []
+    perform_checkin(reload(position), clist, {})
+    assert reload(o).state == ResaleOffer.STATE_WITHDRAWN
+    assert resale_quota(resale_item).size == 0
+    assert djmail.outbox == []
+    entry = position.order.all_logentries().get(action_type='pretix.plugins.resale.withdrawn')
+    assert entry.parsed_data['forced'] is True
+
+
+@pytest.mark.django_db
+def test_failing_withdraw_leaves_the_checkin_standing(position, resale_item, clist, monkeypatch):
+    o = offer(position)
+
+    def fail(*args, **kwargs):
+        raise LockTimeoutException()
+
+    monkeypatch.setattr(offers, 'withdraw', fail)
+    perform_checkin(reload(position), clist, {})
+    assert reload(position).checkins.count() == 1
+    assert reload(o).state == ResaleOffer.STATE_OFFERED
+    failed = position.order.all_logentries().get(action_type='pretix.plugins.resale.failed')
+    assert failed.parsed_data['step'] == 'checkin_created'
+    assert failed.notification_type is not None
+
+
+@pytest.mark.django_db
+def test_cancelling_the_sellers_order_withdraws(position, resale_item):
+    o = offer(position)
+    djmail.outbox = []
+    cancel_order(position.order.pk, send_mail=False)
+    assert reload(o).state == ResaleOffer.STATE_WITHDRAWN
+    assert resale_quota(resale_item).size == 0
+    assert djmail.outbox == []
+
+
+@pytest.mark.django_db
+def test_cancelling_the_position_by_order_change_withdraws(event, ticket, resale_item):
+    order = make_order(event, ticket, prices=(Decimal('19.50'), Decimal('19.50')))
+    first, second = order.positions.order_by('pk')
+    o = offer(first)
+    kept = offer(second)
+    ocm = OrderChangeManager(reload(order), notify=False)
+    ocm.cancel(OrderPosition.objects.get(pk=first.pk))
+    ocm.commit()
+    assert reload(o).state == ResaleOffer.STATE_WITHDRAWN
+    assert reload(kept).state == ResaleOffer.STATE_OFFERED
+    assert resale_quota(resale_item).size == 1
+
+
+@pytest.fixture
+def sold(event, position, resale_item):
+    """The seller's ticket sold to a paid buyer's order, as the hand-over
+    leaves it."""
+    o = offer(position)
+    buyer = make_order(event, resale_item, code='BUY1', email='buyer@example.org').positions.get()
+    o.state = ResaleOffer.STATE_SOLD
+    o.buyer_position = buyer
+    o.sold_at = now()
+    o.save()
+    position.blocked = [BLOCK_SOLD]
+    position.price = Decimal('0.00')
+    position.save()
+    sync_quota(resale_item)
+    return o
+
+
+@pytest.mark.django_db
+def test_seller_cancelled_after_sale_is_reported(event, sold, position):
+    cancel_order(position.order.pk, send_mail=False)
+    entry = position.order.all_logentries().get(action_type='pretix.plugins.resale.seller_cancelled_after_sale')
+    assert entry.parsed_data['offer'] == sold.pk
+    assert entry.parsed_data['buyer_order'] == 'BUY1'
+    assert entry.notification_type is not None
+    types = get_all_notification_types(event)
+    assert 'pretix.plugins.resale.seller_cancelled_after_sale' in types
+    # The sale stands.
+    assert reload(sold).state == ResaleOffer.STATE_SOLD
+
+
+# Buyer-side events
+
+
+@pytest.mark.django_db
+def test_cancelling_the_buyers_order_shrinks_the_quota(sold, resale_item):
+    assert resale_quota(resale_item).size == 1
+    buyer_order = sold.buyer_position.order
+    # Without a fee, only the order's status changes.
+    cancel_order(buyer_order.pk, send_mail=False)
+    assert OrderPosition.all.get(pk=sold.buyer_position_id).canceled is False
+    assert resale_quota(resale_item).size == 0
+
+
+@pytest.mark.django_db
+def test_reactivated_buyer_order_grows_it_back(sold, resale_item):
+    buyer_order = sold.buyer_position.order
+    cancel_order(buyer_order.pk, send_mail=False)
+    assert resale_quota(resale_item).size == 0
+    reactivate_order(reload(buyer_order), force=True)
+    assert resale_quota(resale_item).size == 1
+
+
+@pytest.mark.django_db
+def test_expired_buyer_order_shrinks_the_quota(event, position, resale_item):
+    from pretix.base.services.orders import mark_order_expired
+
+    o = offer(position)
+    buyer = make_order(event, resale_item, code='BUY2', status=Order.STATUS_PENDING).positions.get()
+    o.state = ResaleOffer.STATE_SOLD
+    o.buyer_position = buyer
+    o.save()
+    sync_quota(resale_item)
+    assert resale_quota(resale_item).size == 1
+    mark_order_expired(buyer.order)
+    assert resale_quota(resale_item).size == 0
+
+
+@pytest.mark.django_db
+def test_blocked_display_reason_is_resold(position):
+    position.blocked = [BLOCK_SOLD]
+    position.save()
+    assert [str(r) for r in reload(position).blocked_display_reasons] == ['Resold']
+
+
+# The order page and its views
+
+
+def order_url(order):
+    return '/dummy/dummy/order/{}/{}/'.format(order.code, order.secret)
+
+
+def offer_url(order, pos, secret=None):
+    return '/dummy/dummy/order/{}/{}/resale/{}/'.format(order.code, secret or order.secret, pos.positionid)
+
+
+@pytest.mark.django_db
+def test_order_page_shows_resell_offered_and_resold(client, event, position):
+    order = position.order
+    content = client.get(order_url(order)).content.decode()
+    assert 'Resell' in content
+    assert offer_url(order, position) in content
+    assert '/dummy/dummy/doorverkoop/' in content
+
+    # The confirmation names the refund and when it comes.
+    content = client.get(offer_url(order, position)).content.decode()
+    assert '17.50' in content
+    assert '7 days after the sale' in content
+    assert 'stays yours' in content
+
+    response = client.post(offer_url(order, position))
+    assert response.status_code == 302
+    o = ResaleOffer.objects.get(position=position)
+    content = client.get(order_url(order)).content.decode()
+    assert 'Offered for resale' in content
+    assert 'Withdraw' in content
+    assert offer_url(order, position) + 'withdraw/' in content
+
+    response = client.post(offer_url(order, position) + 'withdraw/')
+    assert response.status_code == 302
+    assert reload(o).state == ResaleOffer.STATE_WITHDRAWN
+    assert 'Resell' in client.get(order_url(order)).content.decode()
+
+    # Sold: the ticket reads "Resold", without buttons.
+    o2 = offer(reload(position))
+    o2.state = ResaleOffer.STATE_SOLD
+    o2.save()
+    position.blocked = [BLOCK_SOLD]
+    position.save()
+    content = client.get(order_url(order)).content.decode()
+    assert 'Resold' in content
+    assert offer_url(order, position) not in content
+
+    # Outside the window: no link to the resale page.
+    event.settings.resale_ends = now() - timedelta(minutes=1)
+    content = client.get(order_url(order)).content.decode()
+    assert '/dummy/dummy/doorverkoop/' not in content
+
+
+@pytest.mark.django_db
+def test_offer_view_needs_the_order_secret(client, position):
+    order = position.order
+    assert client.get(offer_url(order, position, secret='wrong0secret')).status_code == 404
+    assert client.post(offer_url(order, position, secret='wrong0secret')).status_code == 404
+    assert client.post(offer_url(order, position, secret='wrong0secret') + 'withdraw/').status_code == 404
+    assert not ResaleOffer.objects.filter(position=position).exists()
+
+
+@pytest.mark.django_db
+def test_withdraw_view_refused_while_a_cart_holds_the_offer(client, event, position, resale_item):
+    order = position.order
+    o = offer(position)
+    CartPosition.objects.create(
+        event=event, cart_id='buyer', item=resale_item, price=Decimal('19.50'),
+        expires=now() + timedelta(minutes=10),
+    )
+    response = client.post(offer_url(order, position) + 'withdraw/', follow=True)
+    assert BUSY in response.content.decode()
+    assert reload(o).state == ResaleOffer.STATE_OFFERED
+
+
+# Concurrency, on PostgreSQL
+
+HOLD = 1.5
+
+
+@pytest.mark.django_db(transaction=True)
+def test_race_offer_and_withdraw_on_postgres(event, ticket, resale_item, monkeypatch):
+    """A withdraw and an offer of another ticket of the same resale product
+    run at once: the offer waits on the quota's lock until the withdraw
+    commits, so the quota ends at one place, the one offer left."""
+    if 'sqlite3' in django_settings.DATABASES['default']['ENGINE']:
+        pytest.skip('the lock needs PostgreSQL (element42/test-postgres.sh)')
+    first = make_order(event, ticket).positions.get()
+    second = make_order(event, ticket, code='SELL2').positions.get()
+    early = offer(first)
+    assert resale_quota(resale_item).size == 1
+
+    holding = threading.Event()
+    real_send = offers._send
+
+    def slow_send(o, mail_texts):
+        real_send(o, mail_texts)
+        if o.pk == early.pk:
+            # The withdraw is inside its transaction, holding the lock.
+            holding.set()
+            time.sleep(HOLD)
+
+    monkeypatch.setattr(offers, '_send', slow_send)
+    errors, done = [], {}
+
+    def run(name, fn):
+        try:
+            with scopes_disabled():
+                fn()
+            done[name] = time.monotonic()
+        except Exception as e:
+            errors.append(e)
+        finally:
+            connection.close()
+
+    a = threading.Thread(target=run, args=('withdraw', lambda: withdraw(ResaleOffer.objects.get(pk=early.pk))))
+    a.start()
+    assert holding.wait(30), 'the withdraw never reached its email'
+    started = time.monotonic()
+    b = threading.Thread(target=run, args=('offer', lambda: offer(OrderPosition.objects.get(pk=second.pk))))
+    b.start()
+    a.join(30)
+    b.join(30)
+    assert not a.is_alive() and not b.is_alive()
+    assert errors == []
+    # The offer waited for the withdraw's commit.
+    assert done['offer'] - started >= HOLD - 0.2
+    with scopes_disabled():
+        assert resale_quota(resale_item).size == 1
+        assert ResaleOffer.objects.filter(state=ResaleOffer.STATE_OFFERED).count() == 1
