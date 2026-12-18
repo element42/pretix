@@ -281,19 +281,45 @@ def test_page_stylesheet_is_served(client, event, ticket, resale_item):
 
 @contextlib.contextmanager
 def service_fee():
-    """A one-euro service fee, as pretix_servicefees adds one to the cart and
-    to the order (this test environment has no such plugin)."""
-    def stub():
+    """A service fee of one euro per admission ticket among the `positions`
+    the signal receives, as pretix_servicefees computes it for an order (this
+    test environment has no such plugin). Like the real cart receiver, the
+    cart's signal ignores the positions it is sent and reads the visitor's
+    own cart, which is how the page once showed the wrong fee."""
+    def stub(own_cart_only):
         signal = mock.Mock()
-        signal.send.side_effect = lambda *args, **kwargs: [(None, [OrderFee(
-            fee_type=OrderFee.FEE_TYPE_SERVICE, value=Decimal('1.00'), tax_rate=Decimal('0.00'),
-            tax_value=Decimal('0.00'),
-        )])]
+
+        def send(sender, request=None, positions=None, **kwargs):
+            if own_cart_only:
+                from pretix.presale.views import get_cart
+                positions = list(get_cart(request))
+            count = len([p for p in positions if p.item.admission])
+            if not count:
+                return []
+            return [(None, [OrderFee(
+                fee_type=OrderFee.FEE_TYPE_SERVICE, value=Decimal('1.00') * count, tax_rate=Decimal('0.00'),
+                tax_value=Decimal('0.00'),
+            )])]
+
+        signal.send.side_effect = send
         return signal
 
-    with mock.patch('pretix.base.services.cart.fee_calculation_for_cart', stub()), \
-            mock.patch('pretix.base.services.orders.order_fee_calculation', stub()):
+    with mock.patch('pretix.base.services.cart.fee_calculation_for_cart', stub(True)), \
+            mock.patch('pretix.base.services.orders.order_fee_calculation', stub(False)), \
+            mock.patch('pretix.plugins.resale.views.order_fee_calculation', stub(False)):
         yield
+
+
+@pytest.mark.django_db
+def test_page_fee_is_for_one_ticket_whatever_the_visitors_cart_holds(client, event, ticket, resale_item):
+    make_offers(event, ticket, 1)
+    with service_fee():
+        assert 'plus €1.00 service fee' in text(client.get(PAGE))
+        client.post('/dummy/dummy/cart/add', {'item_%d' % ticket.pk: '2'}, follow=True)
+        assert CartPosition.objects.filter(item=ticket).count() == 2
+        page = text(client.get(PAGE))
+    assert 'plus €1.00 service fee' in page
+    assert '€2.00' not in page and '€3.00' not in page
 
 
 @pytest.mark.django_db
@@ -429,7 +455,7 @@ def test_fee_is_shown_net_when_the_price_is(client, event, ticket, resale_item):
 
     stub = mock.Mock()
     stub.send.side_effect = priced_fee
-    with mock.patch('pretix.base.services.cart.fee_calculation_for_cart', stub):
+    with mock.patch('pretix.plugins.resale.views.order_fee_calculation', stub):
         assert 'plus €1.25 service fee' in text(client.get(PAGE))
         event.settings.display_net_prices = True
         assert 'plus €1.00 service fee' in text(client.get(PAGE))

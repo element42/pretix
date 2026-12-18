@@ -34,11 +34,12 @@ from django.views.generic import FormView, TemplateView
 
 from pretix.base.models import CartPosition, InvoiceAddress
 from pretix.base.services.cart import (
-    CartError, CartManager, error_messages as cart_errors, get_fees,
+    CartError, CartManager, error_messages as cart_errors,
 )
 from pretix.base.services.locking import LockTimeoutException
 from pretix.base.services.orders import OrderError, error_messages
 from pretix.base.services.pricing import get_price
+from pretix.base.signals import order_fee_calculation
 from pretix.control.permissions import EventPermissionRequiredMixin
 from pretix.control.views.event import EventSettingsViewMixin
 from pretix.multidomain.urlreverse import eventreverse
@@ -220,13 +221,25 @@ def _on_sale(item):
 
 
 def _service_fee(request, item, taxed, net):
-    """The fees the shop adds to one ticket of the product, as pretix's cart
-    asks its fee calculations (pretix_servicefees among them), net or gross
-    as the price is shown."""
+    """The fees an order of one ticket of the product is charged, net or
+    gross as the price is shown. They come from `order_fee_calculation`, as
+    pretix computes an order's (pretix_servicefees among the receivers), since
+    it takes the positions it is given; the cart's signal reads the visitor's
+    own cart instead."""
+    event = request.event
+    address = InvoiceAddress()
     position = CartPosition(
-        event=request.event, item=item, price=taxed.gross, tax_rate=taxed.rate, tax_code=taxed.code,
+        event=event, item=item, price=taxed.gross, tax_rate=taxed.rate, tax_code=taxed.code,
     )
-    fees = get_fees(request.event, request, invoice_address=InvoiceAddress(), positions=[position])
+    fees = []
+    for _receiver, response in order_fee_calculation.send(
+        sender=event, invoice_address=address, total=position.gross_price_before_rounding,
+        payment_requests=[], meta_info={}, positions=[position], gift_cards=[],
+    ):
+        if response:
+            fees += response
+    for fee in fees:
+        fee._calculate_tax(invoice_address=address, event=event)
     return sum((fee.net_value if net else fee.value for fee in fees), Decimal('0.00'))
 
 
