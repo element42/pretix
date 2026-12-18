@@ -48,7 +48,9 @@ from django.utils.translation import gettext_lazy as _
 from django_scopes import scope, scopes_disabled
 
 from pretix.base.i18n import language
-from pretix.base.models import Event, LogEntry, Order, OrderFee, OrderPosition
+from pretix.base.models import (
+    Event, LogEntry, Order, OrderFee, OrderPayment, OrderPosition,
+)
 from pretix.base.services.orders import (
     OrderChangeManager, OrderError, _cancel_order, _try_auto_refund,
 )
@@ -67,6 +69,7 @@ PLUGIN = 'pretix.plugins.resale'
 BOUGHT = PLUGIN + '.bought'
 GONE = PLUGIN + '.gone'
 REFUND_RETRIED = PLUGIN + '.refund_retried'
+LATE_REFUNDED = PLUGIN + '.late_payment_refunded'
 FEE_INTERNAL_TYPE = 'resale'
 RESALE_CHARGE = _('Resale charge')
 REFUND_REQUESTED = 'pretix.event.order.refund.requested'
@@ -405,7 +408,7 @@ def _unrefunded_gone(event, now_dt):
     order_type = ContentType.objects.get_for_model(Order)
     logs = LogEntry.objects.filter(event=event, content_type=order_type)
     gone = logs.filter(action_type=GONE, datetime__lt=now_dt - REFUND_MARGIN).values('object_id')
-    handled = logs.filter(action_type__in=(REFUND_REQUESTED, REFUND_RETRIED)).values('object_id')
+    handled = logs.filter(action_type__in=(REFUND_REQUESTED, REFUND_RETRIED, LATE_REFUNDED)).values('object_id')
     return Order.objects.filter(
         event=event, status=Order.STATUS_CANCELED, sales_channel__identifier=RESALE_CHANNEL,
         pk__in=gone, refunds__isnull=True,
@@ -422,7 +425,9 @@ def _retry_refund(order):
     try:
         with transaction.atomic():
             locked = Order.objects.select_for_update(of=OF_SELF).select_related('event').get(pk=order.pk)
-            handled = locked.all_logentries().filter(action_type__in=(REFUND_REQUESTED, REFUND_RETRIED)).exists()
+            handled = locked.all_logentries().filter(
+                action_type__in=(REFUND_REQUESTED, REFUND_RETRIED, LATE_REFUNDED),
+            ).exists()
             if locked.refunds.exists() or handled or locked.pending_sum >= 0:
                 return 0
             entry = locked.all_logentries().filter(action_type=GONE).first()
@@ -465,3 +470,64 @@ def reconcile(now_dt):
             for order in _unrefunded_gone(event, now_dt):
                 retried += _retry_refund(order)
     return retried
+
+
+def _refund_late(order):
+    """Refunds the confirmed payments of the expired or cancelled resale
+    `order` that no refund covers: cancels the order when it is still open,
+    marks each payment `…late_payment_refunded` (once per payment, before the
+    provider is called, so a retry never refunds twice), refunds and sends
+    the "gone" email. When the refund fails, `_try_auto_refund` has logged
+    `refund.requested`.
+
+    A cancelled "gone" order with no refund yet is left to the hand-over's
+    own step and its retry (`_retry_refund`); the retry in turn counts a
+    `…late_payment_refunded` entry as handled. So one payment is refunded by
+    one of the two. Returns 1 when it refunded."""
+    try:
+        with transaction.atomic():
+            locked = Order.objects.select_for_update(of=OF_SELF).select_related('event').get(pk=order.pk)
+            if locked.status not in (Order.STATUS_EXPIRED, Order.STATUS_CANCELED):
+                return 0
+            logs = locked.all_logentries()
+            marked = {entry.parsed_data.get('payment') for entry in logs.filter(action_type=LATE_REFUNDED)}
+            payments = [
+                p for p in locked.payments.filter(state=OrderPayment.PAYMENT_STATE_CONFIRMED)
+                if p.local_id not in marked
+            ]
+            amount = locked.payment_refund_sum
+            if not payments or amount <= 0:
+                return 0
+            if logs.filter(action_type=GONE).exists() and not locked.refunds.exists():
+                return 0
+            if locked.status == Order.STATUS_EXPIRED:
+                _cancel_order(locked, send_mail=False)
+            for p in payments:
+                locked.log_action(LATE_REFUNDED, data={'payment': p.local_id, 'amount': str(p.amount)})
+        _refund(order.pk)
+        _send_gone(locked, amount)
+    except Exception as e:
+        _log_failure(order, e, STEP_REFUND)
+        return 0
+    return 1
+
+
+def refund_late_payments(now_dt):
+    """Cancels and refunds the expired or cancelled resale orders that hold a
+    confirmed payment no refund covers: a payment that came late, which the
+    resale channel refuses (pretix's `confirm` leaves a cancelled order as it
+    is). Orders of other channels are left alone. Returns the number of
+    orders refunded."""
+    refunded = 0
+    with scopes_disabled():
+        for event in Event.objects.filter(plugins__contains=PLUGIN):
+            if PLUGIN not in event.get_plugins():
+                continue
+            orders = Order.objects.filter(
+                event=event, status__in=(Order.STATUS_EXPIRED, Order.STATUS_CANCELED),
+                sales_channel__identifier=RESALE_CHANNEL,
+                payments__state=OrderPayment.PAYMENT_STATE_CONFIRMED,
+            ).distinct().select_related('event').order_by('pk')
+            for order in orders:
+                refunded += _refund_late(order)
+    return refunded

@@ -1,0 +1,219 @@
+#
+# This file is part of Element42's modified version of pretix (Community Edition).
+#
+# Copyright (C) 2026 Element42
+#
+# This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General
+# Public License as published by the Free Software Foundation in version 3 of the License.
+#
+# ADDITIONAL TERMS APPLY: Pursuant to Section 7 of the GNU Affero General Public License, additional terms are
+# applicable granting you additional permissions and placing additional restrictions on your usage of this software.
+# Please refer to the pretix LICENSE file to obtain the full terms applicable to this work. If you did not receive
+# this file, see <https://pretix.eu/about/en/license>.
+#
+# This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+# warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Affero General Public License for more
+# details.
+#
+# You should have received a copy of the GNU Affero General Public License along with this program.  If not, see
+"""Late payments on resale orders: the channel refuses them, and the
+periodic run cancels and refunds what was paid."""
+import json
+from datetime import timedelta
+from decimal import Decimal
+
+import pytest
+from django.core import mail as djmail
+from django.utils.timezone import now
+from django_scopes import scope, scopes_disabled
+
+from pretix.base.models import (
+    Event, Order, OrderPayment, OrderPosition, Organizer,
+)
+from pretix.base.models.items import Quota
+from pretix.base.signals import periodic_task
+from pretix.plugins.resale import signals as resale_signals
+from pretix.plugins.resale.channels import ensure_channel
+from pretix.plugins.resale.services import handover
+from pretix.plugins.resale.services.handover import (
+    reconcile, refund_late_payments,
+)
+from pretix.plugins.resale.settings import turn_on
+
+PLUGIN = 'pretix.plugins.resale'
+PROVIDER = 'testdummy_fullrefund'
+
+
+@pytest.fixture
+def organizer():
+    return Organizer.objects.create(name='Dummy', slug='dummy')
+
+
+@pytest.fixture
+def event(organizer):
+    with scopes_disabled():
+        e = Event.objects.create(
+            organizer=organizer, name='Dummy', slug='dummy', date_from=now() + timedelta(days=30), live=True,
+            presale_start=now() - timedelta(days=1), plugins=PLUGIN + ',tests.testdummy',
+        )
+    turn_on(e)
+    return e
+
+
+@pytest.fixture(autouse=True)
+def organizer_scope(organizer):
+    with scope(organizer=organizer):
+        yield
+
+
+@pytest.fixture
+def item(event):
+    item = event.items.create(name='Beats only (resale)', default_price=Decimal('19.50'), admission=True)
+    event.quotas.create(name='Resale', size=5).items.add(item)
+    event.settings.resale_map = json.dumps({str(item.pk): item.pk})
+    return item
+
+
+def reload(obj):
+    return type(obj).objects.get(pk=obj.pk)
+
+
+def expired_order(event, item, channel='resale', code='LATE1', status=Order.STATUS_EXPIRED):
+    ensure_channel(event.organizer)
+    order = Order.objects.create(
+        code=code, event=event, email='buyer@example.org', status=status, datetime=now() - timedelta(days=3),
+        expires=now() - timedelta(days=1), total=Decimal('19.50'), locale='en',
+        sales_channel=event.organizer.sales_channels.get(identifier=channel),
+    )
+    OrderPosition.objects.create(order=order, item=item, price=Decimal('19.50'))
+    order.payments.create(provider=PROVIDER, amount=order.total, state=OrderPayment.PAYMENT_STATE_CREATED)
+    return order
+
+
+def pay_late(order):
+    try:
+        order.payments.get(state=OrderPayment.PAYMENT_STATE_CREATED).confirm()
+    except Quota.QuotaExceededException:
+        pass
+    return reload(order)
+
+
+def logged(order, action):
+    return order.all_logentries().filter(action_type=PLUGIN + '.' + action)
+
+
+@pytest.mark.django_db
+def test_late_payment_on_expired_resale_order_does_not_mark_it_paid(event, item):
+    order = pay_late(expired_order(event, item))
+    assert order.status == Order.STATUS_EXPIRED
+    assert order.payments.get().state == OrderPayment.PAYMENT_STATE_CONFIRMED
+
+
+@pytest.mark.django_db
+def test_periodic_task_cancels_and_refunds_it(event, item):
+    order = pay_late(expired_order(event, item))
+    djmail.outbox = []
+    periodic_task.send(sender=None)
+    order = reload(order)
+    assert order.status == Order.STATUS_CANCELED
+    assert order.refunds.get().amount == Decimal('19.50')
+    assert order.pending_sum == Decimal('0.00')
+    assert logged(order, 'late_payment_refunded').count() == 1
+    assert [m for m in djmail.outbox if 'no longer available' in m.subject and 'buyer@example.org' in m.to]
+    # A second run does nothing more.
+    djmail.outbox = []
+    assert refund_late_payments(now()) == 0
+    assert order.refunds.count() == 1
+    assert logged(order, 'late_payment_refunded').count() == 1
+    assert not djmail.outbox
+
+
+@pytest.mark.django_db
+def test_web_order_late_payment_unchanged(event, item):
+    order = expired_order(event, item, channel='web')
+    order.payments.update(state=OrderPayment.PAYMENT_STATE_CONFIRMED)
+    assert refund_late_payments(now()) == 0
+    order = reload(order)
+    assert order.status == Order.STATUS_EXPIRED
+    assert not order.refunds.exists()
+    assert not logged(order, 'late_payment_refunded').exists()
+
+
+@pytest.mark.django_db
+def test_payment_on_a_cancelled_resale_order_is_refunded_once(event, item):
+    order = expired_order(event, item, status=Order.STATUS_CANCELED)
+    order.payments.update(state=OrderPayment.PAYMENT_STATE_CONFIRMED)
+    assert refund_late_payments(now()) == 1
+    assert refund_late_payments(now()) == 0
+    order = reload(order)
+    assert order.refunds.get().amount == Decimal('19.50')
+    assert logged(order, 'late_payment_refunded').count() == 1
+
+
+@pytest.mark.django_db
+def test_failed_late_refund_reaches_the_organiser(event, item, monkeypatch):
+    order = pay_late(expired_order(event, item))
+    order.payments.update(provider='manual')
+    assert refund_late_payments(now()) == 1
+    order = reload(order)
+    assert order.status == Order.STATUS_CANCELED
+    assert order.all_logentries().filter(action_type='pretix.event.order.refund.requested').count() == 1
+    # The organiser has been told once: the next run does not tell again.
+    refund_late_payments(now())
+    assert order.all_logentries().filter(action_type='pretix.event.order.refund.requested').count() == 1
+    assert logged(order, 'late_payment_refunded').count() == 1
+
+
+def gone_order(event, item, monkeypatch):
+    """A cancelled "gone" resale order, paid and not refunded: the process
+    died before the refund."""
+    order = expired_order(event, item, status=Order.STATUS_CANCELED)
+    order.payments.update(state=OrderPayment.PAYMENT_STATE_CONFIRMED)
+    order.log_action(PLUGIN + '.gone', data={'amount': '19.50'})
+    return order
+
+
+def after_the_margin():
+    return now() + timedelta(minutes=11)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('late_first', [True, False])
+def test_one_payment_is_refunded_once_across_the_late_run_and_the_retry(event, item, monkeypatch, late_first):
+    order = gone_order(event, item, monkeypatch)
+    for _i in range(2):
+        if late_first:
+            refund_late_payments(after_the_margin())
+            reconcile(after_the_margin())
+        else:
+            reconcile(after_the_margin())
+            refund_late_payments(after_the_margin())
+    order = reload(order)
+    assert order.refunds.count() == 1
+    assert order.pending_sum == Decimal('0.00')
+
+
+@pytest.mark.django_db
+def test_a_marked_late_refund_is_not_retried_as_gone(event, item, monkeypatch):
+    """The late run crashed past its marker: the retry leaves the order."""
+    order = gone_order(event, item, monkeypatch)
+    order.log_action(PLUGIN + '.refund_retried', data={})
+    calls = []
+    monkeypatch.setattr(handover, '_try_auto_refund', lambda *a, **k: calls.append(a))
+    refund_late_payments(after_the_margin())
+    assert calls == []
+    order2 = expired_order(event, item, status=Order.STATUS_CANCELED, code='LATE2')
+    order2.payments.update(state=OrderPayment.PAYMENT_STATE_CONFIRMED)
+    order2.log_action(PLUGIN + '.gone', data={'amount': '19.50'})
+    order2.log_action(PLUGIN + '.late_payment_refunded', data={'payment': 1, 'amount': '19.50'})
+    reconcile(after_the_margin())
+    assert calls == []
+
+
+@pytest.mark.django_db
+def test_periodic_receiver_survives_a_failing_late_run(event, item, monkeypatch):
+    def boom(now_dt):
+        raise RuntimeError('boom')
+
+    monkeypatch.setattr(handover, 'refund_late_payments', boom)
+    resale_signals.on_periodic_task(None)
