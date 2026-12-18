@@ -58,8 +58,12 @@ def event(organizer):
 
 
 @pytest.fixture(autouse=True)
-def organizer_scope(organizer):
-    with scope(organizer=organizer):
+def organizer_scope(request):
+    # A test without the database (the email texts) needs no scope.
+    if request.node.get_closest_marker('django_db') is None:
+        yield
+        return
+    with scope(organizer=request.getfixturevalue('organizer')):
         yield
 
 
@@ -246,7 +250,6 @@ def test_resale_map_drops_entries_that_are_not_ids(event, ticket, resale_item):
     assert resale_map(event) == {ticket.pk: resale_item.pk, resale_item.pk: resale_item.pk}
 
 
-@pytest.mark.django_db
 @pytest.mark.parametrize('language', ['en', 'nl', 'de'])
 def test_offered_email_names_the_amount_and_when_it_is_refunded(language):
     text = MAIL_OFFERED[1].localize(language)
