@@ -835,6 +835,12 @@ def test_failing_gone_step_never_reaches_the_payment(event, resale_item, monkeyp
     assert order.status == Order.STATUS_PAID
 
 
+def LATER():
+    """A periodic run past the margin that leaves a "gone" refund in flight
+    alone."""
+    return now() + timedelta(minutes=11)
+
+
 class Crash(BaseException):
     """The process dies."""
 
@@ -858,8 +864,8 @@ def test_periodic_run_refunds_a_gone_order_left_unrefunded(event, resale_item, m
     assert not order.refunds.exists()
     monkeypatch.undo()
 
-    reconcile(now())
-    reconcile(now())
+    reconcile(LATER())
+    reconcile(LATER())
     assert order.refunds.get().amount == Decimal('19.50')
     assert len([m for m in djmail.outbox if 'no longer available' in m.subject]) == 1
     assert logged(order, 'gone').count() == 1
@@ -874,8 +880,121 @@ def test_periodic_run_leaves_a_gone_order_whose_refund_was_requested(event, resa
         pay(order)
     called = []
     monkeypatch.setattr(handover, '_try_auto_refund', lambda *a, **k: called.append(a))
-    reconcile(now())
+    reconcile(LATER())
     assert called == []
+
+
+def gone_unrefunded(event, resale_item, monkeypatch, capture, code='BUY1'):
+    """A "gone" order whose process died before the refund."""
+    def crash(*args, **kwargs):
+        raise Crash()
+
+    with monkeypatch.context() as m:
+        m.setattr(handover, '_try_auto_refund', crash)
+        order = buyer_order(event, resale_item, code)
+        with pytest.raises(Crash):
+            with capture(execute=True):
+                pay(order)
+    return reload(order)
+
+
+@pytest.mark.django_db
+def test_periodic_run_leaves_a_gone_refund_in_flight_alone(event, resale_item, monkeypatch,
+                                                           django_capture_on_commit_callbacks):
+    """The "gone" step commits the cancel before it refunds: a run in that
+    window does not refund as well."""
+    order = gone_unrefunded(event, resale_item, monkeypatch, django_capture_on_commit_callbacks)
+    called = []
+    monkeypatch.setattr(handover, '_try_auto_refund', lambda *a, **k: called.append(a))
+    assert reconcile(now() + timedelta(minutes=9)) == 0
+    assert called == []
+    assert reconcile(LATER()) == 1
+    assert len(called) == 1
+    assert order.pk
+
+
+@pytest.mark.django_db
+def test_refund_made_after_the_query_is_not_made_again(event, resale_item, monkeypatch,
+                                                       django_capture_on_commit_callbacks):
+    order = gone_unrefunded(event, resale_item, monkeypatch, django_capture_on_commit_callbacks)
+    real = handover._unrefunded_gone
+
+    def refunded_meanwhile(*args, **kwargs):
+        found = list(real(*args, **kwargs))
+        # The live "gone" step refunds between the query and the lock.
+        order.refunds.create(provider=PROVIDER, amount=Decimal('19.50'), state=OrderRefund.REFUND_STATE_DONE,
+                             source=OrderRefund.REFUND_SOURCE_BUYER)
+        return found
+
+    monkeypatch.setattr(handover, '_unrefunded_gone', refunded_meanwhile)
+    called = []
+    monkeypatch.setattr(handover, '_try_auto_refund', lambda *a, **k: called.append(a))
+    djmail.outbox = []
+    reconcile(LATER())
+    assert called == []
+    assert order.refunds.count() == 1
+    assert not [m for m in djmail.outbox if 'no longer available' in m.subject]
+
+
+@pytest.mark.django_db
+def test_gone_order_with_nothing_left_to_refund_is_not_told_again(event, resale_item, monkeypatch,
+                                                                  django_capture_on_commit_callbacks):
+    """A payment voided by hand, without a refund: nothing is left to
+    refund, and the "gone" email is not sent on every run."""
+    order = gone_unrefunded(event, resale_item, monkeypatch, django_capture_on_commit_callbacks)
+    order.payments.update(state=OrderPayment.PAYMENT_STATE_CANCELED)
+    assert order.pending_sum == 0
+    called = []
+    monkeypatch.setattr(handover, '_try_auto_refund', lambda *a, **k: called.append(a))
+    djmail.outbox = []
+    reconcile(LATER())
+    reconcile(LATER())
+    assert called == []
+    assert not [m for m in djmail.outbox if 'no longer available' in m.subject]
+
+
+# Failures, each kind once
+
+
+@pytest.mark.django_db
+def test_broken_offer_passed_over_is_reported_once_on_the_sellers_order(event, ticket, resale_item, monkeypatch):
+    broken = seller_ticket(event, ticket, 'SELL1')
+    seller_ticket(event, ticket, 'SELL2')
+    seller_order = seller_position(broken).order
+    fail_commit(monkeypatch, orders={seller_order.pk})
+    first = pay(buyer_order(event, resale_item, 'BUY1', email='first@example.org'))
+    assert first.status == Order.STATUS_PAID
+    pay(buyer_order(event, resale_item, 'BUY2', email='second@example.org'))
+    reconcile(now())
+    entry = logged(seller_order, 'handover_failed').get()
+    assert entry.parsed_data['offer'] == broken.pk
+    assert entry.parsed_data['step'] == 'sale'
+    assert 'boom' in entry.parsed_data['error']
+    assert entry.notification_type is not None
+
+
+@pytest.mark.django_db
+def test_a_different_later_failure_is_reported_once_too(event, resale_item, monkeypatch,
+                                                        django_capture_on_commit_callbacks):
+    """A hand-over failure has been reported; the "gone" step that follows
+    fails too: that is reported as well, once."""
+    def timeout(*args, **kwargs):
+        raise LockTimeoutException()
+
+    with monkeypatch.context() as m:
+        m.setattr(offers, 'lock_objects', timeout)
+        order = pay(buyer_order(event, resale_item))
+
+    def broken_cancel(*args, **kwargs):
+        raise RuntimeError('cancel broke')
+
+    monkeypatch.setattr(handover, '_cancel_order', broken_cancel)
+    for _ in range(2):
+        with django_capture_on_commit_callbacks(execute=True):
+            reconcile(now())
+    entries = logged(order, 'handover_failed').order_by('pk')
+    assert [e.parsed_data['step'] for e in entries] == ['hand_over', 'gone']
+    assert 'cancel broke' in entries[1].parsed_data['error']
 
 
 # Invoices

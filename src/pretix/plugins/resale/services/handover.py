@@ -70,6 +70,14 @@ FEE_INTERNAL_TYPE = 'resale'
 RESALE_CHARGE = _('Resale charge')
 REFUND_REQUESTED = 'pretix.event.order.refund.requested'
 ADDED_AFTER = 'A resale ticket added after the hand-over finds no offer.'
+REFUND_MARGIN = timedelta(minutes=10)
+
+# The steps a failure is logged for, once each.
+STEP_HAND_OVER = 'hand_over'
+STEP_SALE = 'sale'
+STEP_ADDED_AFTER = 'added_after'
+STEP_GONE = 'gone'
+STEP_REFUND = 'refund'
 
 # The seller's orders whose change the running hand-over makes: the
 # order_changed receiver leaves them alone.
@@ -130,12 +138,12 @@ def _sellable(seller):
 
 def _candidates(position, buyer):
     """The offers of the ticket's resale product, oldest first, leaving out
-    those of the buyer's own order."""
+    those of the buyer's own order: (offer, seller's order) IDs."""
     return list(
         ResaleOffer.objects.filter(resale_item_id=position.item_id, state=ResaleOffer.STATE_OFFERED)
         .exclude(position__order_id=buyer.pk)
         .order_by('created', 'pk')
-        .values_list('pk', flat=True)
+        .values_list('pk', 'position__order_id')
     )
 
 
@@ -213,12 +221,13 @@ def _drop_from_alert(buyer, items):
             alert.delete()
 
 
-def _hand_over_ticket(position, buyer):
+def _hand_over_ticket(position, buyer, passed_over):
     """Sells the buyer's ticket the oldest offer it can take. An offer whose
-    locks or sale fail, in its own savepoint, is passed over: the failure is
-    raised when no later offer is sold, _Gone when there was no offer."""
+    locks or sale fail, in its own savepoint, is passed over and added to
+    `passed_over` as (offer, seller's order, error): the failure is raised
+    when no later offer is sold, _Gone when there was no offer."""
     error = None
-    for pk in _candidates(position, buyer):
+    for pk, seller_order_pk in _candidates(position, buyer):
         try:
             with transaction.atomic():
                 found = _lock_offer(pk)
@@ -228,13 +237,14 @@ def _hand_over_ticket(position, buyer):
                 return
         except Exception as e:
             logger.warning('Resale offer %s could not be sold, trying the next', pk, exc_info=e)
+            passed_over.append((pk, seller_order_pk, e))
             error = error or e
     if error is not None:
         raise error
     raise _Gone()
 
 
-def _take_offers(order):
+def _take_offers(order, passed_over):
     """The hand-over's work, in its savepoint. Raises _Gone when a resale
     ticket finds no offer left."""
     if not _resale_positions(order):
@@ -250,56 +260,91 @@ def _take_offers(order):
     if not todo:
         return
     for position in todo:
-        _hand_over_ticket(position, buyer)
+        _hand_over_ticket(position, buyer, passed_over)
     for item in items.values():
         offers.sync_quota(item, lock=False)
     _drop_from_alert(buyer, {p.item for p in todo})
 
 
-def _log_failure(order, error):
-    """Logs a failed hand-over on the order, which notifies the organiser,
-    once for each ticket: when every ticket still waiting has had its
-    failure logged, a retry's failure goes to the server log only."""
+def _waiting(order):
+    """The IDs of the order's resale tickets whose hand-over is not done."""
+    positions = _resale_positions(order)
+    done = _handed_over(positions)
+    return sorted(p.pk for p in positions if p.pk not in done)
+
+
+def _log_failure(order, error, step, key=None):
+    """Logs a failure on the order, which notifies the organiser, once for
+    each kind of failure: its `step` (STEP_*) and `key`, the IDs it concerns
+    (waiting tickets, an offer). When an earlier entry of the same step
+    covers every ID of the key (for an empty key: when there is one), the
+    failure goes to the server log only."""
     try:
         with scopes_disabled():
-            positions = _resale_positions(order)
-            done = _handed_over(positions)
-            waiting = sorted(p.pk for p in positions if p.pk not in done)
-            told = set()
+            key = sorted(key or [])
+            told, any_told = set(), False
             for entry in order.all_logentries().filter(action_type=HANDOVER_FAILED):
-                told.update(entry.parsed_data.get('positions', []))
-            if waiting and told.issuperset(waiting):
-                logger.warning('Resale hand-over for order %s failed again: %s', order.pk, error)
+                data = entry.parsed_data
+                if data.get('step', STEP_HAND_OVER) == step:
+                    any_told = True
+                    told.update(data.get('positions', [])
+                                if step in (STEP_HAND_OVER, STEP_ADDED_AFTER) else data.get('ids', []))
+            if (told.issuperset(key) and key) or (any_told and not key):
+                logger.warning('Resale step %s for order %s failed again: %s', step, order.pk, error)
                 return
-            logger.error('Resale hand-over for order %s failed', order.pk, exc_info=error)
-            order.log_action(HANDOVER_FAILED, data={
-                'error': '{}: {}'.format(type(error).__name__, error),
-                'positions': waiting,
-            })
+            logger.error('Resale step %s for order %s failed', step, order.pk, exc_info=error)
+            data = {'step': step, 'error': '{}: {}'.format(type(error).__name__, error)}
+            if step in (STEP_HAND_OVER, STEP_ADDED_AFTER):
+                data['positions'] = key
+            else:
+                data['ids'] = key
+            if step == STEP_SALE and key:
+                data['offer'] = key[0]
+            order.log_action(HANDOVER_FAILED, data=data)
     except Exception:
-        logger.exception('Could not log the failed resale hand-over for order %s', order.pk)
+        logger.exception('Could not log the failed resale step %s for order %s', step, order.pk)
+
+
+def _log_passed_over(passed_over):
+    """Logs each offer passed over on its seller's order, once per offer."""
+    for offer_pk, seller_order_pk, error in passed_over:
+        try:
+            with scopes_disabled():
+                seller_order = Order.objects.select_related('event').get(pk=seller_order_pk)
+        except Exception:
+            logger.exception('Could not log the passed-over resale offer %s', offer_pk)
+            continue
+        _log_failure(seller_order, error, STEP_SALE, [offer_pk])
 
 
 def hand_over(order):
     """Hands the resale tickets of the paid `order` over (module docstring),
     for an order of the resale channel only. It never raises: a failure is
-    logged on the order and notifies the organiser. When a ticket finds no
-    offer left, nothing is handed over, and after the commit the whole order
-    is cancelled and refunded."""
+    logged on the order and notifies the organiser; an offer passed over
+    because its sale failed is logged on its seller's order. When a ticket
+    finds no offer left, nothing is handed over, and after the commit the
+    whole order is cancelled and refunded."""
+    passed_over = []
     try:
         if order.sales_channel.identifier != RESALE_CHANNEL:
             return
         with scope(organizer=order.event.organizer):
             try:
                 with transaction.atomic():
-                    _take_offers(order)
+                    _take_offers(order, passed_over)
             except _Gone:
                 # A function, not a partial: Django names a robust callback
                 # that fails by its __qualname__.
                 order_pk = order.pk
                 transaction.on_commit(lambda: _gone(order_pk), robust=True)
     except Exception as e:
-        _log_failure(order, e)
+        try:
+            with scopes_disabled():
+                waiting = _waiting(order)
+        except Exception:
+            waiting = []
+        _log_failure(order, e, STEP_HAND_OVER, waiting)
+    _log_passed_over(passed_over)
 
 
 def _send_gone(order, amount):
@@ -313,14 +358,13 @@ def _send_gone(order, amount):
         })
 
 
-def _refund_and_tell(order_pk, amount):
-    """Refunds the cancelled order's payment and sends the "gone" email."""
+def _refund(order_pk):
+    """Refunds the cancelled order's payment. pretix logs refund.requested
+    itself when it cannot."""
     try:
-        # pretix logs refund.requested itself when it cannot refund.
         _try_auto_refund(order_pk)
     except OrderError:
         logger.warning('The refund of resale order %s failed', order_pk)
-    _send_gone(Order.objects.select_related('event').get(pk=order_pk), amount)
 
 
 def _gone(order_pk):
@@ -338,46 +382,53 @@ def _gone(order_pk):
                 if _handed_over(locked.positions.all()):
                     # The order already holds a handed-over ticket: it is
                     # not cancelled, the organiser decides.
-                    _log_failure(locked, OrderError(ADDED_AFTER))
+                    _log_failure(locked, OrderError(ADDED_AFTER), STEP_ADDED_AFTER, _waiting(locked))
                     return
                 amount = locked.payment_refund_sum
                 _cancel_order(locked, send_mail=False)
                 locked.log_action(GONE, data={'amount': str(amount)})
-            _refund_and_tell(order_pk, amount)
+            _refund(order_pk)
+            _send_gone(Order.objects.select_related('event').get(pk=order_pk), amount)
         except Exception as e:
             order = Order.objects.filter(pk=order_pk).first()
             if order is None:
                 logger.exception('The resale "gone" step of order %s failed', order_pk)
             else:
-                _log_failure(order, e)
+                _log_failure(order, e, STEP_GONE)
 
 
-def _unrefunded_gone(event):
-    """The event's cancelled resale orders logged `…gone` that hold no
-    refund and no request for one: the process died between the cancel and
-    the refund."""
+def _unrefunded_gone(event, now_dt):
+    """The event's cancelled resale orders logged `…gone` before the margin
+    that hold no refund and no request for one: the process died between
+    the cancel and the refund. A younger one may be refunding right now."""
     order_type = ContentType.objects.get_for_model(Order)
     logs = LogEntry.objects.filter(event=event, content_type=order_type)
-    gone = logs.filter(action_type=GONE).values('object_id')
+    gone = logs.filter(action_type=GONE, datetime__lt=now_dt - REFUND_MARGIN).values('object_id')
     requested = logs.filter(action_type=REFUND_REQUESTED).values('object_id')
     return Order.objects.filter(
         event=event, status=Order.STATUS_CANCELED, sales_channel__identifier=RESALE_CHANNEL,
         pk__in=gone, refunds__isnull=True,
-    ).exclude(pk__in=requested).distinct().order_by('pk')
+    ).exclude(pk__in=requested).distinct().select_related('event').order_by('pk')
 
 
 def _retry_refund(order):
     """Refunds a "gone" order the process did not get to, once: afterwards
-    it holds a refund or a request for one. An order with nothing to refund
-    is left alone."""
+    it holds a refund or a request for one. Checked again on the locked
+    order row; an order with nothing left to refund is left alone, so the
+    "gone" email is not repeated. Returns 1 when it refunded."""
     try:
-        entry = order.all_logentries().filter(action_type=GONE).first()
-        amount = Decimal(entry.parsed_data.get('amount', '0'))
-        if amount <= 0:
-            return 0
-        _refund_and_tell(order.pk, amount)
+        with transaction.atomic():
+            locked = Order.objects.select_for_update(of=OF_SELF).select_related('event').get(pk=order.pk)
+            requested = locked.all_logentries().filter(action_type=REFUND_REQUESTED).exists()
+            if locked.refunds.exists() or requested or locked.pending_sum >= 0:
+                return 0
+            entry = locked.all_logentries().filter(action_type=GONE).first()
+            amount = Decimal(entry.parsed_data.get('amount', '0'))
+            # Under the lock, so two runs cannot both refund.
+            _refund(order.pk)
+        _send_gone(locked, amount)
     except Exception as e:
-        _log_failure(order, e)
+        _log_failure(order, e, STEP_REFUND)
     return 1
 
 
@@ -385,8 +436,9 @@ def reconcile(now_dt):
     """Retries the hand-over of every paid resale ticket that is no offer's
     buyer's ticket: a failed hand-over, or a process that died before the
     "gone" cancel. Also refunds a "gone" order the process died before
-    refunding. Returns the number of orders retried. `now_dt` is the
-    periodic run's time."""
+    refunding, once its `…gone` entry is older than `REFUND_MARGIN` before
+    `now_dt`, the periodic run's time. Returns the number of orders
+    retried."""
     retried = 0
     with scopes_disabled():
         for event in Event.objects.filter(plugins__contains=PLUGIN):
@@ -407,6 +459,6 @@ def reconcile(now_dt):
             for order in Order.objects.filter(pk__in=order_ids).select_related('event').order_by('pk'):
                 hand_over(order)
                 retried += 1
-            for order in _unrefunded_gone(event).select_related('event'):
+            for order in _unrefunded_gone(event, now_dt):
                 retried += _retry_refund(order)
     return retried
