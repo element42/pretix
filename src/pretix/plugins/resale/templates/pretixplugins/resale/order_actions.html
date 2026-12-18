@@ -1,0 +1,7 @@
+{% load i18n %}
+{% comment %}
+    Among the order page's buttons, after "Change details", while the order
+    has an open offer: a button to the resale page, in their look. "Resale"
+    is also the plugin's name, so the label has its own context.
+{% endcomment %}
+<a class="btn-outline" href="{{ page_url }}">{% trans "Resale" context "order page button" %}</a>

@@ -13,7 +13,8 @@
     file right under them, and the event's date and place;
     the lines and total, folded; invoices; the buyer's details, folded; and
     the links to change or cancel. Plugins add panels through order_info_top
-    and order_info. Changing the products bought stays on pretix's own page.
+    and order_info, and buttons to that last row through
+    order_position_actions' order_actions. Changing the products bought stays on pretix's own page.
 {% endcomment %}
 {% block title %}
     {% if "thanks" in request.GET or "paid" in request.GET %}
@@ -141,6 +142,7 @@
         {% if order.can_modify_answers %}
             <a class="btn-outline" href="{% eventurl event "presale:event.order.modify" secret=order.secret order=order.code %}">{% trans "Change details" %}</a>
         {% endif %}
+        {{ plugin_order_actions|default:"" }}
         {% if user_change_allowed %}
             <a class="btn-outline" href="{% eventurl event 'presale:event.order.change' secret=order.secret order=order.code %}">{% trans "Change order" %}</a>
         {% endif %}

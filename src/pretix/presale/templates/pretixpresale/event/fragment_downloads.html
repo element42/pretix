@@ -8,8 +8,8 @@
     holds for it (voucher, membership, validity, blocked, check-ins), the
     answers given for it folded away, and a button per ticket format once
     tickets can be downloaded, after what plugins add for the ticket on the
-    order page (order_position_actions: buttons, a status line under the
-    name, and once under the rows). The buttons post in the
+    order page (order_position_actions: buttons and a status line under the
+    name; its order_actions stand in order.html's buttons). The buttons post in the
     background (asynctask.js) and as a plain form without scripts. Gift cards
     a line bought link to their page. While the buyer's email address is not
     confirmed, or before the download date, a note says why there are no
@@ -160,6 +160,3 @@
         </div>
     {% endfor %}
 </section>
-{% if order_positions_below %}
-    <div class="order-actions">{{ order_positions_below }}</div>
-{% endif %}

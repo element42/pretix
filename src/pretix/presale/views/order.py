@@ -320,7 +320,7 @@ class OrderDetails(EventViewMixin, OrderDetailMixin, CartMixin, TicketPageMixin,
         )
         ctx = super().get_context_data(**kwargs)
 
-        below = {}
+        order_actions = {}
         for line in ctx['cart']['positions']:
             actions, line.order_status = [], []
             for receiver, response in order_position_actions.send_robust(
@@ -335,10 +335,10 @@ class OrderDetails(EventViewMixin, OrderDetailMixin, CartMixin, TicketPageMixin,
                     actions.append(conditional_escape(response['actions']))
                 if response.get('status'):
                     line.order_status.append(conditional_escape(response['status']))
-                if response.get('below') and receiver not in below:
-                    below[receiver] = conditional_escape(response['below'])
+                if response.get('order_actions') and receiver not in order_actions:
+                    order_actions[receiver] = conditional_escape(response['order_actions'])
             line.order_actions = mark_safe(''.join(actions))
-        ctx['order_positions_below'] = mark_safe(''.join(below.values()))
+        ctx['plugin_order_actions'] = mark_safe(''.join(order_actions.values()))
 
         ctx['can_download_multi'] = any([b['multi'] for b in self.download_buttons]) and (
             [p.generate_ticket for p in ctx['cart']['positions']].count(True) > 1

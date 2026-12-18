@@ -299,5 +299,5 @@ def position_status(sender, order, position, request, **kwargs):
         return {
             'status': 'Dummy status <%d>' % position.positionid,
             'actions': format_html('<a class="btn-chip testdummy-status-action" href="#">Go</a>'),
-            'below': format_html('<a class="btn-outline testdummy-below" href="#">Below</a>'),
+            'order_actions': format_html('<a class="btn-outline testdummy-order-action" href="#">Order action</a>'),
         }

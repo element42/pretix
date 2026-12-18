@@ -419,12 +419,10 @@ def offer_url(order, pos, secret=None):
 
 
 def resale_page_button(doc):
-    """The "Go to the resale page" buttons directly under the tickets' rows."""
-    rows = doc.select_one('main section.rows')
-    below = rows.find_next_sibling()
+    """The "Resale" buttons in the order's row of buttons, beside "Change details"."""
     return [
-        a for a in (below.select('a.btn-outline') if below else [])
-        if a['href'] == '/dummy/dummy/doorverkoop/' and a.get_text(strip=True) == 'Go to the resale page'
+        a for a in doc.select('main div.order-actions > a.btn-outline')
+        if a['href'] == '/dummy/dummy/doorverkoop/' and a.get_text(strip=True) == 'Resale'
     ]
 
 
@@ -741,6 +739,16 @@ def test_resale_page_button_while_the_order_has_an_open_offer(client, event, tic
 
 
 @pytest.mark.django_db
+def test_resale_page_button_label_has_its_own_context():
+    """"Resale" is also the plugin's name; the button's label is its own
+    msgid, in the context "order page button", so it gets its own Dutch."""
+    from django.template.loader import get_template
+
+    source = get_template('pretixplugins/resale/order_actions.html').template.source
+    assert '{% trans "Resale" context "order page button" %}' in source
+
+
+@pytest.mark.django_db
 def test_resale_page_button_is_rendered_once_per_order(client, event, ticket, resale_item, monkeypatch):
     from pretix.plugins.resale import signals as resale_signals
 
@@ -756,4 +764,4 @@ def test_resale_page_button_is_rendered_once_per_order(client, event, ticket, re
     monkeypatch.setattr(resale_signals, 'get_template', spy)
     doc = BeautifulSoup(client.get(order_url(order)).content.decode(), 'lxml')
     assert len(resale_page_button(doc)) == 1
-    assert names.count('pretixplugins/resale/order_below.html') == 1
+    assert names.count('pretixplugins/resale/order_actions.html') == 1

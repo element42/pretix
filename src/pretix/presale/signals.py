@@ -304,8 +304,9 @@ ticket in a row of its own. It is not sent for the position detail page. A recei
 an exception is logged and left out; the page and the other receivers' answers stay.
 Return a SafeString containing HTML, or a string that will be HTML-escaped, for the buttons. Or
 return a dictionary with any of these keys, each such a string: ``actions`` (the buttons),
-``status`` (a line under the ticket's name, as its other details) and ``below`` (shown once
-under all ticket rows, in the row of the order's buttons; a receiver's first answer counts).
+``status`` (a line under the ticket's name, as its other details) and ``order_actions``
+(buttons for the whole order, shown once in the order's row of buttons at the bottom of the
+page, after "Change details"; a receiver's first answer counts).
 
 As with all event plugin signals, the ``sender`` keyword argument will contain the event.
 """

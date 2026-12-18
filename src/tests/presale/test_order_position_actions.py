@@ -118,7 +118,7 @@ class OrderPositionActionsTest(BaseOrdersTest):
         assert 'Dummy status' not in downloads.get_text()
         assert downloads.select_one('a.testdummy-status-action')
 
-    def test_an_answer_below_the_rows_shows_once(self):
+    def test_an_order_action_shows_once_among_the_orders_buttons(self):
         self.event.settings.set('testdummy_position_status', True)
         self.event.settings.set('ticket_download', False)
         self.event.settings.set('attendee_names_asked', False)
@@ -127,9 +127,11 @@ class OrderPositionActionsTest(BaseOrdersTest):
             OrderPosition.objects.create(order=self.order, item=self.ticket, variation=None, price=Decimal("23"),
                                          positionid=3)
         doc = self.order_page()
-        below = doc.select('main a.testdummy-below')
-        assert len(below) == 1
-        holder = below[0].parent
-        assert 'order-actions' in holder['class']
-        prev = holder.find_previous_sibling()
-        assert prev.name == 'section' and 'rows' in prev['class']
+        found = doc.select('main a.testdummy-order-action')
+        assert len(found) == 1
+        holder = found[0].parent
+        assert holder.name == 'div' and 'order-actions' in holder['class']
+        # In the order's own row of buttons, right after "Change details".
+        buttons = [b.get_text(strip=True) for b in holder.find_all(['a', 'button'], recursive=False)]
+        assert buttons.index('Order action') == buttons.index('Change details') + 1
+        assert len(doc.select('main .order-actions')) == 1

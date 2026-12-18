@@ -330,15 +330,15 @@ def _latest_offers(request, order):
     return cache[order.pk]
 
 
-def _below(request, order, latest):
-    """The button to the resale page under the order's tickets, while the
-    order has an open offer: rendered once per request, as the page keeps
-    only one answer however many tickets it asks."""
-    cache = request.__dict__.setdefault('_resale_below', {})
+def _order_actions(request, order, latest):
+    """The "Resale" button to the resale page among the order's buttons,
+    while the order has an open offer: rendered once per request, as the
+    page keeps only one answer however many tickets it asks."""
+    cache = request.__dict__.setdefault('_resale_order_actions', {})
     if order.pk not in cache:
         cache[order.pk] = ''
         if any(o.state == ResaleOffer.STATE_OFFERED for o in latest.values()):
-            cache[order.pk] = get_template('pretixplugins/resale/order_below.html').render({
+            cache[order.pk] = get_template('pretixplugins/resale/order_actions.html').render({
                 'page_url': resale_page_url(order.event),
             }, request=request)
     return cache[order.pk]
@@ -350,14 +350,14 @@ def position_actions(sender, order, position, request, **kwargs):
     downloads while it can be offered; for an open offer, also while resale
     is off, "Offered for resale" under the ticket's name and "Withdraw"
     beside its downloads. A resold ticket gets nothing here: its blocked
-    reason reads "Resold". While the order has an open offer, a button to
-    the resale page stands under the tickets."""
+    reason reads "Resold". While the order has an open offer, a "Resale"
+    button to the resale page stands among the order's buttons."""
     event = sender
     latest = _latest_offers(request, order)
     answer = {}
-    below = _below(request, order, latest)
-    if below:
-        answer['below'] = below
+    order_actions = _order_actions(request, order, latest)
+    if order_actions:
+        answer['order_actions'] = order_actions
     offer = latest.get(position.pk)
     if offer and offer.state == ResaleOffer.STATE_OFFERED:
         state = 'offered'
