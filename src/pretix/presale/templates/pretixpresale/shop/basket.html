@@ -12,7 +12,7 @@
     action adds): – and + post one less and one more, the bin posts 0.
     A basket without steppers (a cart started in a channel with presale_cart, where
     event.cart.set would start a fresh web cart) has a bin per position that
-    posts to event.cart.remove instead.
+    posts to event.cart.remove instead; on a line of more than one, its label says it removes one.
     With folded, it is a <details> whose summary gives the count and total,
     named fold_label (default "Cart").
 {% endcomment %}
@@ -66,7 +66,7 @@
                 {% for id in line.remove_ids %}
                     <form method="post" action="{% eventurl event "presale:event.cart.remove" cart_namespace=cart_namespace|default_if_none:"" %}?next={{ back|urlencode }}&amp;next_error={{ back|urlencode }}">
                         {% csrf_token %}
-                        <button type="submit" class="trash" name="id" value="{{ id|unlocalize }}" aria-label="{% blocktrans trimmed with item=line.name %}Remove {{ item }} from your cart{% endblocktrans %}"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button>
+                        <button type="submit" class="trash" name="id" value="{{ id|unlocalize }}" aria-label="{% if line.field and line.count > 1 %}{% blocktrans trimmed with item=line.name %}Remove one {{ item }} from your cart{% endblocktrans %}{% else %}{% blocktrans trimmed with item=line.name %}Remove {{ item }} from your cart{% endblocktrans %}{% endif %}"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button>
                     </form>
                 {% endfor %}
             {% elif line.field %}

@@ -358,6 +358,19 @@ def test_a_channel_carts_basket_has_no_steppers(client, event, channel_product):
     assert steppers == []
     assert removes
     assert {f.select_one('button[name="id"]')['value'] for f in removes} == {str(position.pk)}
+    assert {f.select_one('button[name="id"]')['aria-label'] for f in removes} == {'Remove Channel ticket from your cart'}
+
+
+@pytest.mark.django_db
+def test_a_channel_carts_bin_on_a_line_of_two_removes_one(client, event, channel_product):
+    channel_cart = _start_channel_cart(client, event)
+    with scopes_disabled():
+        _add_position(event, channel_cart, channel_product)
+        _add_position(event, channel_cart, channel_product)
+    steppers, removes = _basket_forms(client.get(EVENT + 'cart/'))
+    assert steppers == []
+    labels = {f.select_one('button[name="id"]')['aria-label'] for f in removes}
+    assert labels == {'Remove one Channel ticket from your cart'}
 
 
 @pytest.mark.django_db
