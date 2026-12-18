@@ -7,7 +7,8 @@
     a row per ticket with its name, the attendee, date and seat, what else
     holds for it (voucher, membership, validity, blocked, check-ins), the
     answers given for it folded away, and a button per ticket format once
-    tickets can be downloaded. The buttons post in the
+    tickets can be downloaded, after what plugins add for the ticket on the
+    order page (order_position_actions). The buttons post in the
     background (asynctask.js) and as a plain form without scripts. Gift cards
     a line bought link to their page. While the buyer's email address is not
     confirmed, or before the download date, a note says why there are no
@@ -138,9 +139,10 @@
                     </details>
                 {% endif %}
             </div>
-            {% if can_download and line in tickets_with_download %}
+            {% if line.order_actions or can_download and line in tickets_with_download %}
                 <div class="downloads">
-                    {% for b in download_buttons %}
+                    {{ line.order_actions|default:"" }}
+                    {% if can_download and line in tickets_with_download %}{% for b in download_buttons %}
                         <form action="{% if position_page %}{% eventurl event "presale:event.order.position.download" secret=position_page.web_secret order=order.code output=b.identifier pid=line.pk position=position_page.positionid %}{% else %}{% eventurl event "presale:event.order.download" secret=order.secret order=order.code output=b.identifier position=line.pk %}{% endif %}"
                               method="post" data-asynctask data-asynctask-download class="download-btn-form{% if b.javascript_required %} requirejs{% endif %}">
                             {% csrf_token %}
@@ -148,7 +150,7 @@
                                 <i class="fa-solid fa-download" aria-hidden="true"></i>{{ b.text }}
                             </button>
                         </form>
-                    {% endfor %}
+                    {% endfor %}{% endif %}
                 </div>
             {% endif %}
         </div>

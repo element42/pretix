@@ -58,6 +58,8 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.crypto import get_random_string
 from django.utils.decorators import method_decorator
 from django.utils.functional import cached_property
+from django.utils.html import conditional_escape
+from django.utils.safestring import mark_safe
 from django.utils.timezone import now
 from django.utils.translation import gettext, gettext_lazy as _
 from django.views.decorators.clickjacking import xframe_options_exempt
@@ -97,7 +99,9 @@ from pretix.presale.forms.checkout import (
 from pretix.presale.forms.order import OrderPositionChangeForm
 from pretix.presale.productlist import prepare_item_list_for_shop
 from pretix.presale.shop_basket import order_basket
-from pretix.presale.signals import question_form_fields_overrides
+from pretix.presale.signals import (
+    order_position_actions, question_form_fields_overrides,
+)
 from pretix.presale.views import (
     CartMixin, EventViewMixin, iframe_entry_view_wrapper,
 )
@@ -310,6 +314,15 @@ class OrderDetails(EventViewMixin, OrderDetailMixin, CartMixin, TicketPageMixin,
             self.order.positions.prefetch_related('issued_gift_cards', 'owned_gift_cards').select_related('tax_rule')
         )
         ctx = super().get_context_data(**kwargs)
+
+        for line in ctx['cart']['positions']:
+            if getattr(line, 'count', 1) == 1:
+                line.order_actions = mark_safe(''.join(
+                    conditional_escape(response)
+                    for receiver, response in order_position_actions.send(
+                        self.request.event, order=self.order, position=line, request=self.request,
+                    ) if response
+                ))
 
         ctx['can_download_multi'] = any([b['multi'] for b in self.download_buttons]) and (
             [p.generate_ticket for p in ctx['cart']['positions']].count(True) > 1

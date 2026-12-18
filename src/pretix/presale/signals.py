@@ -294,6 +294,19 @@ Return a SafeString containing HTML, or a string that will be HTML-escaped.
 As with all event plugin signals, the ``sender`` keyword argument will contain the event.
 """
 
+order_position_actions = EventPluginSignal()
+"""
+Arguments: ``order``, ``position``, ``request``
+
+This signal is sent out for each ticket row on the order detail page, to add buttons for the
+ticket next to its download buttons, also when it has none. It is not sent for the position
+detail page, nor for a row that stands for several identical tickets (shown with a count,
+which happens only without per-ticket downloads).
+Return a SafeString containing HTML, or a string that will be HTML-escaped.
+
+As with all event plugin signals, the ``sender`` keyword argument will contain the event.
+"""
+
 order_info_top = EventPluginSignal()
 """
 Arguments: ``order``, ``request``

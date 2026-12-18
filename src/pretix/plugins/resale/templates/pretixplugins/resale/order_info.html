@@ -1,38 +1,7 @@
 {% load i18n %}
 {% comment %}
-    The order page's resale panel: a row per ticket that can be offered
-    ("Resell", to the offer's confirmation), is offered ("Offered for resale",
-    with a button to withdraw) or is resold; while resale is open, a link to
-    the resale page. Plain links and forms, no scripts.
+    One line under the order page's tickets while resale is open: the link
+    to the resale page. Each ticket's own action stands in its row
+    (position_actions.html).
 {% endcomment %}
-<h2>{% trans "Resale" %}</h2>
-{% if rows %}
-    <section class="rows" aria-label="{% trans "Resale" %}">
-        {% for row in rows %}
-            <div class="row">
-                <i class="fa-solid fa-ticket text-muted" aria-hidden="true"></i>
-                <div class="what">
-                    <div class="font-medium">{{ row.label }}</div>
-                    {% if row.state == "offered" %}
-                        <div class="sub">{% trans "Offered for resale" %}</div>
-                    {% elif row.state == "sold" %}
-                        <div class="sub">{% trans "Resold" %}</div>
-                    {% endif %}
-                </div>
-                {% if row.state == "resell" %}
-                    <div class="downloads">
-                        <a class="btn-chip" href="{{ row.offer_url }}">{% trans "Resell" %}</a>
-                    </div>
-                {% elif row.state == "offered" %}
-                    <form class="downloads" method="post" action="{{ row.withdraw_url }}">
-                        {% csrf_token %}
-                        <button type="submit" class="btn-chip">{% trans "Withdraw" %}</button>
-                    </form>
-                {% endif %}
-            </div>
-        {% endfor %}
-    </section>
-{% endif %}
-{% if page_url %}
-    <a class="btn-outline" href="{{ page_url }}">{% trans "Go to the resale page" %}</a>
-{% endif %}
+<p><a href="{{ page_url }}">{% trans "Go to the resale page" %}</a></p>

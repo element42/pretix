@@ -1,0 +1,81 @@
+#
+# This file is part of Element42's modified version of pretix (Community Edition).
+#
+# Copyright (C) 2026 Element42
+#
+# This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General
+# Public License as published by the Free Software Foundation in version 3 of the License.
+#
+# ADDITIONAL TERMS APPLY: Pursuant to Section 7 of the GNU Affero General Public License, additional terms are
+# applicable granting you additional permissions and placing additional restrictions on your usage of this software.
+# Please refer to the pretix LICENSE file to obtain the full terms applicable to this work. If you did not receive
+# this file, see <https://pretix.eu/about/en/license>.
+#
+# This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+# warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for more
+# details.
+#
+# You should have received a copy of the GNU Affero General Public License along with this program. If not, see
+# <https://www.gnu.org/licenses/>.
+"""
+A plugin puts its own buttons in a ticket's row on the order page, next to
+the ticket's downloads, through ``order_position_actions``; the row shows
+them also when the ticket has no download button, and the attendee's
+position page leaves them out.
+"""
+from bs4 import BeautifulSoup
+from django_scopes import scopes_disabled
+
+from pretix.base.models import Order
+
+from .test_orders import BaseOrdersTest
+
+
+class OrderPositionActionsTest(BaseOrdersTest):
+    def setUp(self):
+        super().setUp()
+        self.event.settings.set('ticket_download', True)
+        del self.event.settings['ticket_download_date']
+        # tests.testdummy answers with an "Act <positionid>" chip while this is set.
+        self.event.settings.set('testdummy_position_actions', True)
+        with scopes_disabled():
+            self.order.status = Order.STATUS_PAID
+            self.order.save()
+
+    def order_page(self):
+        response = self.client.get(
+            '/%s/%s/order/%s/%s/' % (self.orga.slug, self.event.slug, self.order.code, self.order.secret)
+        )
+        assert response.status_code == 200
+        return BeautifulSoup(response.content.decode(), 'lxml')
+
+    def ticket_row(self, doc):
+        rows = [r for r in doc.select('main .rows .row') if 'Peter' in r.get_text()]
+        assert len(rows) == 1
+        return rows[0]
+
+    def test_actions_stand_beside_the_downloads(self):
+        row = self.ticket_row(self.order_page())
+        downloads = row.select_one('.downloads')
+        assert downloads.select('form.download-btn-form')
+        action = downloads.select_one('a.btn-chip.testdummy-action')
+        assert action.get_text(strip=True) == 'Act %d' % self.ticket_pos.positionid
+
+    def test_actions_show_without_a_download_button(self):
+        self.event.settings.set('ticket_download', False)
+        row = self.ticket_row(self.order_page())
+        assert not row.select('form.download-btn-form')
+        assert row.select_one('.downloads a.testdummy-action')
+
+    def test_no_actions_without_a_receiver_answering(self):
+        self.event.settings.set('testdummy_position_actions', False)
+        self.event.settings.set('ticket_download', False)
+        row = self.ticket_row(self.order_page())
+        assert not row.select('.downloads')
+
+    def test_position_page_leaves_them_out(self):
+        response = self.client.get('/%s/%s/ticket/%s/%s/%s/' % (
+            self.orga.slug, self.event.slug, self.order.code, self.ticket_pos.positionid, self.ticket_pos.web_secret,
+        ))
+        assert response.status_code == 200
+        assert 'testdummy-action' not in response.content.decode()

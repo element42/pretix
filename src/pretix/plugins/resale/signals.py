@@ -25,7 +25,6 @@ from django.db import transaction
 from django.dispatch import receiver
 from django.template.loader import get_template
 from django.urls import resolve, reverse
-from django.utils.timezone import now
 from django.utils.translation import gettext_lazy as _
 
 from pretix.api.signals import register_webhook_events
@@ -40,7 +39,7 @@ from pretix.base.signals import (
 )
 from pretix.control.signals import nav_event_settings
 from pretix.multidomain.urlreverse import eventreverse
-from pretix.presale.signals import order_info
+from pretix.presale.signals import order_info, order_position_actions
 
 from .channels import ResaleSalesChannelType, ensure_channel
 from .models import ResaleOffer
@@ -320,38 +319,36 @@ def resale_page_url(event):
     return eventreverse(event, 'presale:event.index') + 'doorverkoop/'
 
 
+@receiver(order_position_actions, dispatch_uid='resale_order_position_actions')
+def position_actions(sender, order, position, request, **kwargs):
+    """The ticket's own resale action on the order page, beside its
+    downloads: "Resell" while it can be offered; "Offered for resale" with
+    "Withdraw" for an open offer, also while resale is off. A resold ticket
+    gets nothing here: its blocked reason reads "Resold"."""
+    event = sender
+    offer = ResaleOffer.objects.filter(position=position).order_by('-created', '-pk').first()
+    if offer and offer.state == ResaleOffer.STATE_OFFERED:
+        state = 'offered'
+    elif offer and offer.state in offers.HANDED_OVER:
+        return ''
+    elif offers.can_offer(position):
+        state = 'resell'
+    else:
+        return ''
+    kwargs = {'order': order.code, 'secret': order.secret, 'position': position.positionid}
+    return get_template('pretixplugins/resale/position_actions.html').render({
+        'state': state,
+        'offer_url': eventreverse(event, 'plugins:resale:offer', kwargs=kwargs),
+        'withdraw_url': eventreverse(event, 'plugins:resale:withdraw', kwargs=kwargs),
+    }, request=request)
+
+
 @receiver(order_info, dispatch_uid='resale_order_info')
 def order_info_panel(sender, order, request, **kwargs):
-    """The order page's resale panel: per ticket, "Resell" while it can be
-    offered, "Offered for resale" with "Withdraw", or "Resold"; and while
-    resale is open, a link to the resale page. Open offers and resold
-    tickets show also while resale is off."""
-    event = sender
-    now_dt = now()
-    is_open = offers.resale_open(event, now_dt)
-    latest = {}
-    for offer in ResaleOffer.objects.filter(position__order=order).order_by('created', 'pk'):
-        latest[offer.position_id] = offer
-    rows = []
-    for position in order.positions.select_related('item', 'variation'):
-        offer = latest.get(position.pk)
-        if offer and offer.state == ResaleOffer.STATE_OFFERED:
-            state = 'offered'
-        elif offer and offer.state in offers.HANDED_OVER:
-            state = 'sold'
-        elif is_open and offers.can_offer(position, now_dt):
-            state = 'resell'
-        else:
-            continue
-        kwargs = {'order': order.code, 'secret': order.secret, 'position': position.positionid}
-        rows.append({
-            'label': offers.ticket_label(position), 'state': state,
-            'offer_url': eventreverse(event, 'plugins:resale:offer', kwargs=kwargs),
-            'withdraw_url': eventreverse(event, 'plugins:resale:withdraw', kwargs=kwargs),
-        })
-    if not rows and not is_open:
+    """One line under the tickets, while resale is open: the link to the
+    resale page."""
+    if not offers.resale_open(sender):
         return ''
     return get_template('pretixplugins/resale/order_info.html').render({
-        'rows': rows,
-        'page_url': resale_page_url(event) if is_open else None,
+        'page_url': resale_page_url(sender),
     }, request=request)

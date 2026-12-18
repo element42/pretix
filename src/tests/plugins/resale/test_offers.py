@@ -28,6 +28,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
+from bs4 import BeautifulSoup
 from django.conf import settings as django_settings
 from django.core import mail as djmail
 from django.db import connection
@@ -417,13 +418,25 @@ def offer_url(order, pos, secret=None):
     return '/dummy/dummy/order/{}/{}/resale/{}/'.format(order.code, secret or order.secret, pos.positionid)
 
 
+def ticket_row(client, order):
+    """The order page's own row for the ticket, and the whole page."""
+    content = client.get(order_url(order)).content.decode()
+    doc = BeautifulSoup(content, 'lxml')
+    rows = [r for r in doc.select('main .rows .row') if 'Beats only' in r.get_text()]
+    assert len(rows) == 1, 'the ticket is listed once'
+    return rows[0], doc
+
+
 @pytest.mark.django_db
 def test_order_page_shows_resell_offered_and_resold(client, event, position):
     order = position.order
-    content = client.get(order_url(order)).content.decode()
-    assert 'Resell' in content
-    assert offer_url(order, position) in content
-    assert '/dummy/dummy/doorverkoop/' in content
+    row, doc = ticket_row(client, order)
+    resell = row.select_one('.downloads a.btn-chip')
+    assert resell.get_text(strip=True) == 'Resell'
+    assert resell['href'] == offer_url(order, position)
+    # One line under the tickets links to the resale page; no second list.
+    assert [a['href'] for a in doc.select('main a[href="/dummy/dummy/doorverkoop/"]')] == ['/dummy/dummy/doorverkoop/']
+    assert not [h for h in doc.select('main h2') if h.get_text(strip=True) == 'Resale']
 
     # The confirmation names the refund and when it comes.
     content = client.get(offer_url(order, position)).content.decode()
@@ -434,15 +447,19 @@ def test_order_page_shows_resell_offered_and_resold(client, event, position):
     response = client.post(offer_url(order, position))
     assert response.status_code == 302
     o = ResaleOffer.objects.get(position=position)
-    content = client.get(order_url(order)).content.decode()
-    assert 'Offered for resale' in content
-    assert 'Withdraw' in content
-    assert offer_url(order, position) + 'withdraw/' in content
+    row, doc = ticket_row(client, order)
+    assert 'Offered for resale' in row.select_one('.downloads').get_text()
+    form = row.select_one('.downloads form[method="post"]')
+    assert form['action'] == offer_url(order, position) + 'withdraw/'
+    assert form.select_one('input[name="csrfmiddlewaretoken"]')
+    assert form.select_one('button.btn-chip').get_text(strip=True) == 'Withdraw'
+    assert not row.select('a[href="{}"]'.format(offer_url(order, position)))
 
     response = client.post(offer_url(order, position) + 'withdraw/')
     assert response.status_code == 302
     assert reload(o).state == ResaleOffer.STATE_WITHDRAWN
-    assert 'Resell' in client.get(order_url(order)).content.decode()
+    row, doc = ticket_row(client, order)
+    assert row.select_one('.downloads a.btn-chip').get_text(strip=True) == 'Resell'
 
     # Sold: the ticket reads "Resold", without buttons.
     o2 = offer(reload(position))
@@ -450,9 +467,10 @@ def test_order_page_shows_resell_offered_and_resold(client, event, position):
     o2.save()
     position.blocked = [BLOCK_SOLD]
     position.save()
-    content = client.get(order_url(order)).content.decode()
-    assert 'Resold' in content
-    assert offer_url(order, position) not in content
+    row, doc = ticket_row(client, order)
+    assert 'Resold' in row.get_text()
+    assert not row.select('.downloads')
+    assert offer_url(order, position) not in str(doc)
 
     # Outside the window: no link to the resale page.
     event.settings.resale_ends = now() - timedelta(minutes=1)
@@ -593,10 +611,10 @@ def test_order_page_keeps_open_offers_while_resale_is_off(client, event, positio
     order = position.order
     offer(position)
     event.settings.resale_enabled = False
-    content = client.get(order_url(order)).content.decode()
-    assert 'Offered for resale' in content
-    assert offer_url(order, position) + 'withdraw/' in content
-    assert '/dummy/dummy/doorverkoop/' not in content
+    row, doc = ticket_row(client, order)
+    assert 'Offered for resale' in row.get_text()
+    assert row.select_one('form[action="{}"]'.format(offer_url(order, position) + 'withdraw/'))
+    assert '/dummy/dummy/doorverkoop/' not in str(doc)
 
 
 @pytest.mark.django_db

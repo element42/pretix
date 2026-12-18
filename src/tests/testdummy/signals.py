@@ -32,15 +32,15 @@ from pretix.base.models import Invoice, LogEntry
 from pretix.base.notifications import Notification, NotificationType
 from pretix.base.signals import (
     orderposition_blocked_display, register_data_exporters,
-    register_multievent_data_exporters,
-    register_notification_types, register_payment_providers,
-    register_sales_channel_types, register_ticket_outputs,
+    register_multievent_data_exporters, register_notification_types,
+    register_payment_providers, register_sales_channel_types,
+    register_ticket_outputs,
 )
 from pretix.presale.signals import (
     checkout_confirm_page_content, checkout_flow_steps, contact_form_fields,
     front_page_bottom, front_page_top, html_head, item_listing_overrides,
-    item_price_note, order_info, order_info_top, position_info,
-    position_info_top, waitinglist_info,
+    item_price_note, order_info, order_info_top, order_position_actions,
+    position_info, position_info_top, waitinglist_info,
 )
 
 
@@ -279,3 +279,9 @@ for _signal, _name in ((order_info_top, 'order-info-top'), (order_info, 'order-i
 def blocked_display(sender, orderposition, block_name, **kwargs):
     if block_name == 'testdummy:resold':
         return 'Resold'
+
+
+@receiver(order_position_actions, dispatch_uid="dummy_order_position_actions")
+def position_actions(sender, order, position, request, **kwargs):
+    if sender.settings.get('testdummy_position_actions', as_type=bool, default=False):
+        return format_html('<a class="btn-chip testdummy-action" href="#">Act {}</a>', position.positionid)
