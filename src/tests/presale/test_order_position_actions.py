@@ -23,10 +23,12 @@ the ticket's downloads, through ``order_position_actions``; the row shows
 them also when the ticket has no download button, and the attendee's
 position page leaves them out.
 """
+from decimal import Decimal
+
 from bs4 import BeautifulSoup
 from django_scopes import scopes_disabled
 
-from pretix.base.models import Order
+from pretix.base.models import Order, OrderPosition
 
 from .test_orders import BaseOrdersTest
 
@@ -60,6 +62,9 @@ class OrderPositionActionsTest(BaseOrdersTest):
         assert downloads.select('form.download-btn-form')
         action = downloads.select_one('a.btn-chip.testdummy-action')
         assert action.get_text(strip=True) == 'Act %d' % self.ticket_pos.positionid
+        children = downloads.find_all(recursive=False)
+        first_download = next(i for i, c in enumerate(children) if 'download-btn-form' in c.get('class', []))
+        assert children.index(action) < first_download
 
     def test_actions_show_without_a_download_button(self):
         self.event.settings.set('ticket_download', False)
@@ -79,3 +84,52 @@ class OrderPositionActionsTest(BaseOrdersTest):
         ))
         assert response.status_code == 200
         assert 'testdummy-action' not in response.content.decode()
+
+    def test_identical_tickets_get_a_row_and_an_action_each(self):
+        # Without downloads pretix shows identical tickets as one row with a
+        # count; the order page lists each, so each has its own action.
+        self.event.settings.set('ticket_download', False)
+        self.event.settings.set('attendee_names_asked', False)
+        with scopes_disabled():
+            self.ticket.questions.clear()
+            twin = OrderPosition.objects.create(
+                order=self.order, item=self.ticket, variation=None, price=Decimal("23"), positionid=3,
+            )
+        doc = self.order_page()
+        actions = [a.get_text(strip=True) for a in doc.select('main .rows .row .downloads a.testdummy-action')]
+        assert actions == ['Act %d' % self.ticket_pos.positionid, 'Act %d' % twin.positionid]
+        assert '2 ×' not in doc.select_one('main section.rows').get_text()
+
+    def test_a_failing_receiver_leaves_the_page_and_the_others(self):
+        # tests.testdummy has a second receiver that raises while this is set.
+        self.event.settings.set('testdummy_position_actions_raise', True)
+        row = self.ticket_row(self.order_page())
+        assert row.select_one('.downloads a.testdummy-action')
+
+    def test_a_status_stands_under_the_ticket_name(self):
+        # tests.testdummy answers with a status and an action while this is set.
+        self.event.settings.set('testdummy_position_actions', False)
+        self.event.settings.set('testdummy_position_status', True)
+        row = self.ticket_row(self.order_page())
+        assert [s.get_text(strip=True) for s in row.select('.what .sub') if 'Dummy status' in s.get_text()] == [
+            'Dummy status <%d>' % self.ticket_pos.positionid,
+        ]
+        downloads = row.select_one('.downloads')
+        assert 'Dummy status' not in downloads.get_text()
+        assert downloads.select_one('a.testdummy-status-action')
+
+    def test_an_answer_below_the_rows_shows_once(self):
+        self.event.settings.set('testdummy_position_status', True)
+        self.event.settings.set('ticket_download', False)
+        self.event.settings.set('attendee_names_asked', False)
+        with scopes_disabled():
+            self.ticket.questions.clear()
+            OrderPosition.objects.create(order=self.order, item=self.ticket, variation=None, price=Decimal("23"),
+                                         positionid=3)
+        doc = self.order_page()
+        below = doc.select('main a.testdummy-below')
+        assert len(below) == 1
+        holder = below[0].parent
+        assert 'order-actions' in holder['class']
+        prev = holder.find_previous_sibling()
+        assert prev.name == 'section' and 'rows' in prev['class']

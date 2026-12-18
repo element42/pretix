@@ -8,7 +8,8 @@
     holds for it (voucher, membership, validity, blocked, check-ins), the
     answers given for it folded away, and a button per ticket format once
     tickets can be downloaded, after what plugins add for the ticket on the
-    order page (order_position_actions). The buttons post in the
+    order page (order_position_actions: buttons, a status line under the
+    name, and once under the rows). The buttons post in the
     background (asynctask.js) and as a plain form without scripts. Gift cards
     a line bought link to their page. While the buyer's email address is not
     confirmed, or before the download date, a note says why there are no
@@ -88,6 +89,9 @@
                 {% if line.blocked %}
                     <div class="sub text-danger"><i class="fa-solid fa-ban" aria-hidden="true"></i> <strong>{% if line.blocked_display_reasons %}{{ line.blocked_display_reasons|join:", " }}{% else %}{% trans "This ticket is blocked." %}{% endif %}</strong></div>
                 {% endif %}
+                {% for status in line.order_status %}
+                    <div class="sub">{{ status }}</div>
+                {% endfor %}
                 {% if event.settings.show_checkin_number_user and line.checkin_count %}
                     <div class="sub"><i class="fa-solid fa-circle-check" aria-hidden="true"></i>
                         {% blocktrans trimmed count count=line.checkin_count %}
@@ -156,3 +160,6 @@
         </div>
     {% endfor %}
 </section>
+{% if order_positions_below %}
+    <div class="order-actions">{{ order_positions_below }}</div>
+{% endif %}

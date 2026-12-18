@@ -285,3 +285,19 @@ def blocked_display(sender, orderposition, block_name, **kwargs):
 def position_actions(sender, order, position, request, **kwargs):
     if sender.settings.get('testdummy_position_actions', as_type=bool, default=False):
         return format_html('<a class="btn-chip testdummy-action" href="#">Act {}</a>', position.positionid)
+
+
+@receiver(order_position_actions, dispatch_uid="dummy_order_position_actions_raise")
+def position_actions_raise(sender, order, position, request, **kwargs):
+    if sender.settings.get('testdummy_position_actions_raise', as_type=bool, default=False):
+        raise ValueError('testdummy fails on purpose')
+
+
+@receiver(order_position_actions, dispatch_uid="dummy_order_position_status")
+def position_status(sender, order, position, request, **kwargs):
+    if sender.settings.get('testdummy_position_status', as_type=bool, default=False):
+        return {
+            'status': 'Dummy status <%d>' % position.positionid,
+            'actions': format_html('<a class="btn-chip testdummy-status-action" href="#">Go</a>'),
+            'below': format_html('<a class="btn-outline testdummy-below" href="#">Below</a>'),
+        }

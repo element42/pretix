@@ -39,7 +39,7 @@ from pretix.base.signals import (
 )
 from pretix.control.signals import nav_event_settings
 from pretix.multidomain.urlreverse import eventreverse
-from pretix.presale.signals import order_info, order_position_actions
+from pretix.presale.signals import order_position_actions
 
 from .channels import ResaleSalesChannelType, ensure_channel
 from .models import ResaleOffer
@@ -319,36 +319,46 @@ def resale_page_url(event):
     return eventreverse(event, 'presale:event.index') + 'doorverkoop/'
 
 
+def _latest_offers(request, order):
+    """Each of the order's tickets' latest offer, read once per request."""
+    cache = request.__dict__.setdefault('_resale_latest_offers', {})
+    if order.pk not in cache:
+        latest = {}
+        for offer in ResaleOffer.objects.filter(position__order=order).order_by('created', 'pk'):
+            latest[offer.position_id] = offer
+        cache[order.pk] = latest
+    return cache[order.pk]
+
+
 @receiver(order_position_actions, dispatch_uid='resale_order_position_actions')
 def position_actions(sender, order, position, request, **kwargs):
-    """The ticket's own resale action on the order page, beside its
-    downloads: "Resell" while it can be offered; "Offered for resale" with
-    "Withdraw" for an open offer, also while resale is off. A resold ticket
-    gets nothing here: its blocked reason reads "Resold"."""
+    """The ticket's resale state on the order page: "Resell" beside its
+    downloads while it can be offered; for an open offer, also while resale
+    is off, "Offered for resale" under the ticket's name and "Withdraw"
+    beside its downloads. A resold ticket gets nothing here: its blocked
+    reason reads "Resold". While the order has an open offer, a button to
+    the resale page stands under the tickets."""
     event = sender
-    offer = ResaleOffer.objects.filter(position=position).order_by('-created', '-pk').first()
+    latest = _latest_offers(request, order)
+    answer = {}
+    if any(o.state == ResaleOffer.STATE_OFFERED for o in latest.values()):
+        answer['below'] = get_template('pretixplugins/resale/order_below.html').render({
+            'page_url': resale_page_url(event),
+        }, request=request)
+    offer = latest.get(position.pk)
     if offer and offer.state == ResaleOffer.STATE_OFFERED:
         state = 'offered'
+        answer['status'] = _('Offered for resale')
     elif offer and offer.state in offers.HANDED_OVER:
-        return ''
-    elif offers.can_offer(position):
+        return answer
+    elif offers.can_offer(position, latest_offer=offer):
         state = 'resell'
     else:
-        return ''
+        return answer
     kwargs = {'order': order.code, 'secret': order.secret, 'position': position.positionid}
-    return get_template('pretixplugins/resale/position_actions.html').render({
+    answer['actions'] = get_template('pretixplugins/resale/position_actions.html').render({
         'state': state,
         'offer_url': eventreverse(event, 'plugins:resale:offer', kwargs=kwargs),
         'withdraw_url': eventreverse(event, 'plugins:resale:withdraw', kwargs=kwargs),
     }, request=request)
-
-
-@receiver(order_info, dispatch_uid='resale_order_info')
-def order_info_panel(sender, order, request, **kwargs):
-    """One line under the tickets, while resale is open: the link to the
-    resale page."""
-    if not offers.resale_open(sender):
-        return ''
-    return get_template('pretixplugins/resale/order_info.html').render({
-        'page_url': resale_page_url(sender),
-    }, request=request)
+    return answer

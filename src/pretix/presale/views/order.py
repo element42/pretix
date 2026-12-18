@@ -227,6 +227,9 @@ class OrderOpen(EventViewMixin, OrderDetailMixin, View):
 
 
 class TicketPageMixin:
+    # True lists every ticket in a row of its own, also where pretix would
+    # show identical tickets as one row with a count (without downloads).
+    ungrouped_rows = False
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -259,7 +262,7 @@ class TicketPageMixin:
                 )
             )
         ctx['cart'] = self.get_cart(
-            answers=True, downloads=ctx['can_download'],
+            answers=True, downloads=ctx['can_download'] or self.ungrouped_rows,
             queryset=qs,
             order=self.order
         )
@@ -296,6 +299,8 @@ class TicketPageMixin:
 @method_decorator(xframe_options_exempt, 'dispatch')
 class OrderDetails(EventViewMixin, OrderDetailMixin, CartMixin, TicketPageMixin, TemplateView):
     template_name = "pretixpresale/event/order.html"
+    # Each ticket has a row, for the actions plugins put in it (order_position_actions).
+    ungrouped_rows = True
 
     def get(self, request, *args, **kwargs):
         self.kwargs = kwargs
@@ -315,14 +320,25 @@ class OrderDetails(EventViewMixin, OrderDetailMixin, CartMixin, TicketPageMixin,
         )
         ctx = super().get_context_data(**kwargs)
 
+        below = {}
         for line in ctx['cart']['positions']:
-            if getattr(line, 'count', 1) == 1:
-                line.order_actions = mark_safe(''.join(
-                    conditional_escape(response)
-                    for receiver, response in order_position_actions.send(
-                        self.request.event, order=self.order, position=line, request=self.request,
-                    ) if response
-                ))
+            actions, line.order_status = [], []
+            for receiver, response in order_position_actions.send_robust(
+                self.request.event, order=self.order, position=line, request=self.request,
+            ):
+                if isinstance(response, Exception):
+                    logger.error('order_position_actions receiver %r failed', receiver, exc_info=response)
+                    continue
+                if not isinstance(response, dict):
+                    response = {'actions': response}
+                if response.get('actions'):
+                    actions.append(conditional_escape(response['actions']))
+                if response.get('status'):
+                    line.order_status.append(conditional_escape(response['status']))
+                if response.get('below') and receiver not in below:
+                    below[receiver] = conditional_escape(response['below'])
+            line.order_actions = mark_safe(''.join(actions))
+        ctx['order_positions_below'] = mark_safe(''.join(below.values()))
 
         ctx['can_download_multi'] = any([b['multi'] for b in self.download_buttons]) and (
             [p.generate_ticket for p in ctx['cart']['positions']].count(True) > 1

@@ -131,14 +131,16 @@ class OrderPagesTest(BaseOrdersTest):
         assert 'SPRING' in row.get_text()
         assert 'This ticket is blocked.' in row.get_text()
 
-    def test_identical_tickets_without_downloads_show_their_count(self):
+    def test_identical_tickets_without_downloads_have_a_row_each(self):
+        # The order page lists each ticket, as pretix does once downloads
+        # open, so a plugin's action (order_position_actions) can stand by it.
         with scopes_disabled():
             self.event.settings.set('attendee_names_asked', False)
             self.ticket.questions.clear()
             OrderPosition.objects.create(order=self.order, item=self.ticket, variation=None, price=Decimal("23"))
         rows = self.page(self.order_url()).select('main section.rows .row')
-        assert len(rows) == 1
-        assert '2 ×' in rows[0].select_one('.what').get_text()
+        assert len(rows) == 2
+        assert all('2 ×' not in r.select_one('.what').get_text() for r in rows)
         assert not rows[0].select('details.line-answers')
 
     def test_paid_order_page_folds_its_lines_and_total(self):

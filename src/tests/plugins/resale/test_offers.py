@@ -418,6 +418,16 @@ def offer_url(order, pos, secret=None):
     return '/dummy/dummy/order/{}/{}/resale/{}/'.format(order.code, secret or order.secret, pos.positionid)
 
 
+def resale_page_button(doc):
+    """The "Go to the resale page" buttons directly under the tickets' rows."""
+    rows = doc.select_one('main section.rows')
+    below = rows.find_next_sibling()
+    return [
+        a for a in (below.select('a.btn-outline') if below else [])
+        if a['href'] == '/dummy/dummy/doorverkoop/' and a.get_text(strip=True) == 'Go to the resale page'
+    ]
+
+
 def ticket_row(client, order):
     """The order page's own row for the ticket, and the whole page."""
     content = client.get(order_url(order)).content.decode()
@@ -434,9 +444,9 @@ def test_order_page_shows_resell_offered_and_resold(client, event, position):
     resell = row.select_one('.downloads a.btn-chip')
     assert resell.get_text(strip=True) == 'Resell'
     assert resell['href'] == offer_url(order, position)
-    # One line under the tickets links to the resale page; no second list.
-    assert [a['href'] for a in doc.select('main a[href="/dummy/dummy/doorverkoop/"]')] == ['/dummy/dummy/doorverkoop/']
+    # No second list of tickets, and no resale-page button without an open offer.
     assert not [h for h in doc.select('main h2') if h.get_text(strip=True) == 'Resale']
+    assert not resale_page_button(doc)
 
     # The confirmation names the refund and when it comes.
     content = client.get(offer_url(order, position)).content.decode()
@@ -448,7 +458,9 @@ def test_order_page_shows_resell_offered_and_resold(client, event, position):
     assert response.status_code == 302
     o = ResaleOffer.objects.get(position=position)
     row, doc = ticket_row(client, order)
-    assert 'Offered for resale' in row.select_one('.downloads').get_text()
+    # The status reads under the ticket's name; only the button stands by the downloads.
+    assert 'Offered for resale' in [s.get_text(strip=True) for s in row.select('.what .sub')]
+    assert 'Offered for resale' not in row.select_one('.downloads').get_text()
     form = row.select_one('.downloads form[method="post"]')
     assert form['action'] == offer_url(order, position) + 'withdraw/'
     assert form.select_one('input[name="csrfmiddlewaretoken"]')
@@ -471,11 +483,6 @@ def test_order_page_shows_resell_offered_and_resold(client, event, position):
     assert 'Resold' in row.get_text()
     assert not row.select('.downloads')
     assert offer_url(order, position) not in str(doc)
-
-    # Outside the window: no link to the resale page.
-    event.settings.resale_ends = now() - timedelta(minutes=1)
-    content = client.get(order_url(order)).content.decode()
-    assert '/dummy/dummy/doorverkoop/' not in content
 
 
 @pytest.mark.django_db
@@ -614,7 +621,6 @@ def test_order_page_keeps_open_offers_while_resale_is_off(client, event, positio
     row, doc = ticket_row(client, order)
     assert 'Offered for resale' in row.get_text()
     assert row.select_one('form[action="{}"]'.format(offer_url(order, position) + 'withdraw/'))
-    assert '/dummy/dummy/doorverkoop/' not in str(doc)
 
 
 @pytest.mark.django_db
@@ -700,3 +706,35 @@ def test_a_receiver_takes_one_lock_for_two_resale_products(event, ticket, resale
     assert {q.pk for q in calls[0]} == {resale_quota(resale_item).pk, resale_quota(other_resale).pk}
     assert not ResaleOffer.objects.filter(state=ResaleOffer.STATE_OFFERED).exists()
     assert resale_quota(resale_item).size == 0 and resale_quota(other_resale).size == 0
+
+
+@pytest.mark.django_db
+def test_order_page_reads_the_orders_offers_once(client, event, ticket, resale_item):
+    from django.db import connection as conn
+    from django.test.utils import CaptureQueriesContext
+
+    order = make_order(event, ticket, prices=(Decimal('19.50'),) * 3)
+    offer(order.positions.first())
+    table = ResaleOffer._meta.db_table
+    with CaptureQueriesContext(conn) as ctx:
+        content = client.get(order_url(order)).content.decode()
+    assert content.count('>Resell<') == 2 and 'Offered for resale' in content
+    assert len([q for q in ctx.captured_queries if table in q['sql']]) == 1
+
+
+@pytest.mark.django_db
+def test_resale_page_button_while_the_order_has_an_open_offer(client, event, ticket, resale_item):
+    order = make_order(event, ticket, prices=(Decimal('19.50'),) * 2)
+    first = order.positions.first()
+    content = client.get(order_url(order)).content.decode()
+    assert not resale_page_button(BeautifulSoup(content, 'lxml'))
+    assert 'doorverkoop' not in content
+    o = offer(first)
+    doc = BeautifulSoup(client.get(order_url(order)).content.decode(), 'lxml')
+    assert len(resale_page_button(doc)) == 1
+    # Not in the order_info panel any more.
+    assert not [p for p in doc.select('main .panel.prose-shop') if 'resale page' in p.get_text()]
+    withdraw(o)
+    content = client.get(order_url(order)).content.decode()
+    assert not resale_page_button(BeautifulSoup(content, 'lxml'))
+    assert 'doorverkoop' not in content

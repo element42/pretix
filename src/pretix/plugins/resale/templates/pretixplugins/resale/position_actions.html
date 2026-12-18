@@ -1,14 +1,13 @@
 {% load i18n %}
 {% comment %}
-    A ticket's resale action in its row on the order page, beside its
-    downloads and in their look: "Resell", to the offer's confirmation; or
-    "Offered for resale" with a plain form that withdraws the offer. No
-    scripts.
+    A ticket's resale button in its row on the order page, beside its
+    downloads and in their look: "Resell", to the offer's confirmation; or,
+    for an open offer, a plain form that withdraws it (the state, "Offered
+    for resale", reads under the ticket's name). No scripts.
 {% endcomment %}
 {% if state == "resell" %}
     <a class="btn-chip" href="{{ offer_url }}">{% trans "Resell" %}</a>
 {% elif state == "offered" %}
-    <span class="sub">{% trans "Offered for resale" %}</span>
     <form method="post" action="{{ withdraw_url }}">
         {% csrf_token %}
         <button type="submit" class="btn-chip">{% trans "Withdraw" %}</button>

@@ -79,10 +79,19 @@ def resale_open(event, now_dt=None):
     return bool(event.settings.resale_enabled) and window_open(event, now_dt or now())
 
 
-def can_offer(position, now_dt=None):
+_UNKNOWN = object()
+
+
+def can_offer(position, now_dt=None, *, latest_offer=_UNKNOWN):
     """Whether the ticket's holder can offer it for resale now: an admission
     ticket, not an add-on, of a type with a resale product (spec, "Who can
-    offer")."""
+    offer"). A caller that has read the ticket's latest offer passes it (or
+    None) as `latest_offer`, which spares the query for an open one: an open
+    offer is always the ticket's latest."""
+    if latest_offer is _UNKNOWN:
+        offered = ResaleOffer.objects.filter(position=position, state=ResaleOffer.STATE_OFFERED).exists()
+    else:
+        offered = latest_offer is not None and latest_offer.state == ResaleOffer.STATE_OFFERED
     order = position.order
     event = order.event
     return (
@@ -95,7 +104,7 @@ def can_offer(position, now_dt=None):
         not position.checkins.exists() and
         resale_item_for(position) is not None and
         position.price > event.settings.resale_charge and
-        not ResaleOffer.objects.filter(position=position, state=ResaleOffer.STATE_OFFERED).exists()
+        not offered
     )
 
 

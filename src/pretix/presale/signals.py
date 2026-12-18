@@ -299,10 +299,13 @@ order_position_actions = EventPluginSignal()
 Arguments: ``order``, ``position``, ``request``
 
 This signal is sent out for each ticket row on the order detail page, to add buttons for the
-ticket next to its download buttons, also when it has none. It is not sent for the position
-detail page, nor for a row that stands for several identical tickets (shown with a count,
-which happens only without per-ticket downloads).
-Return a SafeString containing HTML, or a string that will be HTML-escaped.
+ticket next to its download buttons, also when it has none. The order detail page lists every
+ticket in a row of its own. It is not sent for the position detail page. A receiver that raises
+an exception is logged and left out; the page and the other receivers' answers stay.
+Return a SafeString containing HTML, or a string that will be HTML-escaped, for the buttons. Or
+return a dictionary with any of these keys, each such a string: ``actions`` (the buttons),
+``status`` (a line under the ticket's name, as its other details) and ``below`` (shown once
+under all ticket rows, in the row of the order's buttons; a receiver's first answer counts).
 
 As with all event plugin signals, the ``sender`` keyword argument will contain the event.
 """
