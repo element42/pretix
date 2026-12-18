@@ -307,6 +307,9 @@ class ResaleAddView(_ResaleMixin, View):
             manager.commit()
         except (CartError, LockTimeoutException) as e:
             # The old cart is gone: do not leave the visitor in the resale channel.
+            positions = CartPosition.objects.filter(event=event, cart_id=cart_id)
+            positions.filter(addon_to__isnull=False).delete()
+            positions.delete()
             create_empty_cart_id(request)
             return self._back(error_messages['busy'] if isinstance(e, LockTimeoutException) else str(e))
         return redirect(eventreverse(event, 'presale:event.checkout.start'))

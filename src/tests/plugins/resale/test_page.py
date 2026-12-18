@@ -473,3 +473,25 @@ def test_closed_before_the_shops_sale_starts(client, event, ticket, resale_item)
     assert current_cart(client, event)[0] == web_cart
     assert not CartPosition.objects.filter(item=resale_item).exists()
     assert soup(client.get('/dummy/dummy/')).select_one('a[href="%s"]' % PAGE) is None
+
+
+@pytest.mark.django_db
+def test_a_failed_add_deletes_positions_the_commit_left(client, event, ticket, resale_item):
+    from pretix.base.services.cart import CartError
+    make_offers(event, ticket, 1)
+    seen = {}
+
+    def commit_then_fail(manager):
+        seen['cart_id'] = manager.cart_id
+        CartPosition.objects.create(
+            event=event, cart_id=manager.cart_id, item=resale_item, price=Decimal('19.50'),
+            expires=now() + timedelta(minutes=10),
+        )
+        raise CartError('Gone after all.')
+
+    with mock.patch('pretix.plugins.resale.views.CartManager.commit', commit_then_fail):
+        client.post(ADD, {'item': resale_item.pk})
+    assert not CartPosition.objects.filter(cart_id=seen['cart_id']).exists()
+    cart_id, cart = current_cart(client, event)
+    assert cart_id != seen['cart_id']
+    assert 'sales_channel' not in cart
