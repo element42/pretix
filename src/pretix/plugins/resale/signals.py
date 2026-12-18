@@ -25,6 +25,7 @@ from django.db import transaction
 from django.dispatch import receiver
 from django.template.loader import get_template
 from django.urls import resolve, reverse
+from django.utils.timezone import now
 from django.utils.translation import gettext_lazy as _
 
 from pretix.api.signals import register_webhook_events
@@ -33,9 +34,10 @@ from pretix.base.models import Checkin, Event, Order
 from pretix.base.notifications import ParametrizedOrderNotificationType
 from pretix.base.signals import (
     checkin_created, event_copy_data, order_canceled, order_changed,
-    order_expired, order_reactivated, orderposition_blocked_display,
-    register_data_shredders, register_mail_placeholders,
-    register_notification_types, register_sales_channel_types,
+    order_expired, order_paid, order_reactivated,
+    orderposition_blocked_display, periodic_task, register_data_shredders,
+    register_mail_placeholders, register_notification_types,
+    register_sales_channel_types,
 )
 from pretix.control.signals import nav_event_settings
 from pretix.multidomain.urlreverse import eventreverse
@@ -44,7 +46,7 @@ from pretix.presale.signals import order_position_actions
 from .channels import ResaleSalesChannelType, ensure_channel
 from .models import ResaleOffer
 from .placeholders import placeholders
-from .services import offers
+from .services import handover, offers
 from .settings import resale_item_ids, resale_map
 from .shredder import ResaleAlertShredder
 from .webhooks import HANDOVER_FAILED, REFUND_FAILED, webhook_events
@@ -296,6 +298,12 @@ def on_order_canceled(sender, order, **kwargs):
 
 @receiver(order_changed, dispatch_uid='resale_order_changed')
 def on_order_changed(sender, order, **kwargs):
+    """A change of the order withdraws its cancelled tickets' offers and
+    resizes the quotas, except the hand-over's own change of a seller's
+    order, which has done both."""
+    if handover.is_own_change(order):
+        return
+
     def work():
         _withdraw_and_sync(order.event, _cancelled_offers(order), _buyer_items(order))
         _report_cancelled_after_sale(order)
@@ -311,6 +319,23 @@ def on_order_expired(sender, order, **kwargs):
 @receiver(order_reactivated, dispatch_uid='resale_order_reactivated')
 def on_order_reactivated(sender, order, **kwargs):
     _guarded(order, 'order_reactivated', lambda: _withdraw_and_sync(order.event, [], _buyer_items(order)))
+
+
+@receiver(order_paid, dispatch_uid='resale_order_paid')
+def on_order_paid(sender, order, **kwargs):
+    """A paid resale order takes over the oldest offers (services/handover.py)."""
+    _guarded(order, 'order_paid', lambda: handover.hand_over(order))
+
+
+@receiver(periodic_task, dispatch_uid='resale_periodic_task')
+def on_periodic_task(sender, **kwargs):
+    """The plugin's periodic work. Each step guards each order in a
+    savepoint of its own, so one order's failure leaves the others alone;
+    this catches only what escapes a step."""
+    try:
+        handover.reconcile(now())
+    except Exception:
+        logger.exception('Resale step periodic_task failed')
 
 
 def resale_page_url(event):

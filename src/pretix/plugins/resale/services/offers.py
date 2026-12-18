@@ -36,6 +36,7 @@ changes a position to a resale product while that order's ticket is being
 offered; PostgreSQL then ends one with a deadlock error rather than hanging,
 and the admin or the seller tries again."""
 from django.db import connection, transaction
+from django.utils.formats import date_format
 from django.utils.timezone import now
 from django.utils.translation import gettext_lazy as _
 
@@ -192,6 +193,8 @@ def _send(offer, mail_texts):
             'ticket': ticket_label(position),
             'refund_amount': money_filter(offer.refund_amount, event.currency),
             'refund_days': event.settings.resale_grace_days,
+            'refund_date': date_format(offer.refund_due.astimezone(event.timezone), 'SHORT_DATE_FORMAT')
+            if offer.refund_due else '',
             'url': eventreverse_absolute(event, 'presale:event.order', kwargs={
                 'order': order.code, 'secret': order.secret,
             }),

@@ -40641,7 +40641,7 @@ msgctxt "settings label"
 msgid "Resale charge"
 msgstr "Doorverkoopkosten"
 
-#: pretix/plugins/resale/signals.py
+#: pretix/plugins/resale/services/handover.py
 msgid "Resale charge"
 msgstr "doorverkoopkosten"
 

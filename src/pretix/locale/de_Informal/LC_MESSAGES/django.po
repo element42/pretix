@@ -41395,6 +41395,6 @@ msgid "Window and charge"
 msgstr "Zeitraum und Gebühr"
 
 
-#: pretix/plugins/resale/signals.py
+#: pretix/plugins/resale/services/handover.py
 msgid "Resale charge"
 msgstr "Weiterverkaufsgebühr"
