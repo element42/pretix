@@ -16,8 +16,8 @@
 # details.
 #
 # You should have received a copy of the GNU Affero General Public License along with this program.  If not, see
-"""The resale page and its cart: what it lists, how a ticket gets into a
-resale cart, and how it keeps the shop's own products and carts apart."""
+# <https://www.gnu.org/licenses/>.
+#
 """Resale alerts: the form on the resale page, the emails, the stop link."""
 import json
 from datetime import timedelta
@@ -224,7 +224,7 @@ def test_seller_is_not_alerted_about_their_own_offer(event, beats, django_captur
 def test_notify_deletes_alerts_without_products(event, beats):
     ticket, item = beats
     alert(event, 'gone@example.org', [])
-    notify_alerts.apply(args=(event.pk, item.pk))
+    notify_alerts.apply(args=(event.pk, item.pk, None))
     assert not ResaleAlert.objects.exists()
 
 
@@ -248,7 +248,7 @@ def test_stop_post_deletes_the_alert(client, event, beats):
 
 
 @pytest.mark.django_db
-def test_rate_limit_and_honeypot(client, event, beats, monkeypatch):
+def test_honeypot_and_the_rate_limit_asked_for_five_per_hour(client, event, beats, monkeypatch):
     item = beats[1]
     djmail.outbox = []
     r = client.post(PAGE, {'email': 'bot@example.org', 'items': [item.pk], 'website': 'x'}, REMOTE_ADDR=VISITOR)
@@ -281,6 +281,56 @@ def test_no_alert_form_outside_the_window(client, event, beats, django_capture_o
     r = client.post(PAGE, {'email': 'bob@example.org', 'items': [item.pk]}, REMOTE_ADDR=VISITOR)
     assert ResaleAlert.objects.filter(email='bob@example.org').count() == 0
     djmail.outbox = []
-    notify_alerts.apply(args=(event.pk, item.pk))
+    notify_alerts.apply(args=(event.pk, item.pk, None))
     assert djmail.outbox == []
     assert ResaleAlert.objects.filter(pk=a.pk).exists()
+
+
+@pytest.mark.django_db
+def test_an_address_pretix_cannot_tell_is_not_limited(client, event, beats, monkeypatch):
+    calls = []
+    monkeypatch.setattr(views, 'rate_limit', lambda *a, **k: calls.append(a) or True)
+    monkeypatch.setattr(views, 'client_network', lambda request: None)
+    client.post(PAGE, {'email': 'ann@example.org', 'items': [beats[1].pk]}, REMOTE_ADDR=VISITOR)
+    assert calls == []
+    assert ResaleAlert.objects.count() == 1
+
+
+@pytest.mark.django_db
+def test_bad_email_error_renders_at_the_field(client, event, beats):
+    r = client.post(PAGE, {'email': 'nonsense', 'items': [beats[1].pk]}, REMOTE_ADDR=VISITOR)
+    assert r.status_code == 200
+    html = form_of(r)
+    field = html.find('input', attrs={'name': 'email'})
+    assert field['value'] == 'nonsense'
+    assert field.find_parent(class_=lambda c: c and 'has-error' in c or False) or \
+        'Enter a valid email address' in field.find_parent('div').get_text()
+    assert not html.select('.alert-danger')
+    assert not ResaleAlert.objects.exists()
+
+
+@pytest.mark.django_db
+def test_missing_product_error_renders_at_the_checkboxes(client, event, beats):
+    r = client.post(PAGE, {'email': 'ann@example.org'}, REMOTE_ADDR=VISITOR)
+    fieldset = form_of(r).find('fieldset')
+    assert 'Choose at least one ticket.' in fieldset.get_text()
+
+
+@pytest.mark.django_db
+def test_an_unlisted_product_has_its_own_error(client, event, beats):
+    other = event.items.create(name='Other', default_price=Decimal('5.00'))
+    r = client.post(PAGE, {'email': 'ann@example.org', 'items': [other.pk]}, REMOTE_ADDR=VISITOR)
+    assert 'This ticket is no longer available.' in r.content.decode()
+    assert 'Choose at least one ticket.' not in r.content.decode()
+    assert not ResaleAlert.objects.exists()
+
+
+@pytest.mark.django_db
+def test_post_is_refused_while_every_product_has_a_free_place(client, event, beats):
+    ticket, item = beats
+    offer(make_offer(event, ticket))
+    djmail.outbox = []
+    r = client.post(PAGE, {'email': 'ann@example.org', 'items': [item.pk]}, REMOTE_ADDR=VISITOR)
+    assert r.status_code == 302
+    assert not ResaleAlert.objects.exists()
+    assert djmail.outbox == []

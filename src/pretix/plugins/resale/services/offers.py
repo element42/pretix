@@ -285,10 +285,9 @@ def offer(position, *, user=None, auth=None):
         _resize(resale_item, quotas)
         position.order.log_action('pretix.plugins.resale.offered', data=_log_data(new), user=user, auth=auth)
         _send(new, MAIL_OFFERED)
-        event_id, item_id = event.pk, resale_item.pk
-        seller = ResaleAlert.normalize_email(position.order.email or '')
+        event_id, item_id, order_id = event.pk, resale_item.pk, position.order_id
         transaction.on_commit(lambda: notify_alerts.apply_async(
-            args=(event_id, item_id), kwargs={'seller_email': seller},
+            args=(event_id, item_id, order_id),
         ))
     return new
 
@@ -341,15 +340,17 @@ def send_alert_mail(alert, mail_texts, items):
 
 
 @app.task(base=EventTask)
-def notify_alerts(event, item_id, seller_email=None):
+def notify_alerts(event, item_id, order_id):
     """Emails the alerts that cover the resale product just offered, in each
-    alert's language, but not the seller's own. Alerts left with no products
-    (a deleted resale product) are deleted. Sends nothing outside the resale
-    page's window."""
+    alert's language, but not the address of the order that offered it. Alerts
+    left with no products (a deleted resale product) are deleted. Sends nothing
+    outside the resale page's window."""
     ResaleAlert.objects.filter(event=event).annotate(n=Count('items')).filter(n=0).delete()
     if not page_open(event):
         return
+    seller = Order.objects.filter(pk=order_id).values_list('email', flat=True).first()
+    seller = ResaleAlert.normalize_email(seller or '')
+    item = event.items.filter(pk=item_id).first()
     for alert in ResaleAlert.objects.filter(event=event, items__pk=item_id).select_related('event'):
-        if seller_email and alert.email == seller_email:
-            continue
-        send_alert_mail(alert, MAIL_ALERT, alert.items.filter(pk=item_id))
+        if alert.email != seller:
+            send_alert_mail(alert, MAIL_ALERT, [item])

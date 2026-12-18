@@ -664,7 +664,8 @@ def test_the_steppers_max_is_the_events_limit_per_order_when_lower(client, event
 def test_a_row_without_a_free_place_has_no_stepper(client, event, ticket, resale_item):
     r = client.get(PAGE)
     assert soup(r).select('.stepper') == []
-    assert soup(r).select('form button[type=submit]') == []
+    stepper_form = soup(r).select_one('form[action$="resale/add/"]')
+    assert stepper_form is None or stepper_form.select('button[type=submit]') == []
 
 
 # The add view's guards: each leaves the visitor's cart as it was.

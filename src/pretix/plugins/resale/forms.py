@@ -229,7 +229,7 @@ class AlertForm(forms.Form):
     items = forms.MultipleChoiceField(
         required=True,
         error_messages={'required': _("Choose at least one ticket."),
-                        'invalid_choice': _("Choose at least one ticket.")},
+                        'invalid_choice': _("This ticket is no longer available.")},
     )
     website = forms.CharField(required=False)
 

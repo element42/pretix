@@ -317,9 +317,10 @@ class ResalePageView(_ResaleMixin, TemplateView):
         """The alert form's products, ticked as posted, else those with no
         free place, and the form's errors."""
         posted = form.data.getlist('items') if form is not None else None
+        if form is None:
+            form = AlertForm(item_ids=[row['item'].pk for row in rows])
         return {
             'alert_form': form,
-            'alert_email': form.data.get('email', '') if form is not None else '',
             'alert_rows': [{
                 'item': row['item'], 'name': row['name'],
                 'checked': str(row['item'].pk) in posted if posted is not None else row['free'] == 0,
@@ -335,6 +336,9 @@ class ResalePageView(_ResaleMixin, TemplateView):
             messages.error(request, CLOSED)
             return redirect(eventreverse(event, 'plugins:resale:page'))
         items = _listed_items(event)
+        if not any(offers.free_count(i) == 0 for i in items):
+            # The page shows no form while every product has a free place.
+            return redirect(eventreverse(event, 'plugins:resale:page'))
         form = AlertForm(request.POST, item_ids=[i.pk for i in items])
         if not form.data.get('website'):
             if not form.is_valid():
