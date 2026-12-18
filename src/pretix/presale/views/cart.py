@@ -502,6 +502,9 @@ def _start_fresh_cart(request):
     """Empties the visitor's current cart for this event and gives them a new, empty one."""
     previous = get_or_create_cart_id(request, create=False)
     if previous:
+        # Without CartManager's event lock: deleting only frees quota. A checkout of this cart
+        # running at the same time finds its positions gone and fails its validation; nothing is
+        # left half-written.
         positions = CartPosition.objects.filter(event=request.event, cart_id=previous)
         positions.filter(addon_to__isnull=False).delete()
         positions.delete()
@@ -513,11 +516,11 @@ def _start_fresh_cart(request):
 def start_cart_in_sales_channel(request, sales_channel):
     """
     Gives the visitor a new, empty cart for this event in ``sales_channel``, whose type must allow it
-    (``SalesChannelType.presale_cart``), and makes it their current cart. Their previous cart for this
-    event is emptied. The shop's cart and checkout pages then run in ``sales_channel`` (see
+    (``SalesChannelType.presale_cart`` is ``True``), and makes it their current cart. Their previous cart
+    for this event is emptied. The shop's cart and checkout pages then run in ``sales_channel`` (see
     ``pretix.presale.utils.get_presale_sales_channel``). Returns the new cart's ID.
     """
-    if not sales_channel.type_instance.presale_cart:
+    if sales_channel.type_instance.presale_cart is not True:
         raise ValueError(f'Sales channel {sales_channel.identifier} cannot hold a shop cart.')
     cart_id = _start_fresh_cart(request)
     request.session['carts'][cart_id]['sales_channel'] = sales_channel.identifier
@@ -525,7 +528,13 @@ def start_cart_in_sales_channel(request, sales_channel):
 
 
 def cart_sales_channel_identifier(request):
-    """The sales channel the visitor's current cart was started in, or ``None`` for ``web``."""
+    """
+    The sales channel the visitor's current cart was started in, or ``None`` for ``web``.
+
+    A login-tied cart whose customer has logged out reads as empty (``get_or_create_cart_id``), so its
+    channel goes with it: its pages run in ``web``, where products limited to the channel are refused,
+    never mixed into a ``web`` order.
+    """
     cart_id = get_or_create_cart_id(request, create=False)
     if not cart_id:
         return None

@@ -90,7 +90,7 @@ def get_presale_sales_channel(request, url_name):
         identifier = cart_sales_channel_identifier(request)
         if identifier:
             channel = request.organizer.sales_channels.filter(identifier=identifier).first()
-            if channel and channel.type_instance.presale_cart:
+            if channel and channel.type_instance.presale_cart is True:
                 return channel
     return request.organizer.sales_channels.get(identifier='web')
 

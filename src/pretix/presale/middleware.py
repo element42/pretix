@@ -67,6 +67,9 @@ class EventMiddleware:
         with scope(organizer=getattr(request, 'organizer', None)), \
              time_machine_now_assigned_from_request(request):
             if not hasattr(request, 'sales_channel') and hasattr(request, 'organizer'):
+                # Django sets resolver_match only after the middleware; the
+                # cart's lookup needs it now for the widget's cart namespace.
+                request.resolver_match = url
                 request.sales_channel = get_presale_sales_channel(request, url.url_name)
 
             response = self.get_response(request)
