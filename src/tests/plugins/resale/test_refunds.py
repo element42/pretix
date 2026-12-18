@@ -1,0 +1,407 @@
+#
+# This file is part of Element42's modified version of pretix (Community Edition).
+#
+# Copyright (C) 2026 Element42
+#
+# This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General
+# Public License as published by the Free Software Foundation in version 3 of the License.
+#
+# ADDITIONAL TERMS APPLY: Pursuant to Section 7 of the GNU Affero General Public License, additional terms are
+# applicable granting you additional permissions and placing additional restrictions on your usage of this software.
+# Please refer to the pretix LICENSE file to obtain the full terms applicable to this work. If you did not receive
+# this file, see <https://pretix.eu/about/en/license>.
+#
+# This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+# warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Affero General Public License for more
+# details.
+#
+# You should have received a copy of the GNU Affero General Public License along with this program.  If not, see
+# <https://www.gnu.org/licenses/>.
+#
+"""The seller's refund: after the grace days, a sold ticket's seller gets
+its price minus the resale charge back, once, or the organiser hears that
+the refund failed."""
+import json
+import threading
+import time
+from datetime import timedelta
+from decimal import Decimal
+
+import pytest
+from django.conf import settings as django_settings
+from django.core import mail as djmail
+from django.core.cache import cache
+from django.db import connection
+from django.utils.timezone import now
+from django_scopes import scope, scopes_disabled
+from tests.testdummy.payment import DummyPartialRefundablePaymentProvider
+
+from pretix.base.models import (
+    Event, Order, OrderFee, OrderPayment, OrderPosition, OrderRefund,
+    Organizer,
+)
+from pretix.base.payment import PaymentException
+from pretix.base.signals import periodic_task
+from pretix.plugins.resale.channels import ensure_channel
+from pretix.plugins.resale.models import ResaleOffer
+from pretix.plugins.resale.services.offers import offer
+from pretix.plugins.resale.services.refunds import refund_due
+from pretix.plugins.resale.settings import turn_on
+
+PLUGIN = 'pretix.plugins.resale'
+REFUND_FAILED = PLUGIN + '.refund_failed'
+SELLER_PROVIDER = 'testdummy_partialrefund'
+BUYER_PROVIDER = 'testdummy_fullrefund'
+REFUNDED_SUBJECT = 'Your refund for the resold ticket for Dummy'
+
+
+def LATER():
+    """A run past the seven grace days."""
+    return now() + timedelta(days=8)
+
+
+@pytest.fixture
+def organizer():
+    return Organizer.objects.create(name='Dummy', slug='dummy')
+
+
+@pytest.fixture
+def event(organizer):
+    with scopes_disabled():
+        e = Event.objects.create(
+            organizer=organizer, name='Dummy', slug='dummy', date_from=now() + timedelta(days=30), live=True,
+            presale_start=now() - timedelta(days=1), plugins=PLUGIN + ',tests.testdummy',
+        )
+    turn_on(e)
+    return e
+
+
+@pytest.fixture(autouse=True)
+def organizer_scope(organizer):
+    with scope(organizer=organizer):
+        yield
+
+
+@pytest.fixture
+def ticket(event):
+    return event.items.create(name='Beats only', default_price=Decimal('19.50'), admission=True)
+
+
+@pytest.fixture
+def early_bird(event):
+    return event.items.create(name='Beats only (early bird)', default_price=Decimal('17.50'), admission=True)
+
+
+@pytest.fixture
+def resale_item(event, ticket, early_bird):
+    item = event.items.create(name='Beats only (resale)', default_price=Decimal('19.50'), admission=True)
+    event.quotas.create(name='Resale', size=0).items.add(item)
+    event.settings.resale_map = json.dumps({str(ticket.pk): item.pk, str(early_bird.pk): item.pk})
+    return item
+
+
+@pytest.fixture
+def provider(monkeypatch):
+    """The sellers' payment provider: `execute_refund` marks the refund
+    done, or raises for the order codes in `fail`, or leaves it in transit
+    for those in `transit`. `calls` lists the order codes it ran for."""
+    class Stub:
+        fail = set()
+        transit = set()
+        calls = []
+
+    def execute_refund(self, refund):
+        Stub.calls.append(refund.order.code)
+        if refund.order.code in Stub.fail:
+            raise PaymentException('declined')
+        if refund.order.code in Stub.transit:
+            refund.state = OrderRefund.REFUND_STATE_TRANSIT
+            refund.save(update_fields=['state'])
+            return
+        refund.done()
+
+    monkeypatch.setattr(DummyPartialRefundablePaymentProvider, 'execute_refund', execute_refund)
+    return Stub
+
+
+def reload(obj):
+    return type(obj).objects.get(pk=obj.pk)
+
+
+def sold(event, item, resale_item, code, price=Decimal('19.50'), service_fee=Decimal('1.50'), payments=None):
+    """A seller's ticket, paid with its service fee and sold through a paid
+    resale order. `payments` are (provider, amount) pairs, by default one
+    refundable payment of the whole."""
+    total = price + service_fee
+    seller = Order.objects.create(
+        code=code, event=event, email='{}@example.org'.format(code.lower()), status=Order.STATUS_PAID,
+        datetime=now(), expires=now() + timedelta(days=1), total=total, locale='en',
+        sales_channel=event.organizer.sales_channels.get(identifier='web'),
+    )
+    position = OrderPosition.objects.create(order=seller, item=item, price=price)
+    if service_fee:
+        seller.fees.create(fee_type=OrderFee.FEE_TYPE_SERVICE, value=service_fee)
+    for provider_, amount in payments or [(SELLER_PROVIDER, total)]:
+        seller.payments.create(provider=provider_, amount=amount, state=OrderPayment.PAYMENT_STATE_CONFIRMED)
+    o = offer(position)
+
+    ensure_channel(event.organizer)
+    buyer = Order.objects.create(
+        code='B' + code, event=event, email='buyer@example.org', status=Order.STATUS_PENDING, datetime=now(),
+        expires=now() + timedelta(days=1), total=Decimal('19.50'), locale='en',
+        sales_channel=event.organizer.sales_channels.get(identifier='resale'),
+    )
+    OrderPosition.objects.create(order=buyer, item=resale_item, price=Decimal('19.50'))
+    buyer.payments.create(provider=BUYER_PROVIDER, amount=buyer.total, state=OrderPayment.PAYMENT_STATE_CREATED)
+    buyer.payments.get().confirm()
+    o = reload(o)
+    assert o.state == ResaleOffer.STATE_SOLD
+    return o
+
+
+def seller_order(o):
+    return Order.objects.get(pk=OrderPosition.all.get(pk=o.position_id).order_id)
+
+
+def failures(o):
+    return seller_order(o).all_logentries().filter(action_type=REFUND_FAILED)
+
+
+def refunded_mails():
+    return [m for m in djmail.outbox if m.subject == REFUNDED_SUBJECT]
+
+
+@pytest.mark.django_db
+def test_refund_waits_for_the_grace_days(event, ticket, resale_item, provider):
+    o = sold(event, ticket, resale_item, 'SELL1')
+    refund_due(now() + timedelta(days=6))
+    assert reload(o).state == ResaleOffer.STATE_SOLD
+    assert not seller_order(o).refunds.exists()
+
+    refund_due(LATER())
+    o = reload(o)
+    assert o.state == ResaleOffer.STATE_REFUNDED
+    assert o.refunded_at is not None
+    assert seller_order(o).refunds.get().state == OrderRefund.REFUND_STATE_DONE
+
+
+@pytest.mark.django_db
+def test_refund_pays_price_minus_charge_not_the_service_fee(event, ticket, early_bird, resale_item, provider):
+    full = sold(event, ticket, resale_item, 'SELL1')
+    early = sold(event, early_bird, resale_item, 'SELL2', price=Decimal('17.50'))
+    refund_due(LATER())
+    for o, amount in ((full, Decimal('17.50')), (early, Decimal('15.50'))):
+        assert reload(o).state == ResaleOffer.STATE_REFUNDED
+        order = seller_order(o)
+        r = order.refunds.get()
+        assert r.amount == amount
+        assert r.source == OrderRefund.REFUND_SOURCE_ADMIN
+        assert r.comment == 'Resale'
+        assert r.provider == SELLER_PROVIDER
+        # The service fee and the resale charge stay paid.
+        assert order.pending_sum == Decimal('0.00')
+        assert order.payment_refund_sum == Decimal('3.50')
+
+
+@pytest.mark.django_db
+def test_successful_refund_emails_the_seller(event, ticket, resale_item, provider):
+    o = sold(event, ticket, resale_item, 'SELL1')
+    djmail.outbox = []
+    refund_due(LATER())
+    refund_due(LATER())
+    mails = refunded_mails()
+    assert len(mails) == 1
+    assert mails[0].to == ['sell1@example.org']
+    assert '17.50' in mails[0].body
+    assert seller_order(o).all_logentries().filter(action_type=PLUGIN + '.refunded').count() == 1
+
+
+@pytest.mark.django_db
+def test_failed_refund_is_reported_once_and_not_retried(event, ticket, resale_item, provider):
+    o = sold(event, ticket, resale_item, 'SELL1')
+    provider.fail.add('SELL1')
+    djmail.outbox = []
+    refund_due(LATER())
+    refund_due(LATER())
+    assert reload(o).state == ResaleOffer.STATE_REFUND_FAILED
+    assert provider.calls == ['SELL1']
+    assert seller_order(o).refunds.get().state == OrderRefund.REFUND_STATE_FAILED
+    entry = failures(o).get()
+    assert entry.parsed_data['reason'] == 'provider_failed'
+    assert 'declined' in entry.parsed_data['error']
+    assert entry.notification_type is not None
+    assert refunded_mails() == []
+
+
+@pytest.mark.django_db
+def test_partial_proposal_counts_as_failed(event, ticket, resale_item, provider):
+    # Only 5.00 of the 17.50 can go back automatically: nothing is refunded.
+    o = sold(event, ticket, resale_item, 'SELL1',
+             payments=[(SELLER_PROVIDER, Decimal('5.00')), ('manual', Decimal('16.00'))])
+    refund_due(LATER())
+    assert reload(o).state == ResaleOffer.STATE_REFUND_FAILED
+    assert not seller_order(o).refunds.exists()
+    assert provider.calls == []
+    assert failures(o).get().parsed_data['reason'] == 'no_full_proposal'
+
+
+@pytest.mark.django_db
+def test_one_failing_offer_does_not_stop_the_others(event, ticket, resale_item, provider):
+    first = sold(event, ticket, resale_item, 'SELL1')
+    second = sold(event, ticket, resale_item, 'SELL2')
+    provider.fail.add('SELL1')
+    refund_due(LATER())
+    assert reload(first).state == ResaleOffer.STATE_REFUND_FAILED
+    assert reload(second).state == ResaleOffer.STATE_REFUNDED
+    assert seller_order(second).refunds.get().amount == Decimal('17.50')
+
+
+@pytest.mark.django_db
+def test_one_offer_raising_does_not_stop_the_others(event, ticket, resale_item, provider, monkeypatch):
+    """Not a refusal but an error: the offer taken is reported, the next one
+    refunded."""
+    first = sold(event, ticket, resale_item, 'SELL1')
+    second = sold(event, ticket, resale_item, 'SELL2')
+    real = Order.propose_auto_refunds
+
+    def propose(self, amount, payments=None):
+        if self.code == 'SELL1':
+            raise RuntimeError('boom')
+        return real(self, amount, payments)
+
+    monkeypatch.setattr(Order, 'propose_auto_refunds', propose)
+    refund_due(LATER())
+    assert reload(first).state == ResaleOffer.STATE_REFUND_FAILED
+    assert 'boom' in failures(first).get().parsed_data['error']
+    assert reload(second).state == ResaleOffer.STATE_REFUNDED
+
+
+@pytest.mark.django_db
+def test_hand_refunded_order_is_not_refunded_again(event, ticket, resale_item, provider):
+    o = sold(event, ticket, resale_item, 'SELL1')
+    order = seller_order(o)
+    order.refunds.create(
+        payment=order.payments.get(), source=OrderRefund.REFUND_SOURCE_ADMIN, state=OrderRefund.REFUND_STATE_DONE,
+        amount=Decimal('17.50'), provider=SELLER_PROVIDER,
+    )
+    refund_due(LATER())
+    refund_due(LATER())
+    assert reload(o).state == ResaleOffer.STATE_REFUND_FAILED
+    assert order.refunds.count() == 1
+    assert provider.calls == []
+    entry = failures(o).get()
+    assert entry.parsed_data['reason'] == 'not_owed'
+    assert entry.notification_type is not None
+
+
+@pytest.mark.django_db
+def test_offer_left_refunding_is_reported_not_retried(event, ticket, resale_item, provider):
+    """A process died after the offer became `refunding`, maybe after the
+    provider accepted: the next run reports it and moves no money."""
+    o = sold(event, ticket, resale_item, 'SELL1')
+    ResaleOffer.objects.filter(pk=o.pk).update(state=ResaleOffer.STATE_REFUNDING)
+    refund_due(LATER())
+    refund_due(LATER())
+    assert reload(o).state == ResaleOffer.STATE_REFUND_FAILED
+    assert not seller_order(o).refunds.exists()
+    assert provider.calls == []
+    assert failures(o).get().parsed_data['reason'] == 'left_refunding'
+
+
+@pytest.mark.django_db
+def test_refund_failing_at_the_provider_later_is_reported(event, ticket, resale_item, provider):
+    o = sold(event, ticket, resale_item, 'SELL1')
+    provider.transit.add('SELL1')
+    djmail.outbox = []
+    refund_due(LATER())
+    assert reload(o).state == ResaleOffer.STATE_REFUNDED
+    assert len(refunded_mails()) == 1
+    assert not failures(o).exists()
+
+    r = seller_order(o).refunds.get()
+    r.state = OrderRefund.REFUND_STATE_FAILED
+    r.save()
+    refund_due(LATER())
+    refund_due(LATER())
+    assert reload(o).state == ResaleOffer.STATE_REFUND_FAILED
+    assert provider.calls == ['SELL1']
+    entry = failures(o).get()
+    assert entry.parsed_data['reason'] == 'failed_later'
+    assert entry.parsed_data['refunds'] == [r.pk]
+
+
+@pytest.mark.django_db
+def test_refund_left_in_created_counts_as_failed(event, ticket, resale_item, provider, monkeypatch):
+    o = sold(event, ticket, resale_item, 'SELL1')
+    monkeypatch.setattr(DummyPartialRefundablePaymentProvider, 'execute_refund', lambda self, refund: None)
+    refund_due(LATER())
+    assert reload(o).state == ResaleOffer.STATE_REFUND_FAILED
+    assert failures(o).get().parsed_data['reason'] == 'not_completed'
+
+
+@pytest.mark.django_db
+def test_periodic_task_refunds_due_offers(event, ticket, resale_item, provider):
+    o = sold(event, ticket, resale_item, 'SELL1')
+    ResaleOffer.objects.filter(pk=o.pk).update(refund_due=now() - timedelta(minutes=1))
+    cache.clear()
+    periodic_task.send(sender=None)
+    assert reload(o).state == ResaleOffer.STATE_REFUNDED
+
+
+@pytest.mark.django_db
+def test_periodic_task_never_raises(event, ticket, resale_item, provider, monkeypatch):
+    from pretix.plugins.resale.services import refunds
+
+    def broken(now_dt):
+        raise RuntimeError('boom')
+
+    monkeypatch.setattr(refunds, 'refund_due', broken)
+    cache.clear()
+    periodic_task.send(sender=None)
+
+
+# Concurrency, on PostgreSQL
+
+HOLD = 1.5
+
+
+@pytest.mark.django_db(transaction=True)
+def test_race_two_runs_refund_once(event, ticket, resale_item, provider, monkeypatch):
+    """A second run while the first moves the money skips the offer: one
+    refund, and no failure reported."""
+    if 'sqlite3' in django_settings.DATABASES['default']['ENGINE']:
+        pytest.skip('the lock needs PostgreSQL (element42/test-postgres.sh)')
+    o = sold(event, ticket, resale_item, 'SELL1')
+    holding = threading.Event()
+
+    def slow_refund(self, refund):
+        provider.calls.append(refund.order.code)
+        holding.set()
+        time.sleep(HOLD)
+        refund.done()
+
+    monkeypatch.setattr(DummyPartialRefundablePaymentProvider, 'execute_refund', slow_refund)
+    errors = []
+
+    def run():
+        try:
+            refund_due(LATER())
+        except Exception as e:
+            errors.append(e)
+        finally:
+            connection.close()
+
+    first = threading.Thread(target=run)
+    first.start()
+    assert holding.wait(30), 'the first run never reached the provider'
+    second = threading.Thread(target=run)
+    second.start()
+    for t in (first, second):
+        t.join(30)
+    assert not first.is_alive() and not second.is_alive()
+    assert errors == []
+    with scopes_disabled():
+        assert reload(o).state == ResaleOffer.STATE_REFUNDED
+        assert seller_order(o).refunds.count() == 1
+        assert provider.calls == ['SELL1']
+        assert not failures(o).exists()
