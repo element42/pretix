@@ -86,9 +86,9 @@ class Basket:
     # Payment methods already chosen for the cart, such as a gift card from the
     # voucher pop-up: (name, amount).
     payments: List[Tuple[str, Decimal]] = dataclasses.field(default_factory=list)
-    # Whether its lines have count steppers (event.cart.set, in web). A cart in a
-    # channel with presale_cart has none: event.cart.set would start a fresh web
-    # cart. Its lines are removed through event.cart.remove, which runs in its channel.
+    # Whether its lines have count steppers (event.cart.set, in web). A cart started
+    # in a channel with presale_cart has none, whatever page shows it: event.cart.set
+    # would start a fresh web cart. Its lines are removed through event.cart.remove.
     steppers: bool = True
 
     @property
@@ -125,6 +125,17 @@ def _cap_voucher_lines(event, cart_id, settable, vouchers):
             line.max = min(line.max, line.count + left)
 
 
+def _has_steppers(request, cart_id) -> bool:
+    """False for a cart started in a sales channel whose type has presale_cart (its session
+    names the channel; see pretix.presale.views.cart.start_cart_in_sales_channel), on any
+    page, the event page's header in web among them."""
+    identifier = request.session.get('carts', {}).get(cart_id, {}).get('sales_channel')
+    if not identifier:
+        return True
+    channel = request.event.organizer.sales_channels.filter(identifier=identifier).first()
+    return not (channel and channel.type_instance.presale_cart is True)
+
+
 def shop_basket(request, cart) -> Optional[Basket]:
     """The basket of ``CartMixin.get_cart()``, or None while it is empty."""
     groups = cart.get('positions') or []
@@ -133,7 +144,7 @@ def shop_basket(request, cart) -> Optional[Basket]:
     net = request.event.settings.display_net_prices
     lines: List[BasketLine] = []
     settable = {}
-    steppers = request.sales_channel.type_instance.presale_cart is not True
+    steppers = _has_steppers(request, groups[0].cart_id)
     vouchers = {}
     for pos in groups:
         total = pos.net_total if net else pos.total

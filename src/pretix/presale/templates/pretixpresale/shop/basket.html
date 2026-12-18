@@ -10,7 +10,7 @@
     each line is a form that sets its count through event.cart.set and comes
     back to this page (return_path: its query without the parameters a cart
     action adds): – and + post one less and one more, the bin posts 0.
-    A basket without steppers (a cart in a channel with presale_cart, where
+    A basket without steppers (a cart started in a channel with presale_cart, where
     event.cart.set would start a fresh web cart) has a bin per position that
     posts to event.cart.remove instead.
     With folded, it is a <details> whose summary gives the count and total,

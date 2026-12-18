@@ -361,6 +361,19 @@ def test_a_channel_carts_basket_has_no_steppers(client, event, channel_product):
 
 
 @pytest.mark.django_db
+def test_a_channel_carts_basket_on_the_event_page_has_no_steppers(client, event, channel_product):
+    # The event page runs in web; the basket follows the cart's channel, not the page's.
+    channel_cart = _start_channel_cart(client, event)
+    with scopes_disabled():
+        position = _add_position(event, channel_cart, channel_product)
+    response = client.get(EVENT)
+    assert response.wsgi_request.sales_channel.identifier == 'web'
+    steppers, removes = _basket_forms(response)
+    assert steppers == []
+    assert {f.select_one('button[name="id"]')['value'] for f in removes} == {str(position.pk)}
+
+
+@pytest.mark.django_db
 def test_a_web_carts_basket_keeps_its_steppers(client, event, web_product):
     client.post(EVENT + 'cart/add', {'item_%d' % web_product.pk: '1'}, follow=True)
     steppers, removes = _basket_forms(client.get(EVENT + 'cart/'))
