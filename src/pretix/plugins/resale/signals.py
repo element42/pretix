@@ -330,6 +330,20 @@ def _latest_offers(request, order):
     return cache[order.pk]
 
 
+def _below(request, order, latest):
+    """The button to the resale page under the order's tickets, while the
+    order has an open offer: rendered once per request, as the page keeps
+    only one answer however many tickets it asks."""
+    cache = request.__dict__.setdefault('_resale_below', {})
+    if order.pk not in cache:
+        cache[order.pk] = ''
+        if any(o.state == ResaleOffer.STATE_OFFERED for o in latest.values()):
+            cache[order.pk] = get_template('pretixplugins/resale/order_below.html').render({
+                'page_url': resale_page_url(order.event),
+            }, request=request)
+    return cache[order.pk]
+
+
 @receiver(order_position_actions, dispatch_uid='resale_order_position_actions')
 def position_actions(sender, order, position, request, **kwargs):
     """The ticket's resale state on the order page: "Resell" beside its
@@ -341,10 +355,9 @@ def position_actions(sender, order, position, request, **kwargs):
     event = sender
     latest = _latest_offers(request, order)
     answer = {}
-    if any(o.state == ResaleOffer.STATE_OFFERED for o in latest.values()):
-        answer['below'] = get_template('pretixplugins/resale/order_below.html').render({
-            'page_url': resale_page_url(event),
-        }, request=request)
+    below = _below(request, order, latest)
+    if below:
+        answer['below'] = below
     offer = latest.get(position.pk)
     if offer and offer.state == ResaleOffer.STATE_OFFERED:
         state = 'offered'

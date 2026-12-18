@@ -738,3 +738,22 @@ def test_resale_page_button_while_the_order_has_an_open_offer(client, event, tic
     content = client.get(order_url(order)).content.decode()
     assert not resale_page_button(BeautifulSoup(content, 'lxml'))
     assert 'doorverkoop' not in content
+
+
+@pytest.mark.django_db
+def test_resale_page_button_is_rendered_once_per_order(client, event, ticket, resale_item, monkeypatch):
+    from pretix.plugins.resale import signals as resale_signals
+
+    order = make_order(event, ticket, prices=(Decimal('19.50'),) * 3)
+    offer(order.positions.first())
+    names = []
+    real = resale_signals.get_template
+
+    def spy(name, *args, **kwargs):
+        names.append(name)
+        return real(name, *args, **kwargs)
+
+    monkeypatch.setattr(resale_signals, 'get_template', spy)
+    doc = BeautifulSoup(client.get(order_url(order)).content.decode(), 'lxml')
+    assert len(resale_page_button(doc)) == 1
+    assert names.count('pretixplugins/resale/order_below.html') == 1

@@ -138,10 +138,15 @@ class OrderPagesTest(BaseOrdersTest):
             self.event.settings.set('attendee_names_asked', False)
             self.ticket.questions.clear()
             OrderPosition.objects.create(order=self.order, item=self.ticket, variation=None, price=Decimal("23"))
-        rows = self.page(self.order_url()).select('main section.rows .row')
+        doc = self.page(self.order_url())
+        rows = doc.select('main section.rows .row')
         assert len(rows) == 2
         assert all('2 ×' not in r.select_one('.what').get_text() for r in rows)
         assert not rows[0].select('details.line-answers')
+        # The order summary still counts them on one line.
+        lines = doc.select('main details.basket-fold .basket-line')
+        assert len(lines) == 1
+        assert '2 × Early-bird ticket' in ' '.join(lines[0].get_text().split())
 
     def test_paid_order_page_folds_its_lines_and_total(self):
         self.set_status(Order.STATUS_PAID)
