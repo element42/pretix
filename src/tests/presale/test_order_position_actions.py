@@ -178,6 +178,24 @@ def test_tones_are_faint_tints_with_a_left_border():
     assert not re.findall(r'\.rows \.row:hover', css)
 
 
+def _media_blocks(css):
+    """The sheet's @media blocks, at any depth, as (prelude, body), found by
+    balancing braces."""
+    blocks, stack, last = [], [], 0
+    for i, ch in enumerate(css):
+        if ch == '{':
+            stack.append((css[last:i], i + 1))
+            last = i + 1
+        elif ch == '}':
+            prelude, start = stack.pop()
+            if prelude.lstrip().startswith('@media'):
+                blocks.append((prelude, css[start:i]))
+            last = i + 1
+        elif ch == ';':
+            last = i + 1
+    return blocks
+
+
 def test_a_lone_order_button_spans_the_row():
     # The order's buttons are two columns from the small breakpoint: an odd
     # last one takes both, and a form's button fills its form.
@@ -190,6 +208,9 @@ def test_a_lone_order_button_spans_the_row():
     rules = re.findall(r'\.order-actions>:last-child:nth-child\(odd\)\{([^}]*)\}', css)
     assert rules and 'grid-column:span 2' in ';'.join(rules), rules
     # Only from the breakpoint: in one column a span would add a column.
-    assert re.search(r'@media[^{]*\{[^@]*\.order-actions>:last-child:nth-child\(odd\)\{', css)
+    assert any(
+        re.search(r'\.order-actions>:last-child:nth-child\(odd\)\{[^}]*grid-column:span 2', body)
+        for prelude, body in _media_blocks(css) if 'min-width' in prelude
+    )
     rules = re.findall(r'\.order-actions form>button\{([^}]*)\}', css)
     assert rules and 'width:100%' in ';'.join(rules), rules
