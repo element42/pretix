@@ -415,7 +415,7 @@ def test_a_payment_without_a_date_counts_by_its_creation(event, item):
 
 @pytest.mark.django_db
 def test_two_runs_give_one_entry_and_one_notification_for_an_order_left_to_the_organiser(
-        event, item, monkeypatch, django_capture_on_commit_callbacks):
+        event, item, monkeypatch):
     order = expired_order(event, item, status=Order.STATUS_CANCELED)
     first = order.payments.get()
     first.state = OrderPayment.PAYMENT_STATE_CONFIRMED
@@ -430,9 +430,8 @@ def test_two_runs_give_one_entry_and_one_notification_for_an_order_left_to_the_o
     monkeypatch.setattr(handover, '_refund_late', lambda *a: locked.append(a) or real(*a))
     sent = []
     monkeypatch.setattr(notify, 'apply_async', lambda *a, **k: sent.append(k.get('args', a[:1] and a[0])))
-    with django_capture_on_commit_callbacks(execute=True):
-        assert refund_late_payments(now()) == 0
-        assert refund_late_payments(now()) == 0
+    assert refund_late_payments(now()) == 0
+    assert refund_late_payments(now()) == 0
     entry = logged(order, 'late_payment_left').get()
     assert entry.action_type in get_all_notification_types(event)
     assert [entry.pk in ids for ids in sent] == [True]
@@ -442,7 +441,7 @@ def test_two_runs_give_one_entry_and_one_notification_for_an_order_left_to_the_o
 
 @pytest.mark.django_db
 def test_a_gone_order_whose_refund_was_only_requested_is_left_to_the_organiser(
-        event, item, monkeypatch, django_capture_on_commit_callbacks):
+        event, item, monkeypatch):
     order = gone_order(event, item)
     order.log_action('pretix.event.order.refund.requested')
     late_payment(order, now() + timedelta(minutes=1))
@@ -451,9 +450,8 @@ def test_a_gone_order_whose_refund_was_only_requested_is_left_to_the_organiser(
     assert not logged(order, 'late_payment_left').exists()
     sent = []
     monkeypatch.setattr(notify, 'apply_async', lambda *a, **k: sent.append(k.get('args', a[:1] and a[0])))
-    with django_capture_on_commit_callbacks(execute=True):
-        assert refund_late_payments(after_the_margin()) == 0
-        assert refund_late_payments(after_the_margin()) == 0
+    assert refund_late_payments(after_the_margin()) == 0
+    assert refund_late_payments(after_the_margin()) == 0
     entry = logged(order, 'late_payment_left').get()
     assert [entry.pk in ids for ids in sent] == [True]
     assert order.refunds.count() == 0
