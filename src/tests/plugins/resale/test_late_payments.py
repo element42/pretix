@@ -16,9 +16,12 @@
 # details.
 #
 # You should have received a copy of the GNU Affero General Public License along with this program.  If not, see
+# <https://www.gnu.org/licenses/>.
+#
 """Late payments on resale orders: the channel refuses them, and the
 periodic run cancels and refunds what was paid."""
 import json
+import logging
 from datetime import timedelta
 from decimal import Decimal
 
@@ -26,11 +29,13 @@ import pytest
 from django.core import mail as djmail
 from django.utils.timezone import now
 from django_scopes import scope, scopes_disabled
+from tests.testdummy.payment import DummyFullRefundablePaymentProvider
 
 from pretix.base.models import (
-    Event, Order, OrderPayment, OrderPosition, Organizer,
+    Event, Order, OrderPayment, OrderPosition, OrderRefund, Organizer,
 )
 from pretix.base.models.items import Quota
+from pretix.base.payment import PaymentException
 from pretix.base.signals import periodic_task
 from pretix.plugins.resale import signals as resale_signals
 from pretix.plugins.resale.channels import ensure_channel
@@ -150,25 +155,11 @@ def test_payment_on_a_cancelled_resale_order_is_refunded_once(event, item):
     assert logged(order, 'late_payment_refunded').count() == 1
 
 
-@pytest.mark.django_db
-def test_failed_late_refund_reaches_the_organiser(event, item, monkeypatch):
-    order = pay_late(expired_order(event, item))
-    order.payments.update(provider='manual')
-    assert refund_late_payments(now()) == 1
-    order = reload(order)
-    assert order.status == Order.STATUS_CANCELED
-    assert order.all_logentries().filter(action_type='pretix.event.order.refund.requested').count() == 1
-    # The organiser has been told once: the next run does not tell again.
-    refund_late_payments(now())
-    assert order.all_logentries().filter(action_type='pretix.event.order.refund.requested').count() == 1
-    assert logged(order, 'late_payment_refunded').count() == 1
-
-
-def gone_order(event, item, monkeypatch):
+def gone_order(event, item, code='LATE1'):
     """A cancelled "gone" resale order, paid and not refunded: the process
     died before the refund."""
-    order = expired_order(event, item, status=Order.STATUS_CANCELED)
-    order.payments.update(state=OrderPayment.PAYMENT_STATE_CONFIRMED)
+    order = expired_order(event, item, status=Order.STATUS_CANCELED, code=code)
+    order.payments.update(state=OrderPayment.PAYMENT_STATE_CONFIRMED, payment_date=now() - timedelta(hours=1))
     order.log_action(PLUGIN + '.gone', data={'amount': '19.50'})
     return order
 
@@ -177,10 +168,21 @@ def after_the_margin():
     return now() + timedelta(minutes=11)
 
 
+def requested(order):
+    return order.all_logentries().filter(action_type='pretix.event.order.refund.requested')
+
+
+def failing_provider(monkeypatch):
+    def fail(self, refund):
+        raise PaymentException('the provider is down')
+
+    monkeypatch.setattr(DummyFullRefundablePaymentProvider, 'execute_refund', fail)
+
+
 @pytest.mark.django_db
 @pytest.mark.parametrize('late_first', [True, False])
-def test_one_payment_is_refunded_once_across_the_late_run_and_the_retry(event, item, monkeypatch, late_first):
-    order = gone_order(event, item, monkeypatch)
+def test_one_payment_is_refunded_once_across_the_late_run_and_the_retry(event, item, late_first):
+    order = gone_order(event, item)
     for _i in range(2):
         if late_first:
             refund_late_payments(after_the_margin())
@@ -194,26 +196,118 @@ def test_one_payment_is_refunded_once_across_the_late_run_and_the_retry(event, i
 
 
 @pytest.mark.django_db
-def test_a_marked_late_refund_is_not_retried_as_gone(event, item, monkeypatch):
-    """The late run crashed past its marker: the retry leaves the order."""
-    order = gone_order(event, item, monkeypatch)
+def test_a_gone_order_whose_refund_failed_is_not_refunded_again_late(event, item, monkeypatch):
+    order = gone_order(event, item)
+    with monkeypatch.context() as m:
+        failing_provider(m)
+        reconcile(after_the_margin())
+    order = reload(order)
+    assert order.refunds.get().state == OrderRefund.REFUND_STATE_FAILED
+    assert requested(order).count() == 1
+    djmail.outbox = []
+    assert refund_late_payments(after_the_margin()) == 0
+    assert reconcile(after_the_margin()) == 0
+    assert order.refunds.count() == 1
+    assert requested(order).count() == 1
+    assert not logged(order, 'late_payment_refunded').exists()
+    assert not djmail.outbox
+
+
+@pytest.mark.django_db
+def test_a_payment_after_the_gone_refund_is_refunded_late_and_alone_marked(event, item):
+    order = gone_order(event, item)
+    reconcile(after_the_margin())
+    assert reload(order).refunds.count() == 1
+    second = order.payments.create(
+        provider=PROVIDER, amount=Decimal('19.50'), state=OrderPayment.PAYMENT_STATE_CONFIRMED,
+        payment_date=now() + timedelta(minutes=1),
+    )
+    assert refund_late_payments(after_the_margin()) == 1
+    order = reload(order)
+    assert order.refunds.count() == 2
+    assert order.pending_sum == Decimal('0.00')
+    assert [e.parsed_data['payment'] for e in logged(order, 'late_payment_refunded')] == [second.local_id]
+    assert refund_late_payments(after_the_margin()) == 0
+    assert order.refunds.count() == 2
+
+
+@pytest.mark.django_db
+def test_a_cancelled_order_whose_refund_failed_is_not_retried_late(event, item, monkeypatch):
+    """An organiser's cancel whose auto-refund failed belongs to the organiser."""
+    order = expired_order(event, item, status=Order.STATUS_CANCELED)
+    order.payments.update(state=OrderPayment.PAYMENT_STATE_CONFIRMED)
+    failing_provider(monkeypatch)
+    handover._refund(order.pk)
+    order = reload(order)
+    assert order.refunds.get().state == OrderRefund.REFUND_STATE_FAILED
+    djmail.outbox = []
+    assert refund_late_payments(now()) == 0
+    assert order.refunds.count() == 1
+    assert requested(order).count() == 1
+    assert not logged(order, 'late_payment_refunded').exists()
+    assert not djmail.outbox
+
+
+@pytest.mark.django_db
+def test_an_order_whose_only_payment_is_refunded_is_not_locked(event, item, monkeypatch):
+    order = expired_order(event, item, status=Order.STATUS_CANCELED)
+    order.payments.update(state=OrderPayment.PAYMENT_STATE_CONFIRMED)
+    order.refunds.create(
+        payment=order.payments.get(), provider=PROVIDER, amount=Decimal('5.00'),
+        state=OrderRefund.REFUND_STATE_DONE, source=OrderRefund.REFUND_SOURCE_BUYER,
+    )
+    locked = []
+    monkeypatch.setattr(handover, '_refund_late', lambda o: locked.append(o) or 0)
+    assert refund_late_payments(now()) == 0
+    assert locked == []
+
+
+@pytest.mark.django_db
+def test_a_gone_order_left_to_the_retry_is_not_refunded_late(event, item, monkeypatch):
+    order = gone_order(event, item)
     order.log_action(PLUGIN + '.refund_retried', data={})
     calls = []
     monkeypatch.setattr(handover, '_try_auto_refund', lambda *a, **k: calls.append(a))
     refund_late_payments(after_the_margin())
     assert calls == []
-    order2 = expired_order(event, item, status=Order.STATUS_CANCELED, code='LATE2')
-    order2.payments.update(state=OrderPayment.PAYMENT_STATE_CONFIRMED)
-    order2.log_action(PLUGIN + '.gone', data={'amount': '19.50'})
-    order2.log_action(PLUGIN + '.late_payment_refunded', data={'payment': 1, 'amount': '19.50'})
+
+
+@pytest.mark.django_db
+def test_a_late_marked_gone_order_is_not_retried(event, item, monkeypatch):
+    """The late run crashed past its marker: the retry leaves the order."""
+    order = gone_order(event, item)
+    order.log_action(PLUGIN + '.late_payment_refunded', data={'payment': 1, 'amount': '19.50'})
+    calls = []
+    monkeypatch.setattr(handover, '_try_auto_refund', lambda *a, **k: calls.append(a))
     reconcile(after_the_margin())
     assert calls == []
 
 
 @pytest.mark.django_db
-def test_periodic_receiver_survives_a_failing_late_run(event, item, monkeypatch):
+def test_periodic_receiver_logs_a_failing_late_run_and_still_reconciles(event, item, monkeypatch, caplog):
+    ran = []
+
     def boom(now_dt):
         raise RuntimeError('boom')
 
     monkeypatch.setattr(handover, 'refund_late_payments', boom)
-    resale_signals.on_periodic_task(None)
+    monkeypatch.setattr(handover, 'reconcile', lambda now_dt: ran.append('reconcile'))
+    with caplog.at_level(logging.ERROR):
+        resale_signals.on_periodic_task(None)
+    assert ran == ['reconcile']
+    assert 'Resale step late payments failed' in caplog.text
+
+
+@pytest.mark.django_db
+def test_periodic_receiver_logs_a_failing_reconcile_and_still_refunds_late(event, item, monkeypatch, caplog):
+    ran = []
+
+    def boom(now_dt):
+        raise RuntimeError('boom')
+
+    monkeypatch.setattr(handover, 'reconcile', boom)
+    monkeypatch.setattr(handover, 'refund_late_payments', lambda now_dt: ran.append('late'))
+    with caplog.at_level(logging.ERROR):
+        resale_signals.on_periodic_task(None)
+    assert ran == ['late']
+    assert 'Resale step reconcile failed' in caplog.text

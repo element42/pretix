@@ -440,6 +440,13 @@ def _retry_refund(order):
     return 1
 
 
+def _resale_events():
+    """The events that have the plugin enabled."""
+    for event in Event.objects.filter(plugins__contains=PLUGIN):
+        if PLUGIN in event.get_plugins():
+            yield event
+
+
 def reconcile(now_dt):
     """Retries the hand-over of every paid resale ticket that is no offer's
     buyer's ticket: a failed hand-over, or a process that died before the
@@ -449,9 +456,7 @@ def reconcile(now_dt):
     retried."""
     retried = 0
     with scopes_disabled():
-        for event in Event.objects.filter(plugins__contains=PLUGIN):
-            if PLUGIN not in event.get_plugins():
-                continue
+        for event in _resale_events():
             ids = resale_item_ids(event)
             if not ids:
                 continue
@@ -472,34 +477,41 @@ def reconcile(now_dt):
     return retried
 
 
-def _refund_late(order):
-    """Refunds the confirmed payments of the expired or cancelled resale
-    `order` that no refund covers: cancels the order when it is still open,
-    marks each payment `…late_payment_refunded` (once per payment, before the
-    provider is called, so a retry never refunds twice), refunds and sends
-    the "gone" email. When the refund fails, `_try_auto_refund` has logged
-    `refund.requested`.
+def _late_payments(order, logs):
+    """The payments of `order` the late run acts on: confirmed, with no
+    refund pointing at them in any state (a failed or pending attempt belongs
+    to the "gone" retry or the organiser), without a `…late_payment_refunded`
+    marker and, on an order the hand-over cancelled as "gone", confirmed after
+    that entry (the "gone" step refunds the earlier ones)."""
+    marked = {entry.parsed_data.get('payment') for entry in logs.filter(action_type=LATE_REFUNDED)}
+    gone = logs.filter(action_type=GONE).order_by('-datetime').first()
+    return [
+        p for p in order.payments.filter(state=OrderPayment.PAYMENT_STATE_CONFIRMED, refunds__isnull=True)
+        if p.local_id not in marked
+        and (gone is None or (p.payment_date is not None and p.payment_date > gone.datetime))
+    ]
 
-    A cancelled "gone" order with no refund yet is left to the hand-over's
-    own step and its retry (`_retry_refund`); the retry in turn counts a
-    `…late_payment_refunded` entry as handled. So one payment is refunded by
-    one of the two. Returns 1 when it refunded."""
+
+def _refund_late(order):
+    """Refunds the late payments (`_late_payments`) of the expired or
+    cancelled resale `order`: cancels the order when it is still open, marks
+    each payment `…late_payment_refunded` (before the provider is called, so
+    a retry never refunds twice), refunds and sends the "gone" email. When
+    the refund fails, `_try_auto_refund` has logged `refund.requested`.
+
+    The marker also keeps `_retry_refund` off the order, and the rules of
+    `_late_payments` keep this off what the "gone" step and its retry own, so
+    one payment is refunded by one of the two. Returns 1 when it handled the
+    order (the refund made or requested), else 0."""
     try:
         with transaction.atomic():
             locked = Order.objects.select_for_update(of=OF_SELF).select_related('event').get(pk=order.pk)
             if locked.status not in (Order.STATUS_EXPIRED, Order.STATUS_CANCELED):
                 return 0
-            logs = locked.all_logentries()
-            marked = {entry.parsed_data.get('payment') for entry in logs.filter(action_type=LATE_REFUNDED)}
-            payments = [
-                p for p in locked.payments.filter(state=OrderPayment.PAYMENT_STATE_CONFIRMED)
-                if p.local_id not in marked
-            ]
-            amount = locked.payment_refund_sum
-            if not payments or amount <= 0:
+            payments = _late_payments(locked, locked.all_logentries())
+            if not payments:
                 return 0
-            if logs.filter(action_type=GONE).exists() and not locked.refunds.exists():
-                return 0
+            amount = sum(p.amount for p in payments)
             if locked.status == Order.STATUS_EXPIRED:
                 _cancel_order(locked, send_mail=False)
             for p in payments:
@@ -514,20 +526,18 @@ def _refund_late(order):
 
 def refund_late_payments(now_dt):
     """Cancels and refunds the expired or cancelled resale orders that hold a
-    confirmed payment no refund covers: a payment that came late, which the
-    resale channel refuses (pretix's `confirm` leaves a cancelled order as it
-    is). Orders of other channels are left alone. Returns the number of
-    orders refunded."""
-    refunded = 0
+    late payment (`_late_payments`): a payment the resale channel refused
+    (pretix's `confirm` leaves a cancelled order as it is). Orders of other
+    channels are left alone, and so are orders with no such payment, which
+    are never locked. Returns the number of orders handled."""
+    handled = 0
     with scopes_disabled():
-        for event in Event.objects.filter(plugins__contains=PLUGIN):
-            if PLUGIN not in event.get_plugins():
-                continue
+        for event in _resale_events():
             orders = Order.objects.filter(
                 event=event, status__in=(Order.STATUS_EXPIRED, Order.STATUS_CANCELED),
                 sales_channel__identifier=RESALE_CHANNEL,
-                payments__state=OrderPayment.PAYMENT_STATE_CONFIRMED,
+                payments__state=OrderPayment.PAYMENT_STATE_CONFIRMED, payments__refunds__isnull=True,
             ).distinct().select_related('event').order_by('pk')
             for order in orders:
-                refunded += _refund_late(order)
-    return refunded
+                handled += _refund_late(order)
+    return handled

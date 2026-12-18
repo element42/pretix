@@ -336,11 +336,11 @@ def on_periodic_task(sender, **kwargs):
     try:
         handover.reconcile(now())
     except Exception:
-        logger.exception('Resale step periodic_task failed')
+        logger.exception('Resale step reconcile failed')
     try:
         handover.refund_late_payments(now())
     except Exception:
-        logger.exception('Resale step periodic_task failed')
+        logger.exception('Resale step late payments failed')
 
 
 def resale_page_url(event):
