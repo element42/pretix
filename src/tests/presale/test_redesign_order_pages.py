@@ -346,6 +346,24 @@ class OrderPagesTest(BaseOrdersTest):
         text = BeautifulSoup(html, 'lxml').get_text(' ', strip=True)
         assert 'onze bankrekening' in text and 'volgende' not in text
 
+    def test_combined_download_stands_under_the_tickets(self):
+        self.set_status(Order.STATUS_PAID)
+        self.event.plugins += ',pretix.plugins.ticketoutputpdf'
+        self.event.save()
+        self.event.settings.set('ticketoutput_pdf__enabled', True)
+        with scopes_disabled():
+            OrderPosition.objects.create(order=self.order, item=self.ticket, variation=None, price=Decimal("23"),
+                                         positionid=3)
+        doc = self.page(self.order_url())
+        rows = doc.select_one('main section.rows[aria-label="Tickets"]')
+        form = rows.find_next_sibling()
+        assert form.name == 'form' and 'download-btn-form' in form['class']
+        assert form['action'].endswith('/download/pdf')
+        assert form.select_one('button.btn-outline').get_text(strip=True) == 'Download tickets (PDF)'
+        # The order's buttons at the bottom no longer hold it.
+        assert not doc.select('main .order-actions form.download-btn-form')
+        assert 'Change details' in doc.select_one('main .order-actions').get_text()
+
     def test_order_actions_are_buttons(self):
         self.event.settings.set('cancel_allow_user', True)
         doc = self.page(self.order_url())

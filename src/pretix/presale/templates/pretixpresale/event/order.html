@@ -9,7 +9,8 @@
     An order's page, as the buyer sees it from the link in their email: the
     state's heading with the code and status; what is still to do (pay, or
     wait for approval) or, once it is closed, one line and a way back to the
-    shop; the tickets with their downloads and the event's date and place;
+    shop; the tickets with their downloads, a button for all of them in one
+    file right under them, and the event's date and place;
     the lines and total, folded; invoices; the buyer's details, folded; and
     the links to change or cancel. Plugins add panels through order_info_top
     and order_info. Changing the products bought stays on pretix's own page.
@@ -91,6 +92,17 @@
     {% endif %}
     {% if order.count_positions and order.status == "p" or order.count_positions and order.status == "n" or can_download %}
         {% include "pretixpresale/event/fragment_downloads.html" with position_page=False %}
+        {% if can_download_multi and tickets_with_download|length > 1 and can_download %}
+            {% for b in download_buttons %}
+                {% if b.multi %}
+                    <form action="{% eventurl event "presale:event.order.download.combined" secret=order.secret order=order.code output=b.identifier %}"
+                          method="post" data-asynctask data-asynctask-download class="download-btn-form">
+                        {% csrf_token %}
+                        <button type="submit" class="btn-outline">{{ b.multi_text }}</button>
+                    </form>
+                {% endif %}
+            {% endfor %}
+        {% endif %}
         {% include "pretixpresale/shop/order_event.html" %}
     {% endif %}
     {% eventsignal event "pretix.presale.signals.order_info" order=order request=request as info %}
@@ -126,17 +138,6 @@
         </details>
     {% endif %}
     <div class="order-actions">
-        {% if can_download_multi and tickets_with_download|length > 1 and can_download %}
-            {% for b in download_buttons %}
-                {% if b.multi %}
-                    <form action="{% eventurl event "presale:event.order.download.combined" secret=order.secret order=order.code output=b.identifier %}"
-                          method="post" data-asynctask data-asynctask-download class="download-btn-form">
-                        {% csrf_token %}
-                        <button type="submit" class="btn-outline">{{ b.multi_text }}</button>
-                    </form>
-                {% endif %}
-            {% endfor %}
-        {% endif %}
         {% if order.can_modify_answers %}
             <a class="btn-outline" href="{% eventurl event "presale:event.order.modify" secret=order.secret order=order.code %}">{% trans "Change details" %}</a>
         {% endif %}
