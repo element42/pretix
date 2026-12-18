@@ -22,7 +22,6 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
-from django.dispatch import receiver
 from django.utils.timezone import now
 from django_scopes import scope
 
@@ -39,43 +38,66 @@ class RefusingChannel(SalesChannelType):
     accept_late_payments = False
 
 
+class AcceptingChannel(SalesChannelType):
+    identifier = 'accepting'
+    verbose_name = 'Accepting'
+    default_created = False
+    accept_late_payments = True
+
+
+class ClassRegisteredChannel(SalesChannelType):
+    # Registered as a class, not an instance: accept_late_payments stays the base class's property.
+    identifier = 'classy'
+    verbose_name = 'Classy'
+    default_created = False
+
+
 @pytest.fixture
-def refusing_channel():
+def channel_types():
     def register(sender, **kwargs):
-        return [RefusingChannel()]
+        return [RefusingChannel(), AcceptingChannel(), ClassRegisteredChannel]
 
     channels._ALL_CHANNEL_TYPES = None
-    register_sales_channel_types.connect(register, dispatch_uid='test_refusing_channel')
+    register_sales_channel_types.connect(register, dispatch_uid='test_late_payment_channels')
     yield
-    register_sales_channel_types.disconnect(dispatch_uid='test_refusing_channel')
+    register_sales_channel_types.disconnect(dispatch_uid='test_late_payment_channels')
     channels._ALL_CHANNEL_TYPES = None
 
 
 @pytest.fixture
-def event(refusing_channel):
+def event(channel_types):
     o = Organizer.objects.create(name='Dummy', slug='dummy')
     event = Event.objects.create(organizer=o, name='Dummy', slug='dummy', date_from=now())
     event.settings.payment_term_accept_late = True
     with scope(organizer=o):
-        o.sales_channels.create(identifier='refusing', type='refusing', label='Refusing')
+        for identifier in ('refusing', 'accepting', 'classy'):
+            o.sales_channels.create(identifier=identifier, type=identifier, label=identifier)
         yield event
 
 
-def make_order(event, channel, status):
+def make_order(event, channel, status, code='FOO'):
     return Order.objects.create(
-        code='FOO', event=event, email='dummy@dummy.test', status=status,
+        code=code, event=event, email='dummy@dummy.test', status=status,
         datetime=now() - timedelta(days=10), expires=now() - timedelta(days=1),
         total=Decimal('23.00'),
         sales_channel=event.organizer.sales_channels.get(identifier=channel),
     )
 
 
+def late_message(event):
+    """The 'late' message as _can_be_paid gives it: a web order that the event itself refuses."""
+    event.settings.payment_term_accept_late = False
+    result = Order.objects.get(pk=make_order(event, 'web', Order.STATUS_EXPIRED, code='LATE').pk)._can_be_paid()
+    event.settings.payment_term_accept_late = True
+    assert result is not True
+    return result
+
+
 @pytest.mark.django_db
 def test_expired_order_in_refusing_channel_cannot_be_paid(event):
+    expected = late_message(event)
     order = make_order(event, 'refusing', Order.STATUS_EXPIRED)
-    result = order._can_be_paid()
-    assert result is not True
-    assert 'expired and you configured that no late payments' in str(result)
+    assert order._can_be_paid() == expected
 
 
 @pytest.mark.django_db
@@ -91,3 +113,21 @@ def test_web_orders_keep_the_event_setting(event):
     event.settings.payment_term_accept_late = False
     order = Order.objects.get(pk=order.pk)
     assert order._can_be_paid() is not True
+
+
+@pytest.mark.django_db
+def test_accepting_channel_overrides_an_event_that_refuses(event):
+    event.settings.payment_term_accept_late = False
+    order = make_order(event, 'accepting', Order.STATUS_EXPIRED)
+    assert order._can_be_paid() is True
+
+
+@pytest.mark.django_db
+def test_class_registered_channel_keeps_the_event_setting(event):
+    expected = late_message(event)
+    event.settings.payment_term_accept_late = False
+    order = make_order(event, 'classy', Order.STATUS_EXPIRED)
+    assert order._can_be_paid() == expected
+    event.settings.payment_term_accept_late = True
+    order = Order.objects.get(pk=order.pk)
+    assert order._can_be_paid() is True
