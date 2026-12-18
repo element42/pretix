@@ -1,0 +1,67 @@
+{% extends "pretixpresale/event/base.html" %}
+{% load i18n %}
+{% load money %}
+{% load eventurl %}
+{% load rich_text %}
+{% load versioned_static %}
+{% comment %}
+    The resale page, in the shop's frame: each resale product with its price,
+    the service fee and how many are free, and a button that starts a resale
+    cart with one of them. Outside the window it only says that resale is
+    closed. There is no waiting list here. The page's own few rules are in
+    resale.css.
+{% endcomment %}
+{% block title %}{% trans "Resale" %}{% endblock %}
+{% block custom_header %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% versioned_static "pretixplugins/resale/resale.css" %}">
+{% endblock %}
+{% block header %}{% include "pretixpresale/shop/back_to_shop.html" %}{% endblock %}
+{% block content %}
+    <div class="page-title">
+        <h1>{% trans "Resale" %}</h1>
+    </div>
+    {% if closed %}
+        <div class="alert alert-info" role="status">{% trans "Resale is closed." %}</div>
+    {% else %}
+        {% if replaces_cart %}
+            <div class="alert alert-warning" role="status">{% trans "Adding a resale ticket replaces the tickets in your cart." %}</div>
+        {% endif %}
+        {% if rows %}
+            <section class="tickets" aria-label="{% trans "Tickets" %}">
+                {% for row in rows %}
+                    <article class="ticket{% if not row.buyable %} is-out{% endif %}" id="resale-{{ row.item.pk }}">
+                        <h2 class="ticket-name" id="resale-{{ row.item.pk }}-name">
+                            {{ row.name }}
+                            {% if row.buyable %}
+                                <span class="badge badge-warn">{% blocktrans trimmed with num=row.free %}{{ num }} left{% endblocktrans %}</span>
+                            {% endif %}
+                        </h2>
+                        {% if row.description %}
+                            <div class="ticket-text">{{ row.description|rich_text }}</div>
+                        {% endif %}
+                        <div class="ticket-price">
+                            <strong>{{ row.price|money:event.currency }}</strong>
+                            {% if row.fee %}
+                                <span class="note">{% blocktrans trimmed with fee=row.fee|money:event.currency %}plus {{ fee }} service fee{% endblocktrans %}</span>
+                            {% endif %}
+                        </div>
+                        <div class="ticket-action">
+                            {% if row.buyable %}
+                                <form method="post" action="{% eventurl event "plugins:resale:add" %}">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="item" value="{{ row.item.pk }}">
+                                    <button type="submit" class="btn-main" aria-describedby="resale-{{ row.item.pk }}-name">{% trans "Add to cart" %}</button>
+                                </form>
+                            {% else %}
+                                <span class="ticket-state">{% trans "Sold out" %}</span>
+                            {% endif %}
+                        </div>
+                    </article>
+                {% endfor %}
+            </section>
+        {% else %}
+            <p class="resale-empty">{% trans "There are no tickets for resale." %}</p>
+        {% endif %}
+    {% endif %}
+{% endblock %}

@@ -1,0 +1,12 @@
+/* The resale page. The shop's own classes
+   (.tickets, .ticket, .panel, .btn-main) come from its stylesheet; this file
+   holds only what the plugin adds, in the shop's custom properties. */
+.resale-empty {
+    color: var(--color-muted);
+    font-size: 0.875rem;
+    text-align: center;
+}
+
+.ticket-action form {
+    margin: 0;
+}

@@ -35,15 +35,19 @@ The two meet only when an admin change on the seller's order adds or
 changes a position to a resale product while that order's ticket is being
 offered; PostgreSQL then ends one with a deadlock error rather than hanging,
 and the admin or the seller tries again."""
+from datetime import datetime, time
+
 from django.db import connection, transaction
-from django.utils.timezone import now
+from django.utils.timezone import make_aware, now
 from django.utils.translation import gettext_lazy as _
 
 from pretix.base.i18n import language
 from pretix.base.models import Order, OrderPosition
+from pretix.base.reldate import RelativeDateWrapper
 from pretix.base.services.locking import lock_objects
 from pretix.base.services.orders import OrderError
 from pretix.base.templatetags.money import money_filter
+from pretix.base.timemachine import time_machine_now
 from pretix.multidomain.urlreverse import eventreverse_absolute
 
 from ..models import ResaleOffer
@@ -77,6 +81,32 @@ def resale_item_for(position):
 def resale_open(event, now_dt=None):
     """Whether resale is on for the event and its window is open."""
     return bool(event.settings.resale_enabled) and window_open(event, now_dt or now())
+
+
+def shop_sale_open(event):
+    """Whether pretix's own cart takes orders now: its presale has started,
+    has not ended and the last payment date has not passed (the checks of
+    `CartManager._check_presale_dates`)."""
+    if event.presale_start and time_machine_now() < event.presale_start:
+        return False
+    if event.presale_has_ended:
+        return False
+    if not event.has_subevents:
+        last = event.settings.get('payment_term_last', as_type=RelativeDateWrapper)
+        if last:
+            end = make_aware(
+                datetime.combine(last.datetime(event).date(), time(hour=23, minute=59, second=59)),
+                event.timezone,
+            )
+            if end < time_machine_now():
+                return False
+    return True
+
+
+def page_open(event):
+    """Whether the resale page sells: resale is open and never outlasts the
+    shop's own sale (the cart refuses every add after it)."""
+    return resale_open(event) and shop_sale_open(event)
 
 
 _UNKNOWN = object()
@@ -167,6 +197,14 @@ def _free_places(quotas):
         if available is not None:
             free = available if free is None else min(free, available)
     return free
+
+
+def free_count(resale_item):
+    """How many places of the resale product no cart or order holds: its
+    quota's availability (calls made, "The quota's size"), none without a
+    quota."""
+    free = _free_places(_quotas(resale_item))
+    return 0 if free is None else max(free, 0)
 
 
 def ticket_label(position):

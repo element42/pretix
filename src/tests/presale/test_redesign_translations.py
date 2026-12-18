@@ -37,6 +37,13 @@ from django.utils.translation import trans_real
 
 from .test_redesign_frames import REDESIGNED
 
+# The resale plugin's pages: their texts are translated in the resale build's last task, which empties
+# this set.
+UNTRANSLATED_YET = {
+    "pretixplugins/resale/offer.html",
+    "pretixplugins/resale/page.html",
+}
+
 # Templates the redesigned pages render from Python rather than include.
 RENDERED = {
     "pretixpresale/event/checkout_payment_form_default.html",
@@ -169,7 +176,7 @@ def _template_texts(name, seen, follow=None, root=True):
 def redesign_texts():
     seen = set()
     texts = []
-    for name in sorted(REDESIGNED | RENDERED):
+    for name in sorted((REDESIGNED - UNTRANSLATED_YET) | RENDERED):
         texts.extend(_template_texts(name, seen))
     texts.extend(Text(msgid) for msgid in PYTHON)
     return list(dict.fromkeys(t for t in texts if t.msgid.strip()))
