@@ -41321,3 +41321,68 @@ msgid "{hours} hour"
 msgid_plural "{hours} hours"
 msgstr[0] "{hours} Stunde"
 msgstr[1] "{hours} Stunden"
+
+#: pretix/plugins/resale/placeholders.py
+#, python-brace-format
+msgid "You can only resell your ticket through us, from your order page: {url}"
+msgstr "Sie können Ihr Ticket nur über uns weiterverkaufen, auf Ihrer Bestellseite: {url}"
+
+#: pretix/plugins/resale/signals.py
+msgid "Resale: the ticket was offered for resale."
+msgstr "Weiterverkauf: Das Ticket wurde zum Weiterverkauf angeboten."
+
+#: pretix/plugins/resale/signals.py
+msgid "Resale: the offer was withdrawn."
+msgstr "Weiterverkauf: Das Angebot wurde zurückgezogen."
+
+#: pretix/plugins/resale/signals.py
+msgid "Resale: the ticket was sold."
+msgstr "Weiterverkauf: Das Ticket wurde verkauft."
+
+#: pretix/plugins/resale/signals.py
+msgid "Resale: the seller was refunded."
+msgstr "Weiterverkauf: Der Verkäufer wurde erstattet."
+
+#: pretix/plugins/resale/signals.py
+msgid "Resale: the refund failed."
+msgstr "Weiterverkauf: Die Erstattung ist fehlgeschlagen."
+
+#: pretix/plugins/resale/signals.py
+msgid "Resale: the hand-over failed."
+msgstr "Weiterverkauf: Die Übergabe ist fehlgeschlagen."
+
+#: pretix/plugins/resale/signals.py
+msgid "Resale: the ticket was no longer available, the order was cancelled and the payment refunded."
+msgstr "Weiterverkauf: Das Ticket war nicht mehr verfügbar, die Bestellung wurde storniert und die Zahlung erstattet."
+
+#: pretix/plugins/resale/signals.py
+msgid "Resale: the seller cancelled the order after the ticket was sold."
+msgstr "Weiterverkauf: Der Verkäufer hat die Bestellung storniert, nachdem das Ticket verkauft wurde."
+
+#: pretix/plugins/resale/webhooks.py
+msgid "Resale: ticket sold"
+msgstr "Weiterverkauf: Ticket verkauft"
+
+#: pretix/plugins/resale/webhooks.py
+msgid "Resale: refund failed"
+msgstr "Weiterverkauf: Erstattung fehlgeschlagen"
+
+#: pretix/plugins/resale/webhooks.py
+msgid "Resale: hand-over failed"
+msgstr "Weiterverkauf: Übergabe fehlgeschlagen"
+
+#: pretix/plugins/resale/shredder.py
+msgid "Resale alerts"
+msgstr "Weiterverkauf-Benachrichtigungen"
+
+#: pretix/plugins/resale/shredder.py
+msgid "This will delete all resale alerts of the event, with their email addresses. Resale offers stay, since orders depend on them."
+msgstr "Dadurch werden alle Weiterverkauf-Benachrichtigungen der Veranstaltung mit ihren E-Mail-Adressen gelöscht. Die Weiterverkaufsangebote bleiben bestehen, da Bestellungen von ihnen abhängen."
+
+#: pretix/plugins/resale/signals.py
+msgid "Resale: the ticket was bought through resale."
+msgstr "Weiterverkauf: Das Ticket wurde über den Weiterverkauf gekauft."
+
+#: pretix/plugins/resale/signals.py
+msgid "Resale: a late payment was refunded."
+msgstr "Weiterverkauf: Eine verspätete Zahlung wurde erstattet."

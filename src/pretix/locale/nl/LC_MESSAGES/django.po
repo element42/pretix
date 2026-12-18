@@ -40542,3 +40542,68 @@ msgid "{hours} hour"
 msgid_plural "{hours} hours"
 msgstr[0] "{hours} uur"
 msgstr[1] "{hours} uur"
+
+#: pretix/plugins/resale/placeholders.py
+#, python-brace-format
+msgid "You can only resell your ticket through us, from your order page: {url}"
+msgstr "Je kunt je ticket alleen via ons doorverkopen, vanaf je bestelpagina: {url}"
+
+#: pretix/plugins/resale/signals.py
+msgid "Resale: the ticket was offered for resale."
+msgstr "Doorverkoop: het ticket is te koop aangeboden."
+
+#: pretix/plugins/resale/signals.py
+msgid "Resale: the offer was withdrawn."
+msgstr "Doorverkoop: het aanbod is ingetrokken."
+
+#: pretix/plugins/resale/signals.py
+msgid "Resale: the ticket was sold."
+msgstr "Doorverkoop: het ticket is verkocht."
+
+#: pretix/plugins/resale/signals.py
+msgid "Resale: the seller was refunded."
+msgstr "Doorverkoop: de verkoper heeft zijn geld terug."
+
+#: pretix/plugins/resale/signals.py
+msgid "Resale: the refund failed."
+msgstr "Doorverkoop: de terugbetaling is mislukt."
+
+#: pretix/plugins/resale/signals.py
+msgid "Resale: the hand-over failed."
+msgstr "Doorverkoop: de overdracht is mislukt."
+
+#: pretix/plugins/resale/signals.py
+msgid "Resale: the ticket was no longer available, the order was cancelled and the payment refunded."
+msgstr "Doorverkoop: het ticket was niet meer beschikbaar; de bestelling is geannuleerd en de betaling terugbetaald."
+
+#: pretix/plugins/resale/signals.py
+msgid "Resale: the seller cancelled the order after the ticket was sold."
+msgstr "Doorverkoop: de verkoper heeft de bestelling geannuleerd nadat het ticket was verkocht."
+
+#: pretix/plugins/resale/webhooks.py
+msgid "Resale: ticket sold"
+msgstr "Doorverkoop: ticket verkocht"
+
+#: pretix/plugins/resale/webhooks.py
+msgid "Resale: refund failed"
+msgstr "Doorverkoop: terugbetaling mislukt"
+
+#: pretix/plugins/resale/webhooks.py
+msgid "Resale: hand-over failed"
+msgstr "Doorverkoop: overdracht mislukt"
+
+#: pretix/plugins/resale/shredder.py
+msgid "Resale alerts"
+msgstr "Doorverkoopalerts"
+
+#: pretix/plugins/resale/shredder.py
+msgid "This will delete all resale alerts of the event, with their email addresses. Resale offers stay, since orders depend on them."
+msgstr "Hiermee worden alle doorverkoopalerts van het evenement verwijderd, met hun e-mailadressen. De doorverkoopaanbiedingen blijven bestaan, omdat bestellingen ervan afhangen."
+
+#: pretix/plugins/resale/signals.py
+msgid "Resale: the ticket was bought through resale."
+msgstr "Doorverkoop: het ticket is via doorverkoop gekocht."
+
+#: pretix/plugins/resale/signals.py
+msgid "Resale: a late payment was refunded."
+msgstr "Doorverkoop: een te late betaling is terugbetaald."

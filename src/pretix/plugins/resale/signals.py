@@ -21,17 +21,21 @@
 from django.dispatch import receiver
 from django.utils.translation import gettext_lazy as _
 
+from pretix.api.signals import register_webhook_events
+from pretix.base.logentrytypes import OrderLogEntryType, log_entry_types
 from pretix.base.models import Event
 from pretix.base.notifications import ParametrizedOrderNotificationType
 from pretix.base.signals import (
+    register_data_shredders, register_mail_placeholders,
     register_notification_types, register_sales_channel_types,
 )
 
 from .channels import ResaleSalesChannelType
+from .placeholders import placeholders
+from .shredder import ResaleAlertShredder
+from .webhooks import HANDOVER_FAILED, REFUND_FAILED, webhook_events
 
 PLUGIN = 'pretix.plugins.resale'
-REFUND_FAILED = 'pretix.plugins.resale.refund_failed'
-HANDOVER_FAILED = 'pretix.plugins.resale.handover_failed'
 
 
 @receiver(register_sales_channel_types, dispatch_uid='resale_sales_channel_type')
@@ -57,3 +61,34 @@ def register_notifications(sender, **kwargs):
             _('Resale: the hand-over for order {order.code} failed'),
         ),
     )
+
+
+@receiver(register_mail_placeholders, dispatch_uid='resale_mail_placeholders')
+def register_resale_placeholders(sender, **kwargs):
+    return placeholders()
+
+
+@receiver(register_webhook_events, dispatch_uid='resale_webhooks')
+def register_resale_webhooks(sender, **kwargs):
+    return webhook_events()
+
+
+@receiver(register_data_shredders, dispatch_uid='resale_shredder')
+def register_resale_shredder(sender, **kwargs):
+    return ResaleAlertShredder
+
+
+@log_entry_types.new(PLUGIN + '.offered', _('Resale: the ticket was offered for resale.'))
+@log_entry_types.new(PLUGIN + '.withdrawn', _('Resale: the offer was withdrawn.'))
+@log_entry_types.new(PLUGIN + '.sold', _('Resale: the ticket was sold.'))
+@log_entry_types.new(PLUGIN + '.bought', _('Resale: the ticket was bought through resale.'))
+@log_entry_types.new(PLUGIN + '.late_payment_refunded', _('Resale: a late payment was refunded.'))
+@log_entry_types.new(PLUGIN + '.refunded', _('Resale: the seller was refunded.'))
+@log_entry_types.new(REFUND_FAILED, _('Resale: the refund failed.'))
+@log_entry_types.new(HANDOVER_FAILED, _('Resale: the hand-over failed.'))
+@log_entry_types.new(PLUGIN + '.gone', _('Resale: the ticket was no longer available, the order was cancelled '
+                                         'and the payment refunded.'))
+@log_entry_types.new(PLUGIN + '.seller_cancelled_after_sale',
+                     _('Resale: the seller cancelled the order after the ticket was sold.'))
+class ResaleLogEntryType(OrderLogEntryType):
+    pass
