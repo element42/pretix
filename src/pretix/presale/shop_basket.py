@@ -53,7 +53,8 @@ class BasketLine:
     price_field: Optional[str] = None
     price_input: Optional[Decimal] = None
     max: int = sys.maxsize
-    remove_ids: List[int] = dataclasses.field(default_factory=list)  # a seat's positions, removed by event.cart.remove
+    # a seat's positions, or a line's on a basket without steppers, removed by event.cart.remove
+    remove_ids: List[int] = dataclasses.field(default_factory=list)
     sub: bool = False  # an add-on or a bundled product
     # Free-price groups with different amounts: event.cart.set would give
     # them all one amount, so the line can only be removed.
@@ -85,6 +86,10 @@ class Basket:
     # Payment methods already chosen for the cart, such as a gift card from the
     # voucher pop-up: (name, amount).
     payments: List[Tuple[str, Decimal]] = dataclasses.field(default_factory=list)
+    # Whether its lines have count steppers (event.cart.set, in web). A cart started
+    # in a channel with presale_cart has none, whatever page shows it: event.cart.set
+    # would start a fresh web cart. Its lines are removed through event.cart.remove.
+    steppers: bool = True
 
     @property
     def time_left(self) -> str:
@@ -120,6 +125,17 @@ def _cap_voucher_lines(event, cart_id, settable, vouchers):
             line.max = min(line.max, line.count + left)
 
 
+def _has_steppers(request, cart_id) -> bool:
+    """False for a cart started in a sales channel whose type has presale_cart (its session
+    names the channel; see pretix.presale.views.cart.start_cart_in_sales_channel), on any
+    page, the event page's header in web among them."""
+    identifier = request.session.get('carts', {}).get(cart_id, {}).get('sales_channel')
+    if not identifier:
+        return True
+    channel = request.event.organizer.sales_channels.filter(identifier=identifier).first()
+    return not (channel and channel.type_instance.presale_cart is True)
+
+
 def shop_basket(request, cart) -> Optional[Basket]:
     """The basket of ``CartMixin.get_cart()``, or None while it is empty."""
     groups = cart.get('positions') or []
@@ -128,6 +144,7 @@ def shop_basket(request, cart) -> Optional[Basket]:
     net = request.event.settings.display_net_prices
     lines: List[BasketLine] = []
     settable = {}
+    steppers = _has_steppers(request, groups[0].cart_id)
     vouchers = {}
     for pos in groups:
         total = pos.net_total if net else pos.total
@@ -144,6 +161,8 @@ def shop_basket(request, cart) -> Optional[Basket]:
         key = (pos.item_id, pos.variation_id, code.lower(), pos.subevent_id)
         if key in settable:
             line = settable[key]
+            if not steppers:
+                line.remove_ids.append(pos.pk)
             line.count += pos.count
             line.total += total
             line.mixed_price = line.mixed_price or line.price_input != pos.custom_price_input
@@ -157,6 +176,8 @@ def shop_basket(request, cart) -> Optional[Basket]:
             price_input=pos.custom_price_input,
             max=_max_per_order(request, pos.item),
         )
+        if not steppers:
+            line.remove_ids.append(pos.pk)
         settable[key] = line
         lines.append(line)
     _cap_voucher_lines(request.event, groups[0].cart_id, settable, vouchers)
@@ -166,6 +187,7 @@ def shop_basket(request, cart) -> Optional[Basket]:
         lines=lines, fees=fees, total=cart['total'], net_total=cart['net_total'], tax_total=cart['tax_total'],
         count=cart['itemcount'], seconds_left=left, expires=cart.get('first_expiry'),
         payments=[(p['provider_name'], p['payment_amount']) for p in cart.get('current_selected_payments', [])],
+        steppers=steppers,
     )
 
 
