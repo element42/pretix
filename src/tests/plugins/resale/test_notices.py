@@ -95,7 +95,8 @@ def test_placeholder_empty_when_off(event, order):
 def test_log_entries_display(event, order):
     shown = {}
     for action in ('offered', 'withdrawn', 'sold', 'refunded', 'refund_failed', 'handover_failed', 'gone',
-                   'seller_cancelled_after_sale', 'bought', 'late_payment_refunded', 'refund_retried'):
+                   'seller_cancelled_after_sale', 'bought', 'late_payment_refunded', 'refund_retried',
+                   'late_payment_left'):
         with translation.override('en'):
             shown[action] = str(order.log_action(PLUGIN + '.' + action).display())
     assert shown['offered'] == 'Resale: the ticket was offered for resale.'
