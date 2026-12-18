@@ -44,7 +44,7 @@ from pretix.control.views.event import EventSettingsViewMixin
 from pretix.multidomain.urlreverse import eventreverse
 from pretix.presale.views import EventViewMixin
 from pretix.presale.views.cart import (
-    _start_fresh_cart, cart_sales_channel_identifier, get_or_create_cart_id,
+    cart_sales_channel_identifier, create_empty_cart_id, get_or_create_cart_id,
     start_cart_in_sales_channel,
 )
 from pretix.presale.views.order import OrderDetailMixin
@@ -307,6 +307,6 @@ class ResaleAddView(_ResaleMixin, View):
             manager.commit()
         except (CartError, LockTimeoutException) as e:
             # The old cart is gone: do not leave the visitor in the resale channel.
-            _start_fresh_cart(request)
+            create_empty_cart_id(request)
             return self._back(error_messages['busy'] if isinstance(e, LockTimeoutException) else str(e))
         return redirect(eventreverse(event, 'presale:event.checkout.start'))

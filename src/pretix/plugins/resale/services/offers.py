@@ -84,9 +84,11 @@ def resale_open(event, now_dt=None):
 
 
 def shop_sale_open(event):
-    """Whether pretix's own cart still takes orders: its presale has not
-    ended and the last payment date has not passed (the checks of
+    """Whether pretix's own cart takes orders now: its presale has started,
+    has not ended and the last payment date has not passed (the checks of
     `CartManager._check_presale_dates`)."""
+    if event.presale_start and time_machine_now() < event.presale_start:
+        return False
     if event.presale_has_ended:
         return False
     if not event.has_subevents:

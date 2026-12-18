@@ -455,3 +455,21 @@ def test_no_notice_on_a_resale_cart(client, event, ticket, resale_item):
     client.post(ADD, {'item': resale_item.pk})
     assert CartPosition.objects.filter(item=resale_item).count() == 1
     assert NOTICE not in text(client.get(PAGE))
+
+
+@pytest.mark.django_db
+def test_closed_before_the_shops_sale_starts(client, event, ticket, resale_item):
+    make_offers(event, ticket, 1)
+    client.post('/dummy/dummy/cart/add', {'item_%d' % ticket.pk: '1'}, follow=True)
+    web_cart = current_cart(client, event)[0]
+    event.presale_start = now() + timedelta(hours=1)
+    event.save()
+    event.settings.resale_starts = now() - timedelta(days=1)
+    r = client.get(PAGE)
+    assert r.status_code == 200
+    assert CLOSED in text(r)
+    assert soup(r).select('.ticket') == []
+    client.post(ADD, {'item': resale_item.pk})
+    assert current_cart(client, event)[0] == web_cart
+    assert not CartPosition.objects.filter(item=resale_item).exists()
+    assert soup(client.get('/dummy/dummy/')).select_one('a[href="%s"]' % PAGE) is None
