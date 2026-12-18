@@ -1,0 +1,105 @@
+#
+# This file is part of Element42's modified version of pretix (Community Edition).
+#
+# Copyright (C) 2026 Element42
+#
+# This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General
+# Public License as published by the Free Software Foundation in version 3 of the License.
+#
+# ADDITIONAL TERMS APPLY: Pursuant to Section 7 of the GNU Affero General Public License, additional terms are
+# applicable granting you additional permissions and placing additional restrictions on your usage of this software.
+# Please refer to the pretix LICENSE file to obtain the full terms applicable to this work. If you did not receive
+# this file, see <https://pretix.eu/about/en/license>.
+#
+# This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+# warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Affero General Public License for more
+# details.
+#
+# You should have received a copy of the GNU Affero General Public License along with this program.  If not, see
+# <https://www.gnu.org/licenses/>.
+#
+from django.db import models
+from django.db.models import Q
+from django.utils.crypto import get_random_string
+from django.utils.translation import gettext_lazy as _
+from django_scopes import ScopedManager
+
+from pretix.base.models import Event, Item, OrderPosition
+
+
+class ResaleOffer(models.Model):
+    """A ticket its holder offers for resale, from the offer to the refund.
+
+    At most one offer per ticket is open (`offered`) at a time; a withdrawn
+    offer stays as a record, and the ticket may be offered again."""
+    STATE_OFFERED = 'offered'
+    STATE_WITHDRAWN = 'withdrawn'
+    STATE_SOLD = 'sold'
+    STATE_REFUNDING = 'refunding'
+    STATE_REFUNDED = 'refunded'
+    STATE_REFUND_FAILED = 'refund_failed'
+    STATE_CHOICES = (
+        (STATE_OFFERED, _('Offered for resale')),
+        (STATE_WITHDRAWN, _('Withdrawn')),
+        (STATE_SOLD, _('Resold')),
+        (STATE_REFUNDING, _('Refund in progress')),
+        (STATE_REFUNDED, _('Refunded')),
+        (STATE_REFUND_FAILED, _('Refund failed')),
+    )
+
+    event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name='resale_offers')
+    position = models.ForeignKey(OrderPosition, on_delete=models.CASCADE, related_name='resale_offers')
+    # The resale product the ticket is sold as; PROTECT, as an order
+    # position's product is.
+    resale_item = models.ForeignKey(Item, on_delete=models.PROTECT, related_name='+')
+    state = models.CharField(max_length=20, choices=STATE_CHOICES, default=STATE_OFFERED)
+    created = models.DateTimeField(auto_now_add=True)
+    # What the seller gets back: the ticket's price minus the resale charge,
+    # fixed when the ticket is offered.
+    refund_amount = models.DecimalField(max_digits=13, decimal_places=2)
+    sold_at = models.DateTimeField(null=True)
+    buyer_position = models.ForeignKey(OrderPosition, null=True, on_delete=models.SET_NULL, related_name='+')
+    refund_due = models.DateTimeField(null=True)
+    refunded_at = models.DateTimeField(null=True)
+
+    objects = ScopedManager(organizer='event__organizer')
+
+    class Meta:
+        ordering = ('created', 'pk')
+        constraints = [
+            models.UniqueConstraint(
+                fields=['position'], condition=Q(state='offered'), name='resale_one_open_offer_per_position',
+            ),
+        ]
+
+
+def generate_token():
+    return get_random_string(40)
+
+
+class ResaleAlert(models.Model):
+    """An address that hears when a ticket of the chosen resale products is
+    offered: one per event and address, stopped through its token."""
+    event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name='resale_alerts')
+    email = models.EmailField(max_length=254)
+    locale = models.CharField(max_length=50)
+    token = models.CharField(max_length=40, unique=True, default=generate_token)
+    created = models.DateTimeField(auto_now_add=True)
+    items = models.ManyToManyField(Item, related_name='+')
+
+    objects = ScopedManager(organizer='event__organizer')
+
+    class Meta:
+        ordering = ('created', 'pk')
+        constraints = [
+            models.UniqueConstraint(fields=['event', 'email'], name='resale_alert_unique_event_email'),
+        ]
+
+    @staticmethod
+    def normalize_email(email):
+        """The form an address is stored and looked up in."""
+        return email.strip().lower()
+
+    def save(self, *args, **kwargs):
+        self.email = self.normalize_email(self.email)
+        super().save(*args, **kwargs)
