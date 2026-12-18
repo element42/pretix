@@ -65,6 +65,35 @@ from pretix.presale.signals import process_request, process_response
 
 SessionStore = import_module(settings.SESSION_ENGINE).SessionStore
 
+# The pages that act on the visitor's current cart. They run in the sales
+# channel the cart was started in; every other page of the shop runs in "web".
+# Adding to the cart (event.cart.add, .set and .create) stays in "web" and, on
+# a cart started in another channel, first starts a fresh "web" cart.
+CART_URL_NAMES = {
+    'event.cart.page', 'event.cart.remove', 'event.cart.voucher', 'event.cart.clear', 'event.cart.extend',
+    'event.cart.download.answer', 'event.checkout.start', 'event.checkout',
+}
+
+
+def get_presale_sales_channel(request, url_name):
+    """
+    The sales channel a shop page runs in: ``web``, or on the cart and checkout
+    pages (``CART_URL_NAMES``) the channel the visitor's current cart was started
+    in, if its type allows that (``SalesChannelType.presale_cart``; see
+    ``pretix.presale.views.cart.start_cart_in_sales_channel``).
+    """
+    # The environ lookup is only relevant during unit testing
+    if 'PRETIX_SALES_CHANNEL' in request.environ:
+        return request.organizer.sales_channels.get(identifier=request.environ['PRETIX_SALES_CHANNEL'])
+    if url_name in CART_URL_NAMES and getattr(request, 'event', None):
+        from pretix.presale.views.cart import cart_sales_channel_identifier
+        identifier = cart_sales_channel_identifier(request)
+        if identifier:
+            channel = request.organizer.sales_channels.filter(identifier=identifier).first()
+            if channel and channel.type_instance.presale_cart:
+                return channel
+    return request.organizer.sales_channels.get(identifier='web')
+
 
 def get_customer(request):
     if not hasattr(request, '_cached_customer'):
@@ -447,9 +476,8 @@ def _event_view(function=None, require_live=True, require_plugin=None):
                 with scope(organizer=getattr(request, 'organizer', None)), \
                      time_machine_now_assigned_from_request(request):
                     if not hasattr(request, 'sales_channel') and hasattr(request, 'organizer'):
-                        # The environ lookup is only relevant during unit testing
-                        request.sales_channel = request.organizer.sales_channels.get(
-                            identifier=request.environ.get('PRETIX_SALES_CHANNEL', 'web')
+                        request.sales_channel = get_presale_sales_channel(
+                            request, getattr(request.resolver_match, 'url_name', None)
                         )
 
                     response = func(request=request, *args, **kwargs)

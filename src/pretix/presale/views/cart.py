@@ -498,6 +498,51 @@ def cart_session(request, create=True):
     return request.session['carts'][cart_id]
 
 
+def _start_fresh_cart(request):
+    """Empties the visitor's current cart for this event and gives them a new, empty one."""
+    previous = get_or_create_cart_id(request, create=False)
+    if previous:
+        positions = CartPosition.objects.filter(event=request.event, cart_id=previous)
+        positions.filter(addon_to__isnull=False).delete()
+        positions.delete()
+    cart_id = create_empty_cart_id(request)
+    request.session.modified = True
+    return cart_id
+
+
+def start_cart_in_sales_channel(request, sales_channel):
+    """
+    Gives the visitor a new, empty cart for this event in ``sales_channel``, whose type must allow it
+    (``SalesChannelType.presale_cart``), and makes it their current cart. Their previous cart for this
+    event is emptied. The shop's cart and checkout pages then run in ``sales_channel`` (see
+    ``pretix.presale.utils.get_presale_sales_channel``). Returns the new cart's ID.
+    """
+    if not sales_channel.type_instance.presale_cart:
+        raise ValueError(f'Sales channel {sales_channel.identifier} cannot hold a shop cart.')
+    cart_id = _start_fresh_cart(request)
+    request.session['carts'][cart_id]['sales_channel'] = sales_channel.identifier
+    return cart_id
+
+
+def cart_sales_channel_identifier(request):
+    """The sales channel the visitor's current cart was started in, or ``None`` for ``web``."""
+    cart_id = get_or_create_cart_id(request, create=False)
+    if not cart_id:
+        return None
+    return request.session['carts'][cart_id].get('sales_channel')
+
+
+def _leave_channel_cart(request):
+    """
+    A change to the cart from a page in ``web`` (adding or setting products, or creating a cart) on a
+    cart started in another sales channel first starts a fresh ``web`` cart, so that no cart, and no
+    order, mixes channels.
+    """
+    identifier = cart_sales_channel_identifier(request)
+    if identifier and identifier != request.sales_channel.identifier:
+        _start_fresh_cart(request)
+
+
 @method_decorator(allow_frame_if_namespaced, 'dispatch')
 class CartApplyVoucher(EventViewMixin, CartActionMixin, AsyncAction, View):
     task = apply_voucher
@@ -623,6 +668,7 @@ class CartClear(EventViewMixin, CartActionMixin, AsyncAction, View):
 class CartCreate(EventViewMixin, CartActionMixin, View):
     def get(self, request, *args, **kwargs):
         if 'ajax' in self.request.GET:
+            _leave_channel_cart(request)
             cart_id = get_or_create_cart_id(self.request, create=True)
             return JsonResponse({
                 'cart_id': cart_id,
@@ -692,6 +738,7 @@ class CartAdd(EventViewMixin, CartActionMixin, AsyncAction, View):
         if not request.event.all_sales_channels and request.sales_channel.identifier not in (s.identifier for s in request.event.limit_sales_channels.all()):
             raise Http404(_('Tickets for this event cannot be purchased on this sales channel.'))
 
+        _leave_channel_cart(request)
         cart_id = get_or_create_cart_id(self.request)
         if "widget_data" in request.POST:
             try:

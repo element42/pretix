@@ -1,0 +1,282 @@
+#
+# This file is part of pretix (Community Edition).
+#
+# Copyright (C) 2014-2020  Raphael Michel and contributors
+# Copyright (C) 2020-today pretix GmbH and contributors
+#
+# This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General
+# Public License as published by the Free Software Foundation in version 3 of the License.
+#
+# ADDITIONAL TERMS APPLY: Pursuant to Section 7 of the GNU Affero General Public License, additional terms are
+# applicable granting you additional permissions and placing additional restrictions on your usage of this software.
+# Please refer to the pretix LICENSE file to obtain the full terms applicable to this work. If you did not receive
+# this file, see <https://pretix.eu/about/en/license>.
+#
+# This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+# warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Affero General Public License for more
+# details.
+#
+# You should have received a copy of the GNU Affero General Public License along with this program.  If not, see
+# <https://www.gnu.org/licenses/>.
+#
+"""A shop page may start a visitor's cart in another sales channel, whose type
+allows it (``SalesChannelType.presale_cart``). The cart and checkout pages then
+run in that channel and the order is placed in it; every other shop page stays
+in ``web``, and a ``web`` cart change on such a cart starts a fresh ``web``
+cart."""
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from django.test import RequestFactory
+from django.utils.timezone import now
+from django_scopes import scopes_disabled
+
+from pretix.base import channels
+from pretix.base.channels import SalesChannelType
+from pretix.base.models import (
+    CartPosition, Event, Item, Order, OrderPosition, Organizer, Quota,
+)
+from pretix.base.signals import register_sales_channel_types
+from pretix.presale.utils import CART_URL_NAMES, get_presale_sales_channel
+from pretix.presale.views.cart import (
+    cart_sales_channel_identifier, start_cart_in_sales_channel,
+)
+
+
+class CartChannelType(SalesChannelType):
+    identifier = 'test'
+    verbose_name = 'Test'
+    presale_cart = True
+
+
+class NoCartChannelType(SalesChannelType):
+    identifier = 'nocart'
+    verbose_name = 'No cart'
+
+
+def _register_test_channel_types(sender, **kwargs):
+    return [CartChannelType(), NoCartChannelType()]
+
+
+@pytest.fixture
+def channel_types():
+    # get_all_sales_channel_types caches the registered types.
+    channels._ALL_CHANNEL_TYPES = None
+    register_sales_channel_types.connect(_register_test_channel_types, dispatch_uid='test_cart_sales_channel')
+    yield
+    register_sales_channel_types.disconnect(dispatch_uid='test_cart_sales_channel')
+    channels._ALL_CHANNEL_TYPES = None
+
+
+@pytest.fixture
+def organizer(channel_types):
+    return Organizer.objects.create(name='Dummy', slug='dummy', plugins='pretix.plugins.banktransfer')
+
+
+@pytest.fixture
+def event(organizer):
+    event = Event.objects.create(
+        organizer=organizer, name='Dummy', slug='dummy', live=True,
+        date_from=datetime(now().year + 1, 12, 26, tzinfo=timezone.utc),
+        plugins='pretix.plugins.banktransfer',
+    )
+    event.settings.set('timezone', 'UTC')
+    event.settings.set('attendee_names_asked', False)
+    event.settings.set('payment_banktransfer__enabled', True)
+    event.settings.set('payment_banktransfer__restrict_to_sales_channels', ['web', 'test'])
+    return event
+
+
+def _product(event, name, channel):
+    item = Item.objects.create(event=event, name=name, default_price=23, admission=True, all_sales_channels=False)
+    item.limit_sales_channels.add(event.organizer.sales_channels.get(identifier=channel))
+    quota = Quota.objects.create(event=event, name=name, size=10)
+    quota.items.add(item)
+    return item
+
+
+@pytest.fixture
+def web_product(event):
+    return _product(event, 'Ticket', 'web')
+
+
+@pytest.fixture
+def channel_product(event):
+    return _product(event, 'Channel ticket', 'test')
+
+
+def _request(client, event):
+    """A request in the client's session, as the shop's views see it."""
+    request = RequestFactory().get('/')
+    request.session = client.session
+    request.organizer = event.organizer
+    request.event = event
+    request.resolver_match = None
+    return request
+
+
+def _start_channel_cart(client, event, identifier='test'):
+    request = _request(client, event)
+    with scopes_disabled():
+        channel = event.organizer.sales_channels.get(identifier=identifier)
+        cart_id = start_cart_in_sales_channel(request, channel)
+    request.session.save()
+    return cart_id
+
+
+def _current_cart_id(client, event):
+    return client.session.get('current_cart_event_{}'.format(event.pk))
+
+
+def _add_position(event, cart_id, item):
+    return CartPosition.objects.create(
+        event=event, cart_id=cart_id, item=item, price=23, expires=now() + timedelta(minutes=10)
+    )
+
+
+def _place_order(client, event):
+    session = client.session
+    cart = session['carts'][session['current_cart_event_{}'.format(event.pk)]]
+    cart['email'] = 'buyer@example.org'
+    session.save()
+    # The pay step chooses the method and places the order in one post.
+    response = client.post('/dummy/dummy/checkout/payment/', {
+        'payment': 'banktransfer', 'place_order': '1', 'shown_total': '23.00',
+    })
+    assert response.status_code == 302, response.content.decode()[-3000:]
+    assert '/order/' in response['Location'], response['Location']
+    return response
+
+
+@pytest.mark.django_db
+def test_shop_pages_run_in_web_by_default(client, event):
+    client.get('/dummy/dummy/')
+    request = _request(client, event)
+    with scopes_disabled():
+        for url_name in CART_URL_NAMES | {'event.index', 'event.cart.add'}:
+            assert get_presale_sales_channel(request, url_name).identifier == 'web'
+        assert cart_sales_channel_identifier(request) is None
+    response = client.get('/dummy/dummy/cart/')
+    assert response.wsgi_request.sales_channel.identifier == 'web'
+
+
+@pytest.mark.django_db
+def test_cart_and_checkout_run_in_the_carts_channel(client, event):
+    _start_channel_cart(client, event)
+    assert CART_URL_NAMES == {
+        'event.cart.page', 'event.cart.remove', 'event.cart.voucher', 'event.cart.clear', 'event.cart.extend',
+        'event.cart.download.answer', 'event.checkout.start', 'event.checkout',
+    }
+    request = _request(client, event)
+    with scopes_disabled():
+        assert cart_sales_channel_identifier(request) == 'test'
+        for url_name in CART_URL_NAMES:
+            assert get_presale_sales_channel(request, url_name).identifier == 'test', url_name
+    response = client.get('/dummy/dummy/cart/')
+    assert response.wsgi_request.sales_channel.identifier == 'test'
+
+
+@pytest.mark.django_db
+def test_event_index_stays_in_web_with_a_channel_cart(client, event):
+    _start_channel_cart(client, event)
+    request = _request(client, event)
+    with scopes_disabled():
+        for url_name in ('event.index', 'event.cart.add', 'event.cart.set', 'event.cart.create'):
+            assert get_presale_sales_channel(request, url_name).identifier == 'web', url_name
+    response = client.get('/dummy/dummy/')
+    assert response.wsgi_request.sales_channel.identifier == 'web'
+
+
+@pytest.mark.django_db
+def test_channel_without_presale_cart_is_refused(client, event):
+    client.get('/dummy/dummy/')
+    with pytest.raises(ValueError):
+        _start_channel_cart(client, event, identifier='nocart')
+    with pytest.raises(ValueError):
+        _start_channel_cart(client, event, identifier='web')
+
+
+@pytest.mark.django_db
+def test_order_is_placed_in_the_carts_channel(client, event, channel_product):
+    cart_id = _start_channel_cart(client, event)
+    with scopes_disabled():
+        _add_position(event, cart_id, channel_product)
+    _place_order(client, event)
+    with scopes_disabled():
+        order = Order.objects.get()
+        assert order.sales_channel.identifier == 'test'
+        assert [p.item for p in order.positions.all()] == [channel_product]
+        assert not CartPosition.objects.filter(cart_id=cart_id).exists()
+
+
+@pytest.mark.django_db
+def test_starting_a_channel_cart_empties_the_previous_cart(client, event, web_product):
+    client.post('/dummy/dummy/cart/add', {'item_%d' % web_product.pk: '1'}, follow=True)
+    previous = _current_cart_id(client, event)
+    with scopes_disabled():
+        assert CartPosition.objects.filter(cart_id=previous).count() == 1
+    cart_id = _start_channel_cart(client, event)
+    assert cart_id != previous
+    assert _current_cart_id(client, event) == cart_id
+    assert previous not in client.session['carts']
+    assert client.session['carts'][cart_id]['sales_channel'] == 'test'
+    with scopes_disabled():
+        assert not CartPosition.objects.filter(cart_id=previous).exists()
+
+
+@pytest.mark.django_db
+def test_environ_override_still_wins_in_tests(client, event):
+    _start_channel_cart(client, event)
+    response = client.get('/dummy/dummy/cart/', PRETIX_SALES_CHANNEL='nocart')
+    assert response.wsgi_request.sales_channel.identifier == 'nocart'
+    response = client.get('/dummy/dummy/', PRETIX_SALES_CHANNEL='test')
+    assert response.wsgi_request.sales_channel.identifier == 'test'
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('action', ['add', 'set'])
+def test_web_add_on_a_channel_cart_starts_a_web_cart(client, event, web_product, channel_product, action):
+    channel_cart = _start_channel_cart(client, event)
+    with scopes_disabled():
+        _add_position(event, channel_cart, channel_product)
+    client.post('/dummy/dummy/cart/%s' % action, {'item_%d' % web_product.pk: '1'}, follow=True)
+    web_cart = _current_cart_id(client, event)
+    assert web_cart != channel_cart
+    assert channel_cart not in client.session['carts']
+    assert 'sales_channel' not in client.session['carts'][web_cart]
+    with scopes_disabled():
+        assert not CartPosition.objects.filter(cart_id=channel_cart).exists()
+        assert [p.item for p in CartPosition.objects.filter(cart_id=web_cart)] == [web_product]
+    response = client.get('/dummy/dummy/cart/')
+    assert response.wsgi_request.sales_channel.identifier == 'web'
+
+
+@pytest.mark.django_db
+def test_web_create_on_a_channel_cart_starts_a_web_cart(client, event, channel_product):
+    channel_cart = _start_channel_cart(client, event)
+    with scopes_disabled():
+        _add_position(event, channel_cart, channel_product)
+    namespace = 'a' * 16
+    session = client.session
+    session['current_cart_event_{}_{}'.format(event.pk, namespace)] = channel_cart
+    session.save()
+    response = client.get('/dummy/dummy/w/%s/cart/create?ajax=1' % namespace)
+    web_cart = response.json()['cart_id']
+    assert web_cart != channel_cart
+    assert 'sales_channel' not in client.session['carts'][web_cart]
+    with scopes_disabled():
+        assert not CartPosition.objects.filter(cart_id=channel_cart).exists()
+
+
+@pytest.mark.django_db
+def test_channel_order_never_holds_a_web_product(client, event, web_product, channel_product):
+    channel_cart = _start_channel_cart(client, event)
+    with scopes_disabled():
+        _add_position(event, channel_cart, channel_product)
+    client.post('/dummy/dummy/cart/add', {'item_%d' % web_product.pk: '1'}, follow=True)
+    _place_order(client, event)
+    with scopes_disabled():
+        assert not OrderPosition.objects.filter(order__sales_channel__identifier='test').exists()
+        order = Order.objects.get()
+        assert order.sales_channel.identifier == 'web'
+        assert [p.item for p in order.positions.all()] == [web_product]
