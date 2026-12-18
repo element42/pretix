@@ -30,10 +30,12 @@ from django_scopes import scope, scopes_disabled
 from pretix.base.channels import get_all_sales_channel_types
 from pretix.base.models import Event, Order, OrderPosition, Organizer
 from pretix.base.notifications import get_all_notification_types
-from pretix.plugins.resale.channels import ensure_channel
+from pretix.plugins.resale.channels import (
+    ResaleSalesChannelType, ensure_channel,
+)
 from pretix.plugins.resale.models import ResaleAlert, ResaleOffer
 from pretix.plugins.resale.settings import (
-    resale_item_ids, resale_map, turn_on, window, window_open,
+    MAIL_OFFERED, resale_item_ids, resale_map, turn_on, window, window_open,
 )
 
 PLUGIN = 'pretix.plugins.resale'
@@ -206,7 +208,7 @@ def test_enabling_the_plugin_creates_the_resale_channel_once(organizer):
 
 
 @pytest.mark.django_db
-def test_resale_channel_refuses_late_payments(event, organizer, ticket):
+def test_resale_channel_refuses_late_payments(event, organizer, ticket, monkeypatch):
     t = get_all_sales_channel_types()['resale']
     assert t.accept_late_payments is False
     assert t.presale_cart is True
@@ -215,10 +217,41 @@ def test_resale_channel_refuses_late_payments(event, organizer, ticket):
 
     # The fixture's event has the plugin from its creation, without the hook.
     assert ensure_channel(organizer) == ensure_channel(organizer)
+    # The ticket has room, so the expiry is the only reason to refuse.
+    event.quotas.create(name='Tickets', size=10).items.add(ticket)
     event.settings.payment_term_accept_late = True
     order = _order(event, 'LATE', channel='resale', status=Order.STATUS_EXPIRED)
     OrderPosition.objects.create(order=order, item=ticket, price=Decimal('25.00'))
-    assert order._can_be_paid() is not True
+    assert str(order._can_be_paid()) == (
+        'The payment can not be accepted as the order is expired and you configured that no late '
+        'payments should be accepted in the payment settings.'
+    )
+
+    # A channel that keeps the event's setting would accept it.
+    monkeypatch.setattr(ResaleSalesChannelType, 'accept_late_payments', None)
+    assert order._can_be_paid() is True
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('raw', ['not json', '[1]', '"{}"', 'null'])
+def test_resale_map_that_is_not_an_object_is_empty(event, raw):
+    event.settings.resale_map = raw
+    assert resale_map(event) == {}
+    assert resale_item_ids(event) == set()
+
+
+@pytest.mark.django_db
+def test_resale_map_drops_entries_that_are_not_ids(event, ticket, resale_item):
+    event.settings.resale_map = json.dumps({'x': 1, '2': None, str(ticket.pk): resale_item.pk, '7': 'y'})
+    assert resale_map(event) == {ticket.pk: resale_item.pk, resale_item.pk: resale_item.pk}
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('language', ['en', 'nl', 'de'])
+def test_offered_email_names_the_amount_and_when_it_is_refunded(language):
+    text = MAIL_OFFERED[1].localize(language)
+    assert '{refund_amount}' in text
+    assert '{refund_days}' in text
 
 
 @pytest.mark.django_db

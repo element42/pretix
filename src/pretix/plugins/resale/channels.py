@@ -49,7 +49,7 @@ def ensure_channel(organizer):
     channel = organizer.sales_channels.filter(identifier=IDENTIFIER).first()
     if channel is None:
         last = organizer.sales_channels.aggregate(m=Max('position'))['m']
-        channel, created = organizer.sales_channels.get_or_create(
+        channel, _created = organizer.sales_channels.get_or_create(
             identifier=IDENTIFIER,
             defaults={
                 'label': LazyI18nString.from_gettext(ResaleSalesChannelType.verbose_name),

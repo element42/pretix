@@ -52,15 +52,16 @@ def _text(text):
 
 # The plugin's emails, as (subject, text): fixed texts in the shop's
 # languages, not settings. Placeholders: {event} and {code} (the order) in
-# each; {ticket}, {refund_amount}, {refund_date} and {url} (the order page)
-# for the seller; {items}, {url} (the resale page) and {stop_url} for an
+# each; {ticket}, {refund_amount}, {refund_days} (resale_grace_days, in the
+# offered email), {refund_date} and {url} (the order page) for the seller; {items}, {url} (the resale page) and {stop_url} for an
 # alert; {amount} for a buyer whose ticket was gone.
 MAIL_OFFERED = (
     _text('Your ticket for {event} is offered for resale'),
     _text(
         'Hello,\n\n'
         'Your ticket {ticket} of order {code} for {event} is now offered for resale. '
-        'It stays valid until someone buys it. Once it is sold, we refund {refund_amount}.\n\n'
+        'It stays valid until someone buys it. Once it is sold, we refund {refund_amount}, '
+        '{refund_days} days after the sale.\n\n'
         'You can withdraw the offer on your order page until it is sold:\n\n'
         '{url}\n\n'
         'Best regards'
