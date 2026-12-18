@@ -40607,3 +40607,125 @@ msgstr "Doorverkoop: het ticket is via doorverkoop gekocht."
 #: pretix/plugins/resale/signals.py
 msgid "Resale: a late payment was refunded."
 msgstr "Doorverkoop: een te late betaling is terugbetaald."
+
+#: pretix/plugins/resale/signals.py
+msgid "Resale"
+msgstr "Doorverkoop"
+
+#: pretix/plugins/resale/forms.py
+msgid "Enable resale"
+msgstr "Doorverkoop inschakelen"
+
+#: pretix/plugins/resale/forms.py
+msgid "Ticket holders can offer their tickets for resale on the resale page of the event."
+msgstr "Tickethouders kunnen hun tickets te koop aanbieden op de doorverkooppagina van het evenement."
+
+#: pretix/plugins/resale/forms.py
+msgid "Resale starts"
+msgstr "Doorverkoop begint"
+
+#: pretix/plugins/resale/forms.py
+msgid "Empty: when the sale starts, or from now when it has no start."
+msgstr "Leeg: bij de start van de verkoop, of vanaf nu als die geen start heeft."
+
+#: pretix/plugins/resale/forms.py
+msgid "Resale ends"
+msgstr "Doorverkoop eindigt"
+
+#: pretix/plugins/resale/forms.py
+msgid "Empty: when the event ends, or when it starts when it has no end."
+msgstr "Leeg: als het evenement eindigt, of als het begint wanneer het geen einde heeft."
+
+#: pretix/plugins/resale/forms.py
+msgctxt "settings label"
+msgid "Resale charge"
+msgstr "Doorverkoopkosten"
+
+#: pretix/plugins/resale/signals.py
+msgid "Resale charge"
+msgstr "doorverkoopkosten"
+
+#: pretix/plugins/resale/forms.py
+msgid "What the seller's refund is short of the price: the buyer pays the price, the seller gets it back less this charge."
+msgstr "Waarmee de terugbetaling aan de verkoper onder de prijs blijft: de koper betaalt de prijs, de verkoper krijgt die terug min deze kosten."
+
+#: pretix/plugins/resale/forms.py
+msgid "Tax rule of the charge"
+msgstr "Belastingregel van de kosten"
+
+#: pretix/plugins/resale/forms.py
+msgid "Empty: the event's default tax rule."
+msgstr "Leeg: de standaard belastingregel van het evenement."
+
+#: pretix/plugins/resale/forms.py
+msgid "The event's default tax rule"
+msgstr "De standaard belastingregel van het evenement"
+
+#: pretix/plugins/resale/forms.py
+msgid "Days until the refund"
+msgstr "Dagen tot de terugbetaling"
+
+#: pretix/plugins/resale/forms.py
+msgid "The seller is refunded this many days after the sale."
+msgstr "De verkoper krijgt zoveel dagen na de verkoop zijn geld terug."
+
+#: pretix/plugins/resale/forms.py
+#, python-brace-format
+msgid "{product} must be sold only in the resale channel."
+msgstr "{product} mag alleen in het doorverkoopkanaal worden verkocht."
+
+#: pretix/plugins/resale/forms.py
+#, python-brace-format
+msgid "{product} needs a quota of its own, used by no other product."
+msgstr "{product} heeft een eigen quotum nodig, dat geen ander product gebruikt."
+
+#: pretix/plugins/resale/forms.py
+#, python-brace-format
+msgid "{ticket} is taken by two resale products."
+msgstr "{ticket} is aan twee doorverkoopproducten gekoppeld."
+
+#: pretix/plugins/resale/forms.py
+msgid "The resale window must end after it starts."
+msgstr "De doorverkoopperiode moet eindigen na haar begin."
+
+#: pretix/plugins/resale/forms.py
+msgid "No active payment method is offered in the resale channel. Allow the resale channel in a payment method's settings first."
+msgstr "Er is geen actieve betaalmethode beschikbaar in het doorverkoopkanaal. Sta het doorverkoopkanaal eerst toe in de instellingen van een betaalmethode."
+
+#: pretix/plugins/resale/forms.py
+msgid "The event is not sold in the resale channel."
+msgstr "Het evenement wordt niet verkocht in het doorverkoopkanaal."
+
+#: pretix/plugins/resale/views.py
+#, python-brace-format
+msgid "The order placed and order paid emails do not contain {resale_note}."
+msgstr "De e-mails bij een geplaatste en een betaalde bestelling bevatten {resale_note} niet."
+
+#: pretix/plugins/resale/views.py
+msgid "Unpaid resale orders hold a ticket until they expire. Set the payment term in minutes and turn on automatic expiry."
+msgstr "Onbetaalde doorverkoopbestellingen houden een ticket vast tot ze verlopen. Stel de betalingstermijn in minuten in en zet het automatisch laten verlopen aan."
+
+#: pretix/plugins/resale/views.py
+#, python-brace-format
+msgid "Check-in list {list} does not include {product}."
+msgstr "Check-in-lijst {list} bevat {product} niet."
+
+#: pretix/plugins/resale/templates/pretixplugins/resale/settings.html
+msgid "Each resale product stands for the ticket types you tick under it. When a ticket holder offers such a ticket, the resale product gains a place for sale."
+msgstr "Elk doorverkoopproduct staat voor de tickettypen die u eronder aanvinkt. Biedt een tickethouder zo'n ticket aan, dan krijgt het doorverkoopproduct een plaats om te verkopen."
+
+#: pretix/plugins/resale/templates/pretixplugins/resale/settings.html
+msgid "Check before you sell:"
+msgstr "Controleer dit voordat u verkoopt:"
+
+#: pretix/plugins/resale/templates/pretixplugins/resale/settings.html
+msgid "Resale products"
+msgstr "Doorverkoopproducten"
+
+#: pretix/plugins/resale/templates/pretixplugins/resale/settings.html
+msgid "No product is sold in the resale channel. Create a product, sell it only in the resale channel and give it a quota of its own."
+msgstr "Geen enkel product wordt verkocht in het doorverkoopkanaal. Maak een product aan, verkoop het alleen in het doorverkoopkanaal en geef het een eigen quotum."
+
+#: pretix/plugins/resale/templates/pretixplugins/resale/settings.html
+msgid "Window and charge"
+msgstr "Periode en kosten"

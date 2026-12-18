@@ -18,7 +18,10 @@
 # You should have received a copy of the GNU Affero General Public License along with this program.  If not, see
 # <https://www.gnu.org/licenses/>.
 #
+import json
+
 from django.dispatch import receiver
+from django.urls import resolve, reverse
 from django.utils.translation import gettext_lazy as _
 
 from pretix.api.signals import register_webhook_events
@@ -26,12 +29,14 @@ from pretix.base.logentrytypes import OrderLogEntryType, log_entry_types
 from pretix.base.models import Event
 from pretix.base.notifications import ParametrizedOrderNotificationType
 from pretix.base.signals import (
-    register_data_shredders, register_mail_placeholders,
+    event_copy_data, register_data_shredders, register_mail_placeholders,
     register_notification_types, register_sales_channel_types,
 )
+from pretix.control.signals import nav_event_settings
 
-from .channels import ResaleSalesChannelType
+from .channels import ResaleSalesChannelType, ensure_channel
 from .placeholders import placeholders
+from .settings import resale_map
 from .shredder import ResaleAlertShredder
 from .webhooks import HANDOVER_FAILED, REFUND_FAILED, webhook_events
 
@@ -92,3 +97,49 @@ def register_resale_shredder(sender, **kwargs):
                      _('Resale: the seller cancelled the order after the ticket was sold.'))
 class ResaleLogEntryType(OrderLogEntryType):
     pass
+
+
+@receiver(nav_event_settings, dispatch_uid='resale_nav_settings')
+def navbar_settings(sender, request, **kwargs):
+    if not request.user.has_event_permission(request.organizer, request.event, 'event.settings.general:write',
+                                             request=request):
+        return []
+    url = resolve(request.path_info)
+    return [{
+        'label': _('Resale'),
+        'url': reverse('plugins:resale:settings', kwargs={
+            'event': request.event.slug,
+            'organizer': request.organizer.slug,
+        }),
+        'active': url.namespace == 'plugins:resale' and url.url_name == 'settings',
+    }]
+
+
+@receiver(event_copy_data, dispatch_uid='resale_copy')
+def copy_settings(sender, other, item_map, tax_map, **kwargs):
+    """pretix has copied the settings: the copy's map and charge tax rule
+    point at the copied products and tax rule (an entry whose products were
+    not copied goes), its organiser has the resale channel, and resale is
+    off until it is turned on there."""
+    channel = ensure_channel(sender.organizer)
+    mapping = {
+        str(item_map[ticket].pk): item_map[resale].pk
+        for ticket, resale in resale_map(other).items()
+        if ticket != resale and ticket in item_map and resale in item_map
+    }
+    sender.settings.resale_map = json.dumps(mapping)
+    # On every copy, also within one organiser: each mapped resale product is sold in the copy's
+    # resale channel only, as the settings page requires (so the map survives the next save), and
+    # the window belongs to the old dates.
+    for item in sender.items.filter(pk__in={int(resale) for resale in mapping.values()}):
+        item.all_sales_channels = False
+        item.save(update_fields=['all_sales_channels'])
+        item.limit_sales_channels.set([channel])
+    sender.settings.delete('resale_starts')
+    sender.settings.delete('resale_ends')
+    rule = tax_map.get(other.settings.resale_charge_tax_rule)
+    if rule:
+        sender.settings.resale_charge_tax_rule = rule.pk
+    else:
+        sender.settings.delete('resale_charge_tax_rule')
+    sender.settings.resale_enabled = False
