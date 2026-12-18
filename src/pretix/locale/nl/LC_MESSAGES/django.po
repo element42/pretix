@@ -40599,3 +40599,11 @@ msgstr "Doorverkoopalerts"
 #: pretix/plugins/resale/shredder.py
 msgid "This will delete all resale alerts of the event, with their email addresses. Resale offers stay, since orders depend on them."
 msgstr "Hiermee worden alle doorverkoopalerts van het evenement verwijderd, met hun e-mailadressen. De doorverkoopaanbiedingen blijven bestaan, omdat bestellingen ervan afhangen."
+
+#: pretix/plugins/resale/signals.py
+msgid "Resale: the ticket was bought through resale."
+msgstr "Doorverkoop: het ticket is via doorverkoop gekocht."
+
+#: pretix/plugins/resale/signals.py
+msgid "Resale: a late payment was refunded."
+msgstr "Doorverkoop: een te late betaling is terugbetaald."

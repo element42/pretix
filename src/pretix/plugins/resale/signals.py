@@ -33,11 +33,9 @@ from pretix.base.signals import (
 from .channels import ResaleSalesChannelType
 from .placeholders import placeholders
 from .shredder import ResaleAlertShredder
-from .webhooks import webhook_events
+from .webhooks import HANDOVER_FAILED, REFUND_FAILED, webhook_events
 
 PLUGIN = 'pretix.plugins.resale'
-REFUND_FAILED = 'pretix.plugins.resale.refund_failed'
-HANDOVER_FAILED = 'pretix.plugins.resale.handover_failed'
 
 
 @receiver(register_sales_channel_types, dispatch_uid='resale_sales_channel_type')
@@ -83,6 +81,8 @@ def register_resale_shredder(sender, **kwargs):
 @log_entry_types.new(PLUGIN + '.offered', _('Resale: the ticket was offered for resale.'))
 @log_entry_types.new(PLUGIN + '.withdrawn', _('Resale: the offer was withdrawn.'))
 @log_entry_types.new(PLUGIN + '.sold', _('Resale: the ticket was sold.'))
+@log_entry_types.new(PLUGIN + '.bought', _('Resale: the ticket was bought through resale.'))
+@log_entry_types.new(PLUGIN + '.late_payment_refunded', _('Resale: a late payment was refunded.'))
 @log_entry_types.new(PLUGIN + '.refunded', _('Resale: the seller was refunded.'))
 @log_entry_types.new(REFUND_FAILED, _('Resale: the refund failed.'))
 @log_entry_types.new(HANDOVER_FAILED, _('Resale: the hand-over failed.'))

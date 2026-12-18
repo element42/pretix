@@ -41378,3 +41378,11 @@ msgstr "Weiterverkauf-Benachrichtigungen"
 #: pretix/plugins/resale/shredder.py
 msgid "This will delete all resale alerts of the event, with their email addresses. Resale offers stay, since orders depend on them."
 msgstr "Dadurch werden alle Weiterverkauf-Benachrichtigungen der Veranstaltung mit ihren E-Mail-Adressen gelöscht. Die Weiterverkaufsangebote bleiben bestehen, da Bestellungen von ihnen abhängen."
+
+#: pretix/plugins/resale/signals.py
+msgid "Resale: the ticket was bought through resale."
+msgstr "Weiterverkauf: Das Ticket wurde über den Weiterverkauf gekauft."
+
+#: pretix/plugins/resale/signals.py
+msgid "Resale: a late payment was refunded."
+msgstr "Weiterverkauf: Eine verspätete Zahlung wurde erstattet."
