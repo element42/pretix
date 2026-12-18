@@ -2704,6 +2704,14 @@ class OrderPosition(AbstractPosition):
         return reasons
 
     @property
+    def blocked_display_reasons(self) -> list:
+        """
+        The reasons pretix or a plugin gives for this ticket being blocked, in words a
+        ticket holder can read. Blocks nobody explains are left out.
+        """
+        return [r for b, r in (self.blocked_reasons or {}).items() if str(r) != b]
+
+    @property
     def can_modify_answers(self) -> bool:
         """
         ``True`` if the user can change the question answers / attendee names that are
