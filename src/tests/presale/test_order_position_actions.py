@@ -176,3 +176,20 @@ def test_tones_are_faint_tints_with_a_left_border():
         joined = ';'.join(rules)
         assert 'border-left-width:2px' in joined and 'background-color' in joined, (selector, rules)
     assert not re.findall(r'\.rows \.row:hover', css)
+
+
+def test_a_lone_order_button_spans_the_row():
+    # The order's buttons are two columns from the small breakpoint: an odd
+    # last one takes both, and a form's button fills its form.
+    import re
+
+    from django.contrib.staticfiles import finders
+
+    with open(finders.find('pretixpresale/shop/shop.build.css')) as f:
+        css = f.read()
+    rules = re.findall(r'\.order-actions>:last-child:nth-child\(odd\)\{([^}]*)\}', css)
+    assert rules and 'grid-column:span 2' in ';'.join(rules), rules
+    # Only from the breakpoint: in one column a span would add a column.
+    assert re.search(r'@media[^{]*\{[^@]*\.order-actions>:last-child:nth-child\(odd\)\{', css)
+    rules = re.findall(r'\.order-actions form>button\{([^}]*)\}', css)
+    assert rules and 'width:100%' in ';'.join(rules), rules

@@ -719,14 +719,21 @@
     /*
      * The order's own actions (change details, change the order, request an
      * invoice, cancel): outline buttons, one under another on a phone and two
-     * side by side from the small breakpoint. A form in the grid is as wide
-     * as its cell.
+     * side by side from the small breakpoint; an odd last one (a lone
+     * button, or a third) takes both columns. A form in the grid is as wide
+     * as its cell, and its button fills it.
      */
     .order-actions {
         @apply grid gap-3 sm:grid-cols-2;
     }
+    .order-actions > :last-child:nth-child(odd) {
+        @apply sm:col-span-2;
+    }
     .order-actions form {
         @apply m-0;
+    }
+    .order-actions form > button {
+        @apply w-full;
     }
     .actions :is(a, button) {
         @apply cursor-pointer border-0 bg-transparent p-0 text-muted underline hover:text-white;
