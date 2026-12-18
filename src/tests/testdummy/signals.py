@@ -308,3 +308,10 @@ def position_tone(sender, order, position, request, **kwargs):
     tone = sender.settings.get('testdummy_position_tone', default=None)
     if tone:
         return {'tone': tone}
+
+
+@receiver(order_position_actions, dispatch_uid="dummy_order_position_second_tone")
+def position_second_tone(sender, order, position, request, **kwargs):
+    tone = sender.settings.get('testdummy_position_second_tone', default=None)
+    if tone:
+        return {'tone': tone}

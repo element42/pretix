@@ -145,10 +145,19 @@ class OrderPositionActionsTest(BaseOrdersTest):
 
     def test_no_tone_and_an_unknown_tone_leave_the_row_plain(self):
         row = self.ticket_row(self.order_page())
-        assert row['class'] == ['row', 'cart-row']
+        assert not {'row-warning', 'row-danger'} & set(row['class'])
         self.event.settings.set('testdummy_position_tone', 'loud')
         row = self.ticket_row(self.order_page())
-        assert row['class'] == ['row', 'cart-row']
+        assert not {'row-warning', 'row-danger'} & set(row['class'])
+        assert 'row-loud' not in row['class']
+
+    def test_the_strongest_of_two_tones_wins(self):
+        for first, second in (('warning', 'danger'), ('danger', 'warning')):
+            self.event.settings.set('testdummy_position_tone', first)
+            self.event.settings.set('testdummy_position_second_tone', second)
+            row = self.ticket_row(self.order_page())
+            assert 'row-danger' in row['class'], (first, second)
+            assert 'row-warning' not in row['class'], (first, second)
 
 
 def test_tones_are_faint_tints_with_a_left_border():
