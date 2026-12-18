@@ -30,8 +30,8 @@ urlpatterns = [
 ]
 
 event_patterns = [
-    re_path(r'^doorverkoop/$', ResalePageView.as_view(), name='page'),
-    re_path(r'^doorverkoop/add/$', ResaleAddView.as_view(), name='add'),
+    re_path(r'^resale/$', ResalePageView.as_view(), name='page'),
+    re_path(r'^resale/add/$', ResaleAddView.as_view(), name='add'),
     re_path(r'^order/(?P<order>[^/]+)/(?P<secret>[A-Za-z0-9]+)/resale/(?P<position>[0-9]+)/$',
             OfferView.as_view(), name='offer'),
     re_path(r'^order/(?P<order>[^/]+)/(?P<secret>[A-Za-z0-9]+)/resale/(?P<position>[0-9]+)/withdraw/$',

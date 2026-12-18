@@ -340,7 +340,7 @@ def on_periodic_task(sender, **kwargs):
 
 
 def resale_page_url(event):
-    """The resale page (spec, "Address"), event-scoped at `doorverkoop/`."""
+    """The resale page (spec, "Address"), event-scoped at `resale/`."""
     return eventreverse(event, 'plugins:resale:page')
 
 

@@ -422,7 +422,7 @@ def resale_page_button(doc):
     """The "Resale" buttons in the order's row of buttons, beside "Change details"."""
     return [
         a for a in doc.select('main div.order-actions > a.btn-outline')
-        if a['href'] == '/dummy/dummy/doorverkoop/' and a.get_text(strip=True) == 'Resale'
+        if a['href'] == '/dummy/dummy/resale/' and a.get_text(strip=True) == 'Resale'
     ]
 
 
@@ -732,7 +732,7 @@ def test_resale_page_button_while_the_order_has_an_open_offer(client, event, tic
     first = order.positions.first()
     content = client.get(order_url(order)).content.decode()
     assert not resale_page_button(BeautifulSoup(content, 'lxml'))
-    assert 'doorverkoop' not in content
+    assert '/dummy/dummy/resale/' not in content
     o = offer(first)
     doc = BeautifulSoup(client.get(order_url(order)).content.decode(), 'lxml')
     assert len(resale_page_button(doc)) == 1
@@ -741,7 +741,7 @@ def test_resale_page_button_while_the_order_has_an_open_offer(client, event, tic
     withdraw(o)
     content = client.get(order_url(order)).content.decode()
     assert not resale_page_button(BeautifulSoup(content, 'lxml'))
-    assert 'doorverkoop' not in content
+    assert '/dummy/dummy/resale/' not in content
 
 
 @pytest.mark.django_db

@@ -38,8 +38,8 @@ from pretix.plugins.resale.channels import ensure_channel
 from pretix.plugins.resale.services.offers import offer
 
 PLUGINS = 'pretix.plugins.resale,pretix.plugins.banktransfer'
-PAGE = '/dummy/dummy/doorverkoop/'
-ADD = '/dummy/dummy/doorverkoop/add/'
+PAGE = '/dummy/dummy/resale/'
+ADD = '/dummy/dummy/resale/add/'
 NOTICE = 'Adding a resale ticket replaces the tickets in your cart.'
 CLOSED = 'Resale is closed.'
 
@@ -544,3 +544,10 @@ def test_page_fee_is_rounded_as_the_order_rounds_it(client, event, ticket, resal
     assert r.status_code == 302 and '/order/' in r['Location']
     order = Order.objects.get(all_positions__item=resale_item)
     assert [f.value for f in order.fees.all()] == [Decimal('4.99')]
+
+
+@pytest.mark.django_db
+def test_the_old_dutch_path_is_gone(client, event, ticket, resale_item):
+    assert client.get('/dummy/dummy/doorverkoop/').status_code == 404
+    assert client.post('/dummy/dummy/doorverkoop/add/', {'item': resale_item.pk}).status_code == 404
+    assert client.get(PAGE).status_code == 200
