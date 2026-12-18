@@ -303,8 +303,9 @@ def test_bad_email_error_renders_at_the_field(client, event, beats):
     html = form_of(r)
     field = html.find('input', attrs={'name': 'email'})
     assert field['value'] == 'nonsense'
-    assert field.find_parent(class_=lambda c: c and 'has-error' in c or False) or \
-        'Enter a valid email address' in field.find_parent('div').get_text()
+    group = field.find_parent('div', class_='form-group')
+    assert 'has-error' in group['class']
+    assert 'Enter a valid email address' in group.select_one('p.help-block.field-error').get_text()
     assert not html.select('.alert-danger')
     assert not ResaleAlert.objects.exists()
 
@@ -334,3 +335,4 @@ def test_post_is_refused_while_every_product_has_a_free_place(client, event, bea
     assert r.status_code == 302
     assert not ResaleAlert.objects.exists()
     assert djmail.outbox == []
+

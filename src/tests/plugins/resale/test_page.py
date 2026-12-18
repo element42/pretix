@@ -665,7 +665,9 @@ def test_a_row_without_a_free_place_has_no_stepper(client, event, ticket, resale
     r = client.get(PAGE)
     assert soup(r).select('.stepper') == []
     stepper_form = soup(r).select_one('form[action$="resale/add/"]')
-    assert stepper_form is None or stepper_form.select('button[type=submit]') == []
+    assert stepper_form is not None
+    assert stepper_form.select('article.ticket.is-out')
+    assert stepper_form.select('button') == []
 
 
 # The add view's guards: each leaves the visitor's cart as it was.
