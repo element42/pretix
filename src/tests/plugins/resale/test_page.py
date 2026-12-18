@@ -626,7 +626,7 @@ def test_a_count_above_the_limit_per_order_fails_as_the_cart_fails(client, event
     r = client.post(ADD, buy(resale_item, 2), follow=True)
     assert not CartPosition.objects.filter(item=resale_item).exists()
     assert 'sales_channel' not in current_cart(client, event)[1]
-    assert soup(r).select_one('.alert') is not None
+    assert 'You cannot select more than 1 item of the product Beats only (resale).' in text(r)
 
 
 @pytest.mark.django_db
@@ -665,3 +665,44 @@ def test_a_row_without_a_free_place_has_no_stepper(client, event, ticket, resale
     r = client.get(PAGE)
     assert soup(r).select('.stepper') == []
     assert soup(r).select('form button[type=submit]') == []
+
+
+# The add view's guards: each leaves the visitor's cart as it was.
+
+
+def web_cart_with_a_ticket(client, event, ticket):
+    client.post('/dummy/dummy/cart/add', {'item_%d' % ticket.pk: '1'}, follow=True)
+    return current_cart(client, event)[0]
+
+
+def assert_refused_untouched(client, event, ticket, web_cart, response, message):
+    assert message in text(response)
+    assert not CartPosition.objects.filter(item__name__contains='resale').exists()
+    assert current_cart(client, event)[0] == web_cart
+    assert CartPosition.objects.filter(cart_id=web_cart, item=ticket).count() == 1
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('value', ['abc', '1.5', '1_0', '١', ' 1 2', '+1'])
+def test_a_count_that_is_not_ascii_digits_is_refused(client, event, ticket, resale_item, value):
+    make_offers(event, ticket, 3)
+    web_cart = web_cart_with_a_ticket(client, event, ticket)
+    r = client.post(ADD, {'item_%d' % resale_item.pk: value}, follow=True)
+    assert_refused_untouched(client, event, ticket, web_cart, r, 'Please enter numbers only.')
+
+
+@pytest.mark.django_db
+def test_a_negative_count_is_refused(client, event, ticket, resale_item):
+    make_offers(event, ticket, 3)
+    web_cart = web_cart_with_a_ticket(client, event, ticket)
+    r = client.post(ADD, {'item_%d' % resale_item.pk: '-1'}, follow=True)
+    assert_refused_untouched(client, event, ticket, web_cart, r, 'Please enter positive numbers only.')
+
+
+@pytest.mark.django_db
+def test_a_field_that_is_not_a_listed_resale_product_is_ignored(client, event, ticket, resale_item):
+    make_offers(event, ticket, 3)
+    web_cart = web_cart_with_a_ticket(client, event, ticket)
+    r = client.post(ADD, {'item_%d' % ticket.pk: '2', 'item_999999': '1'}, follow=True)
+    assert_refused_untouched(client, event, ticket, web_cart, r, 'You did not select any products.')
+    assert CartPosition.objects.count() == 1

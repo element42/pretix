@@ -20,6 +20,7 @@
 #
 """The resale plugin's pages."""
 import json
+import re
 import sys
 from decimal import Decimal
 
@@ -221,9 +222,8 @@ def _on_sale(item):
     )
 
 
-def _max_per_order(event, item):
-    """How many of the product one order may hold, as the shop's stepper limits it."""
-    channel = ensure_channel(event.organizer)
+def _max_per_order(event, item, channel):
+    """How many of the product one order may hold in the channel, as the shop's stepper limits it."""
     if channel.type_instance.unlimited_items_per_order:
         return sys.maxsize
     return item.max_per_order or int(event.settings.max_items_per_order)
@@ -282,6 +282,7 @@ class ResalePageView(_ResaleMixin, TemplateView):
         ctx['rows'] = []
         if self.is_open:
             net = event.settings.display_net_prices
+            channel = ensure_channel(event.organizer)
             for item in _listed_items(event):
                 taxed = get_price(item)
                 fee = _service_fee(self.request, item, taxed, net)
@@ -295,7 +296,7 @@ class ResalePageView(_ResaleMixin, TemplateView):
                     'fee': fee,
                     'free': free,
                     'buyable': buyable,
-                    'max': min(free, _max_per_order(event, item)) if buyable else 0,
+                    'max': min(free, _max_per_order(event, item, channel)) if buyable else 0,
                 })
             ctx['any_buyable'] = any(row['buyable'] for row in ctx['rows'])
             ctx['replaces_cart'] = self.web_cart_would_be_replaced()
@@ -303,7 +304,7 @@ class ResalePageView(_ResaleMixin, TemplateView):
 
 
 class ResaleAddView(_ResaleMixin, View):
-    """"Continue" (POST): starts a cart in the resale channel with the chosen
+    """"Proceed to checkout" (POST): starts a cart in the resale channel with the chosen
     number of places of each product, in one cart call, and leads to the
     checkout. The visitor's cart is replaced only once every count fits the
     free places."""
@@ -321,12 +322,11 @@ class ResaleAddView(_ResaleMixin, View):
             value = self.request.POST.get('item_%d' % item.pk, '').strip()
             if not value:
                 continue
-            try:
-                count = int(value)
-            except ValueError:
-                raise CartError(_('Please enter numbers only.'))
-            if count < 0:
+            if re.fullmatch(r'-[0-9]+', value):
                 raise CartError(_('Please enter positive numbers only.'))
+            if not re.fullmatch(r'[0-9]+', value):
+                raise CartError(_('Please enter numbers only.'))
+            count = int(value)
             if count:
                 counts[item] = count
         return counts
