@@ -80,6 +80,9 @@ REDESIGNED = {
     "pretixpresale/waiting.html",
     "pretixpresale/organizers/index.html",
     "pretixpresale/organizers/accessibility.html",
+    # The resale plugin's pages
+    "pretixplugins/resale/offer.html",
+    "pretixplugins/resale/page.html",
 }
 
 LEGACY = {

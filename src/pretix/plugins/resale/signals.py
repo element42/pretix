@@ -39,7 +39,7 @@ from pretix.base.signals import (
 )
 from pretix.control.signals import nav_event_settings
 from pretix.multidomain.urlreverse import eventreverse
-from pretix.presale.signals import order_position_actions
+from pretix.presale.signals import front_page_bottom, order_position_actions
 
 from .channels import ResaleSalesChannelType, ensure_channel
 from .models import ResaleOffer
@@ -315,8 +315,7 @@ def on_order_reactivated(sender, order, **kwargs):
 
 def resale_page_url(event):
     """The resale page (spec, "Address"), event-scoped at `doorverkoop/`."""
-    # Built by hand until Task 7 adds the page's route, which replaces this.
-    return eventreverse(event, 'presale:event.index') + 'doorverkoop/'
+    return eventreverse(event, 'plugins:resale:page')
 
 
 def _latest_offers(request, order):
@@ -378,3 +377,17 @@ def position_actions(sender, order, position, request, **kwargs):
         'withdraw_url': eventreverse(event, 'plugins:resale:withdraw', kwargs=kwargs),
     }, request=request)
     return answer
+
+
+@receiver(front_page_bottom, dispatch_uid='resale_front_page_bottom')
+def front_page_link(sender, request, **kwargs):
+    """A link to the resale page under the event page's products, while
+    resale is on, its window is open and the event has a resale product."""
+    event = sender
+    if not offers.resale_open(event) or not resale_item_ids(event):
+        return ''
+    if not event.items.filter(pk__in=resale_item_ids(event), active=True).exists():
+        return ''
+    return get_template('pretixplugins/resale/front_link.html').render({
+        'page_url': resale_page_url(event),
+    }, request=request)

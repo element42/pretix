@@ -169,6 +169,14 @@ def _free_places(quotas):
     return free
 
 
+def free_count(resale_item):
+    """How many places of the resale product no cart or order holds: its
+    quota's availability (calls made, "The quota's size"), none without a
+    quota."""
+    free = _free_places(_quotas(resale_item))
+    return 0 if free is None else max(free, 0)
+
+
 def ticket_label(position):
     label = str(position.item.name)
     if position.variation_id:

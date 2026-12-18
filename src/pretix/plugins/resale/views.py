@@ -20,27 +20,41 @@
 #
 """The resale plugin's pages."""
 import json
+from decimal import Decimal
 
 from django.contrib import messages
 from django.http import Http404
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils.functional import cached_property
+from django.utils.timezone import now
 from django.utils.translation import gettext, gettext_lazy as _
 from django.views import View
 from django.views.generic import FormView, TemplateView
 
+from pretix.base.models import CartPosition, InvoiceAddress
+from pretix.base.services.cart import (
+    CartError, CartManager, error_messages as cart_errors, get_fees,
+)
 from pretix.base.services.locking import LockTimeoutException
 from pretix.base.services.orders import OrderError, error_messages
+from pretix.base.services.pricing import get_price
 from pretix.control.permissions import EventPermissionRequiredMixin
 from pretix.control.views.event import EventSettingsViewMixin
+from pretix.multidomain.urlreverse import eventreverse
 from pretix.presale.views import EventViewMixin
+from pretix.presale.views.cart import (
+    cart_sales_channel_identifier, get_or_create_cart_id,
+    start_cart_in_sales_channel,
+)
 from pretix.presale.views.order import OrderDetailMixin
+from pretix.presale.views.robots import NoSearchIndexViewMixin
 
+from .channels import ensure_channel
 from .forms import ResaleSettingsForm
 from .models import ResaleOffer
 from .services import offers
-from .settings import resale_map
+from .settings import resale_item_ids, resale_map
 
 PLACEHOLDER = '{resale_note}'
 
@@ -178,3 +192,120 @@ class WithdrawView(_PositionMixin, View):
         else:
             messages.success(request, _('Your ticket is no longer offered for resale.'))
         return redirect(self.get_order_url())
+
+
+CLOSED = _('Resale is closed.')
+NOTHING_FREE = _('This ticket is no longer for sale. Someone else was quicker.')
+
+
+def _listed_items(event):
+    """The resale products the page lists, in the shop's order. A product
+    with variations is left out: a ticket is resold as the product it was
+    bought as."""
+    ids = resale_item_ids(event)
+    if not ids:
+        return []
+    items = event.items.filter(pk__in=ids, active=True).select_related('tax_rule').prefetch_related(
+        'variations',
+    ).order_by('category__position', 'category_id', 'position', 'name')
+    return [i for i in items if not i.variations.all()]
+
+
+def _on_sale(item):
+    """Whether the product's own availability dates allow a sale now."""
+    return not (
+        (item.available_from and item.available_from > now()) or
+        (item.available_until and item.available_until < now())
+    )
+
+
+def _service_fee(request, item, taxed):
+    """The fees the shop adds to one ticket of the product, as pretix's cart
+    asks its fee calculations (pretix_servicefees among them)."""
+    position = CartPosition(
+        event=request.event, item=item, price=taxed.gross, tax_rate=taxed.rate, tax_code=taxed.code,
+    )
+    fees = get_fees(request.event, request, invoice_address=InvoiceAddress(), positions=[position])
+    return sum((fee.value for fee in fees), Decimal('0.00'))
+
+
+class _ResaleMixin(NoSearchIndexViewMixin, EventViewMixin):
+    @cached_property
+    def is_open(self):
+        return offers.resale_open(self.request.event)
+
+    def web_cart_would_be_replaced(self):
+        """Whether the visitor's current cart holds positions of the shop's
+        own channel, which a resale ticket replaces."""
+        cart_id = get_or_create_cart_id(self.request, create=False)
+        if not cart_id or cart_sales_channel_identifier(self.request) not in (None, 'web'):
+            return False
+        return CartPosition.objects.filter(event=self.request.event, cart_id=cart_id).exists()
+
+
+class ResalePageView(_ResaleMixin, TemplateView):
+    """The resale page: each resale product with its price, the service fee
+    and how many places are free. Viewing it leaves the visitor's cart alone."""
+    template_name = 'pretixplugins/resale/page.html'
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        event = self.request.event
+        ctx['closed'] = not self.is_open
+        ctx['rows'] = []
+        if self.is_open:
+            net = event.settings.display_net_prices
+            for item in _listed_items(event):
+                taxed = get_price(item)
+                fee = _service_fee(self.request, item, taxed)
+                free = offers.free_count(item)
+                ctx['rows'].append({
+                    'item': item,
+                    'name': item.name,
+                    'description': item.description,
+                    'price': taxed.net if net else taxed.gross,
+                    'fee': fee,
+                    'free': free,
+                    'buyable': free > 0 and _on_sale(item),
+                })
+            ctx['replaces_cart'] = self.web_cart_would_be_replaced()
+        return ctx
+
+
+class ResaleAddView(_ResaleMixin, View):
+    """"Add to cart" (POST): starts a cart in the resale channel with one
+    place of the product, and leads to the checkout. The visitor's cart is
+    replaced only once the product has a free place."""
+    http_method_names = ['post']
+
+    def _back(self, message=None):
+        if message:
+            messages.error(self.request, message)
+        return redirect(eventreverse(self.request.event, 'plugins:resale:page'))
+
+    def post(self, request, *args, **kwargs):
+        event = request.event
+        if not self.is_open:
+            return self._back(CLOSED)
+        try:
+            item_id = int(request.POST.get('item', ''))
+        except ValueError:
+            return self._back(cart_errors['not_for_sale'])
+        item = next((i for i in _listed_items(event) if i.pk == item_id), None)
+        if item is None:
+            return self._back(cart_errors['not_for_sale'])
+        if not _on_sale(item) or not offers.free_count(item):
+            return self._back(NOTHING_FREE)
+        channel = ensure_channel(event.organizer)
+        cart_id = start_cart_in_sales_channel(request, channel)
+        try:
+            manager = CartManager(event=event, cart_id=cart_id, sales_channel=channel)
+            manager.add_new_items([{
+                'item': item.pk, 'variation': None, 'count': 1, 'price': '', 'voucher': None, 'subevent': None,
+            }])
+            manager.commit()
+        except CartError as e:
+            return self._back(str(e))
+        except LockTimeoutException:
+            return self._back(error_messages['busy'])
+        return redirect(eventreverse(event, 'presale:event.checkout.start'))
