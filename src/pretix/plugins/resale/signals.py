@@ -101,7 +101,6 @@ def register_resale_shredder(sender, **kwargs):
 @log_entry_types.new(PLUGIN + '.bought', _('Resale: the ticket was bought through resale.'))
 @log_entry_types.new(PLUGIN + '.late_payment_refunded', _('Resale: a late payment was refunded.'))
 @log_entry_types.new(PLUGIN + '.refunded', _('Resale: the seller was refunded.'))
-@log_entry_types.new(REFUND_FAILED, _('Resale: the refund failed.'))
 @log_entry_types.new(HANDOVER_FAILED, _('Resale: the hand-over failed.'))
 @log_entry_types.new(PLUGIN + '.gone', _('Resale: the ticket was no longer available, the order was cancelled '
                                          'and the payment refunded.'))
@@ -110,6 +109,15 @@ def register_resale_shredder(sender, **kwargs):
 @log_entry_types.new(PLUGIN + '.refund_retried', _('Resale: the refund of the cancelled order was retried.'))
 class ResaleLogEntryType(OrderLogEntryType):
     pass
+
+
+@log_entry_types.new(REFUND_FAILED, _('Resale: the refund failed.'))
+class RefundFailedLogEntryType(OrderLogEntryType):
+    """A failed refund; one that could not start is retried, and says so."""
+    def display(self, logentry, data):
+        if data.get('reason') == refunds.ERROR_RETRYING:
+            return _('Resale: the refund could not start and will be retried.')
+        return super().display(logentry, data)
 
 
 @receiver(nav_event_settings, dispatch_uid='resale_nav_settings')

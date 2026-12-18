@@ -32,6 +32,7 @@ from django.conf import settings as django_settings
 from django.core import mail as djmail
 from django.core.cache import cache
 from django.db import connection, transaction
+from django.utils import translation
 from django.utils.timezone import now
 from django_scopes import scope, scopes_disabled
 from tests.testdummy.payment import DummyPartialRefundablePaymentProvider
@@ -44,6 +45,7 @@ from pretix.base.payment import PaymentException
 from pretix.base.signals import periodic_task
 from pretix.plugins.resale.channels import ensure_channel
 from pretix.plugins.resale.models import ResaleOffer
+from pretix.plugins.resale.services import refunds
 from pretix.plugins.resale.services.offers import offer
 from pretix.plugins.resale.services.refunds import refund, refund_due
 from pretix.plugins.resale.settings import turn_on
@@ -230,7 +232,38 @@ def test_failed_refund_is_reported_once_and_not_retried(event, ticket, resale_it
     assert entry.parsed_data['reason'] == 'provider_failed'
     assert 'declined' in entry.parsed_data['error']
     assert entry.notification_type is not None
+    with translation.override('en'):
+        assert str(entry.display()) == 'Resale: the refund failed.'
     assert refunded_mails() == []
+
+
+@pytest.mark.django_db
+def test_refused_refund_does_not_stop_the_other_refunds_of_the_offer(event, ticket, resale_item, provider,
+                                                                     monkeypatch):
+    """Two payments, two refunds: one refused, the other paid. As pretix's
+    own automatic refund does, both run; the offer is refund_failed with
+    both refunds linked and listed."""
+    o = sold(event, ticket, resale_item, 'SELL1',
+             payments=[(SELLER_PROVIDER, Decimal('10.00')), (SELLER_PROVIDER, Decimal('11.00'))])
+
+    def execute_refund(self, r):
+        provider.calls.append(r.amount)
+        if r.payment.amount == Decimal('11.00'):
+            raise PaymentException('declined')
+        r.done()
+
+    monkeypatch.setattr(DummyPartialRefundablePaymentProvider, 'execute_refund', execute_refund)
+    refund_due(LATER())
+    o = reload(o)
+    assert o.state == ResaleOffer.STATE_REFUND_FAILED
+    assert len(provider.calls) == 2
+    made = list(seller_order(o).refunds.order_by('pk'))
+    assert sorted(r.state for r in made) == [OrderRefund.REFUND_STATE_DONE, OrderRefund.REFUND_STATE_FAILED]
+    assert sum(r.amount for r in made) == Decimal('17.50')
+    assert sorted(o.refunds.values_list('pk', flat=True)) == [r.pk for r in made]
+    entry = failures(o).get()
+    assert entry.parsed_data['reason'] == 'provider_failed'
+    assert entry.parsed_data['refunds'] == [r.pk for r in made]
 
 
 @pytest.mark.django_db
@@ -280,6 +313,8 @@ def test_error_before_any_refund_leaves_the_offer_for_the_next_run(event, ticket
     entry = failures(first).get()
     assert entry.parsed_data['reason'] == 'error_retrying'
     assert entry.parsed_data['offer'] == first.pk
+    with translation.override('en'):
+        assert str(entry.display()) == 'Resale: the refund could not start and will be retried.'
     assert 'boom' in entry.parsed_data['error']
     assert entry.notification_type is not None
     assert reload(second).state == ResaleOffer.STATE_REFUNDED
@@ -329,12 +364,14 @@ def test_refund_is_committed_before_the_provider_runs(event, ticket, resale_item
         r.done()
 
     monkeypatch.setattr(DummyPartialRefundablePaymentProvider, 'execute_refund', execute_refund)
-    refund_due(LATER())
+    at = LATER()
+    refund_due(at)
     assert seen == [([], ResaleOffer.STATE_REFUNDING, OrderRefund.REFUND_STATE_CREATED)]
     o = reload(o)
     assert o.state == ResaleOffer.STATE_REFUNDED
     assert list(o.refunds.all()) == list(seller_order(o).refunds.all())
-    assert o.refund_started is not None
+    # The run's own time, the one the margin is measured against.
+    assert o.refund_started == at
 
 
 @pytest.mark.django_db
@@ -419,8 +456,6 @@ def test_periodic_task_refunds_due_offers(event, ticket, resale_item, provider):
 
 @pytest.mark.django_db
 def test_periodic_task_never_raises(event, ticket, resale_item, provider, monkeypatch):
-    from pretix.plugins.resale.services import refunds
-
     def broken(now_dt):
         raise RuntimeError('boom')
 
@@ -535,3 +570,35 @@ def test_race_run_during_the_provider_call_leaves_the_offer_alone(event, ticket,
     monkeypatch.setattr(DummyPartialRefundablePaymentProvider, 'execute_refund', slow_refund)
     assert race(holding) == []
     assert_refunded_once(o, provider)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_race_error_before_any_refund_is_reported_once(event, ticket, resale_item, provider, monkeypatch):
+    """Two runs fail on the same offer before a refund is made: the first
+    reports under the offer's lock, so the second, finding it held, neither
+    takes the offer nor reports it again."""
+    if 'sqlite3' in django_settings.DATABASES['default']['ENGINE']:
+        pytest.skip('the lock needs PostgreSQL (element42/test-postgres.sh)')
+    with scopes_disabled():
+        o = sold(event, ticket, resale_item, 'SELL1')
+        due_now(o)
+    holding = threading.Event()
+
+    def propose(self, amount, payments=None):
+        raise RuntimeError('boom')
+
+    real_report = refunds._report
+
+    def slow_report(offer, reason, detail='', **extra):
+        real_report(offer, reason, detail, **extra)
+        if reason == 'error_retrying':
+            # The report is made, not yet committed.
+            holding.set()
+            time.sleep(HOLD)
+
+    monkeypatch.setattr(Order, 'propose_auto_refunds', propose)
+    monkeypatch.setattr(refunds, '_report', slow_report)
+    assert race(holding) == []
+    with scopes_disabled():
+        assert reload(o).state == ResaleOffer.STATE_SOLD
+        assert failures(o).count() == 1

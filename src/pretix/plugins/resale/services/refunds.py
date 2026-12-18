@@ -150,7 +150,7 @@ def _start(pk, now_dt):
             made.append(r)
         offer.refunds.add(*made)
         offer.state = ResaleOffer.STATE_REFUNDING
-        offer.refund_started = now()
+        offer.refund_started = now_dt
         offer.save(update_fields=['state', 'refund_started'])
     return made
 
@@ -159,6 +159,8 @@ def _execute(made):
     """Step 2, outside any transaction: the provider runs each refund.
     Returns the errors, as text."""
     errors = []
+    # A refusal does not stop the rest, as in pretix's _try_auto_refund: the
+    # offer is then refund_failed with every refund listed.
     for r in made:
         try:
             r.payment_provider.execute_refund(r)
@@ -240,9 +242,9 @@ def _fail_left(pk, error):
             if offer is not None:
                 _fail(offer, ERROR, detail, refunds=_refund_ids(offer))
                 return
-            offer = ResaleOffer.objects.select_related('position__order__event').filter(
-                pk=pk, state=ResaleOffer.STATE_SOLD,
-            ).first()
+            # Under the offer's lock, so two runs cannot both report it; one
+            # that another run holds is that run's to report or retry.
+            offer = _lock(pk, ResaleOffer.STATE_SOLD)
             if offer is None:
                 return
             order = offer.position.order
