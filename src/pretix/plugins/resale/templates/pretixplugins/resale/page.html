@@ -33,7 +33,7 @@
                     <article class="ticket{% if not row.buyable %} is-out{% endif %}" id="resale-{{ row.item.pk }}">
                         <h2 class="ticket-name" id="resale-{{ row.item.pk }}-name">
                             {{ row.name }}
-                            {% if row.free %}
+                            {% if row.buyable %}
                                 <span class="badge badge-warn">{% blocktrans trimmed with num=row.free %}{{ num }} left{% endblocktrans %}</span>
                             {% endif %}
                         </h2>

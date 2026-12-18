@@ -1,17 +1,10 @@
-/* The resale page and the event page's link to it. The shop's own classes
+/* The resale page. The shop's own classes
    (.tickets, .ticket, .panel, .btn-main) come from its stylesheet; this file
    holds only what the plugin adds, in the shop's custom properties. */
 .resale-empty {
-    color: var(--color-muted, rgb(255 255 255 / 0.65));
+    color: var(--color-muted);
     font-size: 0.875rem;
     text-align: center;
-}
-
-.resale-link {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.5rem;
 }
 
 .ticket-action form {

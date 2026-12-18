@@ -384,7 +384,7 @@ def front_page_link(sender, request, **kwargs):
     """A link to the resale page under the event page's products, while
     resale is on, its window is open and the event has a resale product."""
     event = sender
-    if not offers.resale_open(event) or not resale_item_ids(event):
+    if not offers.page_open(event) or not resale_item_ids(event):
         return ''
     if not event.items.filter(pk__in=resale_item_ids(event), active=True).exists():
         return ''

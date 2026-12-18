@@ -366,3 +366,92 @@ def test_no_waiting_list_on_the_resale_page(client, event, ticket, resale_item):
 @pytest.mark.django_db
 def test_the_page_has_a_route_name(event):
     assert eventreverse(event, 'plugins:resale:page') == PAGE
+
+
+# The shop's own sale: resale never outlasts it.
+
+
+@pytest.mark.django_db
+def test_closed_when_the_shops_sale_has_ended(client, event, ticket, resale_item):
+    make_offers(event, ticket, 1)
+    client.post('/dummy/dummy/cart/add', {'item_%d' % ticket.pk: '1'}, follow=True)
+    web_cart = current_cart(client, event)[0]
+    event.presale_end = now() - timedelta(minutes=1)
+    event.save()
+    event.settings.resale_ends = now() + timedelta(days=1)
+    r = client.get(PAGE)
+    assert r.status_code == 200
+    assert CLOSED in text(r)
+    assert soup(r).select('.ticket') == []
+    r = client.post(ADD, {'item': resale_item.pk})
+    assert r.status_code == 302
+    assert current_cart(client, event)[0] == web_cart
+    assert CartPosition.objects.filter(cart_id=web_cart, item=ticket).count() == 1
+    assert not CartPosition.objects.filter(item=resale_item).exists()
+    assert soup(client.get('/dummy/dummy/')).select_one('a[href="%s"]' % PAGE) is None
+
+
+@pytest.mark.django_db
+def test_closed_when_the_last_payment_date_has_passed(client, event, ticket, resale_item):
+    from pretix.base.reldate import RelativeDate, RelativeDateWrapper
+    make_offers(event, ticket, 1)
+    event.settings.resale_ends = now() + timedelta(days=1)
+    event.settings.payment_term_last = RelativeDateWrapper(RelativeDate(
+        days=1, time=None, base_date_name='date_from', minutes=None, is_after=False,
+    ))
+    assert CLOSED not in text(client.get(PAGE))
+    event.date_from = now() - timedelta(days=3)
+    event.date_to = now() + timedelta(days=30)
+    event.save()
+    assert CLOSED in text(client.get(PAGE))
+
+
+@pytest.mark.django_db
+def test_a_failed_add_leaves_a_web_cart_not_a_resale_one(client, event, ticket, resale_item):
+    from pretix.base.services.cart import CartError
+    make_offers(event, ticket, 1)
+    client.post('/dummy/dummy/cart/add', {'item_%d' % ticket.pk: '1'}, follow=True)
+    with mock.patch('pretix.plugins.resale.views.CartManager.commit', side_effect=CartError('The last one is gone.')):
+        r = client.post(ADD, {'item': resale_item.pk}, follow=True)
+    assert 'The last one is gone.' in text(r)
+    cart_id, cart = current_cart(client, event)
+    assert 'sales_channel' not in cart
+    assert not CartPosition.objects.filter(cart_id=cart_id).exists()
+
+
+@pytest.mark.django_db
+def test_fee_is_shown_net_when_the_price_is(client, event, ticket, resale_item):
+    make_offers(event, ticket, 1)
+    rule = event.tax_rules.create(rate=Decimal('25.00'), name='VAT')
+
+    def priced_fee(*args, **kwargs):
+        return [(None, [OrderFee(fee_type=OrderFee.FEE_TYPE_SERVICE, value=Decimal('1.25'), tax_rule=rule)])]
+
+    stub = mock.Mock()
+    stub.send.side_effect = priced_fee
+    with mock.patch('pretix.base.services.cart.fee_calculation_for_cart', stub):
+        assert 'plus €1.25 service fee' in text(client.get(PAGE))
+        event.settings.display_net_prices = True
+        assert 'plus €1.00 service fee' in text(client.get(PAGE))
+
+
+@pytest.mark.django_db
+def test_product_outside_its_own_sale_dates_is_not_sold(client, event, ticket, resale_item):
+    make_offers(event, ticket, 1)
+    resale_item.available_until = now() - timedelta(minutes=1)
+    resale_item.save()
+    r = client.get(PAGE)
+    row = soup(r).select_one('.ticket')
+    assert 'Sold out' in row.get_text()
+    assert 'left' not in row.get_text()
+    assert row.select('button') == []
+    client.post(ADD, {'item': resale_item.pk})
+    assert not CartPosition.objects.exists()
+
+
+@pytest.mark.django_db
+def test_no_notice_on_a_resale_cart(client, event, ticket, resale_item):
+    make_offers(event, ticket, 2)
+    client.post(ADD, {'item': resale_item.pk})
+    assert CartPosition.objects.filter(item=resale_item).count() == 1
+    assert NOTICE not in text(client.get(PAGE))

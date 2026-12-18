@@ -44,7 +44,7 @@ from pretix.control.views.event import EventSettingsViewMixin
 from pretix.multidomain.urlreverse import eventreverse
 from pretix.presale.views import EventViewMixin
 from pretix.presale.views.cart import (
-    cart_sales_channel_identifier, get_or_create_cart_id,
+    _start_fresh_cart, cart_sales_channel_identifier, get_or_create_cart_id,
     start_cart_in_sales_channel,
 )
 from pretix.presale.views.order import OrderDetailMixin
@@ -219,20 +219,21 @@ def _on_sale(item):
     )
 
 
-def _service_fee(request, item, taxed):
+def _service_fee(request, item, taxed, net):
     """The fees the shop adds to one ticket of the product, as pretix's cart
-    asks its fee calculations (pretix_servicefees among them)."""
+    asks its fee calculations (pretix_servicefees among them), net or gross
+    as the price is shown."""
     position = CartPosition(
         event=request.event, item=item, price=taxed.gross, tax_rate=taxed.rate, tax_code=taxed.code,
     )
     fees = get_fees(request.event, request, invoice_address=InvoiceAddress(), positions=[position])
-    return sum((fee.value for fee in fees), Decimal('0.00'))
+    return sum((fee.net_value if net else fee.value for fee in fees), Decimal('0.00'))
 
 
 class _ResaleMixin(NoSearchIndexViewMixin, EventViewMixin):
     @cached_property
     def is_open(self):
-        return offers.resale_open(self.request.event)
+        return offers.page_open(self.request.event)
 
     def web_cart_would_be_replaced(self):
         """Whether the visitor's current cart holds positions of the shop's
@@ -257,7 +258,7 @@ class ResalePageView(_ResaleMixin, TemplateView):
             net = event.settings.display_net_prices
             for item in _listed_items(event):
                 taxed = get_price(item)
-                fee = _service_fee(self.request, item, taxed)
+                fee = _service_fee(self.request, item, taxed, net)
                 free = offers.free_count(item)
                 ctx['rows'].append({
                     'item': item,
@@ -304,8 +305,8 @@ class ResaleAddView(_ResaleMixin, View):
                 'item': item.pk, 'variation': None, 'count': 1, 'price': '', 'voucher': None, 'subevent': None,
             }])
             manager.commit()
-        except CartError as e:
-            return self._back(str(e))
-        except LockTimeoutException:
-            return self._back(error_messages['busy'])
+        except (CartError, LockTimeoutException) as e:
+            # The old cart is gone: do not leave the visitor in the resale channel.
+            _start_fresh_cart(request)
+            return self._back(error_messages['busy'] if isinstance(e, LockTimeoutException) else str(e))
         return redirect(eventreverse(event, 'presale:event.checkout.start'))
