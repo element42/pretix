@@ -117,25 +117,37 @@ def _guarded(order, step, work):
             logger.exception('Could not log the failed resale step %s', step)
 
 
-def _withdraw_cancelled(order):
-    """Takes the order's cancelled tickets off offer, without an email."""
-    open_offers = ResaleOffer.objects.filter(
-        position__order=order, state=ResaleOffer.STATE_OFFERED,
-    ).select_related('position', 'resale_item')
-    for offer in open_offers:
-        if order.status == Order.STATUS_CANCELED or offer.position.canceled:
-            offers.withdraw(offer, forced=True)
+def _cancelled_offers(order):
+    """The order's open offers whose ticket is cancelled."""
+    return [
+        offer for offer in ResaleOffer.objects.filter(
+            position__order=order, state=ResaleOffer.STATE_OFFERED,
+        ).select_related('position', 'resale_item')
+        if order.status == Order.STATUS_CANCELED or offer.position.canceled
+    ]
 
 
-def _sync_buyer_side(order):
-    """Resizes the quota of each resale product the order holds, or held as
-    a buyer: a buyer's ticket changed to another product leaves no place
-    behind."""
+def _buyer_items(order):
+    """The resale products the order holds, or held as a buyer: a buyer's
+    ticket changed to another product leaves no place behind."""
     ids = resale_item_ids(order.event)
     held = set(order.all_positions.filter(item_id__in=ids).values_list('item_id', flat=True)) if ids else set()
     held |= set(ResaleOffer.objects.filter(buyer_position__order=order).values_list('resale_item_id', flat=True))
-    for item in order.event.items.filter(pk__in=held):
-        offers.sync_quota(item)
+    return list(order.event.items.filter(pk__in=held))
+
+
+def _withdraw_and_sync(event, to_withdraw, to_sync):
+    """Takes the offers off offer without an email and resizes the quotas,
+    under one lock on the quotas of every resale product involved."""
+    items = {o.resale_item_id: o.resale_item for o in to_withdraw}
+    items.update((i.pk, i) for i in to_sync)
+    if not items:
+        return
+    offers.lock_quotas(items.values(), event)
+    for offer in to_withdraw:
+        offers.withdraw(offer, forced=True, lock=False)
+    for item in to_sync:
+        offers.sync_quota(item, lock=False)
 
 
 def _report_cancelled_after_sale(order):
@@ -182,8 +194,10 @@ def on_checkin(sender, checkin, **kwargs):
         return
 
     def work():
-        for offer in ResaleOffer.objects.filter(position_id=checkin.position_id, state=ResaleOffer.STATE_OFFERED):
-            offers.withdraw(offer, forced=True)
+        open_offers = list(ResaleOffer.objects.filter(
+            position_id=checkin.position_id, state=ResaleOffer.STATE_OFFERED,
+        ).select_related('resale_item'))
+        _withdraw_and_sync(checkin.position.order.event, open_offers, [])
 
     _guarded(lambda: checkin.position.order, 'checkin_created', work)
 
@@ -191,9 +205,8 @@ def on_checkin(sender, checkin, **kwargs):
 @receiver(order_canceled, dispatch_uid='resale_order_canceled')
 def on_order_canceled(sender, order, **kwargs):
     def work():
-        _withdraw_cancelled(order)
+        _withdraw_and_sync(order.event, _cancelled_offers(order), _buyer_items(order))
         _report_cancelled_after_sale(order)
-        _sync_buyer_side(order)
 
     _guarded(order, 'order_canceled', work)
 
@@ -201,21 +214,20 @@ def on_order_canceled(sender, order, **kwargs):
 @receiver(order_changed, dispatch_uid='resale_order_changed')
 def on_order_changed(sender, order, **kwargs):
     def work():
-        _withdraw_cancelled(order)
+        _withdraw_and_sync(order.event, _cancelled_offers(order), _buyer_items(order))
         _report_cancelled_after_sale(order)
-        _sync_buyer_side(order)
 
     _guarded(order, 'order_changed', work)
 
 
 @receiver(order_expired, dispatch_uid='resale_order_expired')
 def on_order_expired(sender, order, **kwargs):
-    _guarded(order, 'order_expired', lambda: _sync_buyer_side(order))
+    _guarded(order, 'order_expired', lambda: _withdraw_and_sync(order.event, [], _buyer_items(order)))
 
 
 @receiver(order_reactivated, dispatch_uid='resale_order_reactivated')
 def on_order_reactivated(sender, order, **kwargs):
-    _guarded(order, 'order_reactivated', lambda: _sync_buyer_side(order))
+    _guarded(order, 'order_reactivated', lambda: _withdraw_and_sync(order.event, [], _buyer_items(order)))
 
 
 def resale_page_url(event):

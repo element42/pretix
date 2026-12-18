@@ -25,7 +25,16 @@ A resale product's quota holds as many places as there are tickets offered,
 plus the sold offers whose buyer's ticket the quota still counts (not
 cancelled, its order paid or pending). Every change is made under the
 quota's lock, the one the cart takes, and recomputes the size from the
-offers."""
+offers. A transaction makes one `lock_objects` call: a receiver that touches
+several resale products locks all their quotas at once (`lock_quotas`) and
+calls `withdraw` and `sync_quota` with `lock=False`.
+
+Lock order: `offer` takes the quota lock, then the seller's order row.
+`OrderChangeManager.commit` takes the order row, then the quotas it grows.
+The two meet only when an admin change on the seller's order adds or
+changes a position to a resale product while that order's ticket is being
+offered; PostgreSQL then ends one with a deadlock error rather than hanging,
+and the admin or the seller tries again."""
 from django.db import connection, transaction
 from django.utils.timezone import now
 from django.utils.translation import gettext_lazy as _
@@ -94,12 +103,17 @@ def _quotas(resale_item):
     return list(resale_item.quotas.all())
 
 
+def lock_quotas(resale_items, event):
+    """Takes the quota locks of all the resale products as the cart takes
+    them: the transaction's one `lock_objects` call, which sorts them."""
+    quotas = {q.pk: q for item in resale_items for q in _quotas(item)}
+    lock_objects(list(quotas.values()), shared_lock_objects=[event])
+
+
 def lock_quota(resale_item):
-    """Takes the resale product's quota lock as the cart takes it: the
-    transaction's one `lock_objects` call. Returns the quotas."""
-    quotas = _quotas(resale_item)
-    lock_objects(quotas, shared_lock_objects=[resale_item.event])
-    return quotas
+    """Takes the resale product's quota lock. Returns the quotas."""
+    lock_quotas([resale_item], resale_item.event)
+    return _quotas(resale_item)
 
 
 def quota_size(resale_item):
@@ -129,7 +143,7 @@ def _resize(resale_item, quotas):
 def sync_quota(resale_item, *, lock=True):
     """Sizes the resale product's quota by its offers. With `lock` (the
     default) it takes the quota's lock in a transaction of its own; without,
-    the caller holds it already (`lock_quota`)."""
+    the caller holds it already (`lock_quotas`)."""
     with transaction.atomic():
         quotas = lock_quota(resale_item) if lock else _quotas(resale_item)
         _resize(resale_item, quotas)
@@ -218,14 +232,15 @@ def offer(position, *, user=None, auth=None):
     return new
 
 
-def withdraw(offer, *, forced=False, user=None, auth=None):
+def withdraw(offer, *, forced=False, lock=True, user=None, auth=None):
     """Takes the ticket off offer and the resale product's quota down by one.
     Unless `forced`, it is refused while no place of the quota is free, as a
     buyer's cart or unpaid order holds the offer, and the seller gets the
     "withdrawn" email. A forced withdraw (a check-in, a cancellation) sends
-    nothing and does nothing to an offer no longer offered."""
+    nothing and does nothing to an offer no longer offered. Without `lock`,
+    the caller holds the quota's lock already (`lock_quotas`)."""
     with transaction.atomic():
-        quotas = lock_quota(offer.resale_item)
+        quotas = lock_quota(offer.resale_item) if lock else _quotas(offer.resale_item)
         offer = ResaleOffer.objects.select_for_update().select_related(
             'position', 'position__order', 'position__order__event', 'resale_item',
         ).get(pk=offer.pk)

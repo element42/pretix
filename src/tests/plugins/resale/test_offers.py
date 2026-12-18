@@ -653,3 +653,32 @@ def test_race_offer_and_order_cancellation_on_postgres(event, ticket, resale_ite
         assert Order.objects.get(pk=pos.order_id).status == Order.STATUS_CANCELED
         assert not ResaleOffer.objects.filter(state=ResaleOffer.STATE_OFFERED).exists()
         assert resale_quota(resale_item).size == 0
+
+
+@pytest.mark.django_db
+def test_a_receiver_takes_one_lock_for_two_resale_products(event, ticket, resale_item, monkeypatch):
+    """One `lock_objects` call per transaction: a cancelled order with
+    tickets of two resale products withdraws both under one lock."""
+    other = event.items.create(name='Full weekend', default_price=Decimal('39.00'), admission=True)
+    other_resale = event.items.create(name='Full weekend (resale)', default_price=Decimal('39.00'), admission=True)
+    event.quotas.create(name='Resale weekend', size=0).items.add(other_resale)
+    event.settings.resale_map = json.dumps({str(ticket.pk): resale_item.pk, str(other.pk): other_resale.pk})
+    order = make_order(event, ticket)
+    OrderPosition.objects.create(order=order, item=other, price=Decimal('39.00'))
+    for pos in order.positions.all():
+        offer(pos)
+    assert resale_quota(resale_item).size == 1 and resale_quota(other_resale).size == 1
+
+    calls = []
+    real = offers.lock_objects
+
+    def spy(objects, *args, **kwargs):
+        calls.append(list(objects))
+        return real(objects, *args, **kwargs)
+
+    monkeypatch.setattr(offers, 'lock_objects', spy)
+    cancel_order(order.pk, send_mail=False)
+    assert len(calls) == 1
+    assert {q.pk for q in calls[0]} == {resale_quota(resale_item).pk, resale_quota(other_resale).pk}
+    assert not ResaleOffer.objects.filter(state=ResaleOffer.STATE_OFFERED).exists()
+    assert resale_quota(resale_item).size == 0 and resale_quota(other_resale).size == 0
