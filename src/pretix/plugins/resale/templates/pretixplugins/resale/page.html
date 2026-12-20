@@ -7,41 +7,113 @@
 {% load rich_text %}
 {% load versioned_static %}
 {% comment %}
-    The resale page, in the shop's frame: each resale product with its price,
-    the service fee and how many are free, and a button that starts a resale
-    cart with one of them. Outside the window it only says that resale is
-    closed. There is no waiting list here. The page's own few rules are in
-    resale.css.
+    The resale page, in the shop's frame: the event's head, then each resale
+    product with its price and the service fee, a stepper for each one that
+    can be bought and "Sold out" for the others, and a button that starts a
+    resale cart. While a product cannot be bought, "Create alert" opens the
+    alert pop-up (dialog.js); without scripts it reloads the page with the
+    pop-up open as a panel (?alert=1), as after a post with errors and after
+    signing up. Outside the window the page only says that resale is closed.
+    There is no waiting list here. The page's own rules are in resale.css.
 {% endcomment %}
 {% block title %}{% trans "Resale" %}{% endblock %}
 {% block custom_header %}
     {{ block.super }}
     <link rel="stylesheet" href="{% versioned_static "pretixplugins/resale/resale.css" %}">
-    {% if not closed %}<script type="module" src="{% versioned_static "pretixpresale/shop/js/stepper.js" %}"></script>{% endif %}
+    {% if not closed %}
+        <script type="module" src="{% versioned_static "pretixpresale/shop/js/stepper.js" %}"></script>
+        <script type="module" src="{% versioned_static "pretixpresale/shop/js/dialog.js" %}"></script>
+        <script type="module" src="{% versioned_static "pretixplugins/resale/alert.js" %}"></script>
+    {% endif %}
 {% endblock %}
 {% block header %}{% include "pretixpresale/shop/back_to_shop.html" %}{% endblock %}
 {% block content %}
-    <div class="page-title">
-        <h1>{% trans "Resale" %}</h1>
-    </div>
+    {% include "pretixpresale/shop/event_head.html" %}
     {% if closed %}
         <div class="alert alert-info" role="status">{% trans "Resale is closed." %}</div>
     {% else %}
         {% if replaces_cart %}
             <div class="alert alert-warning" role="status">{% trans "Adding a resale ticket replaces the tickets in your cart." %}</div>
         {% endif %}
+        {% if alert_rows or alert_done %}
+            {% comment %}
+                The alert pop-up, outside the page's form. Opened by the
+                server (open, with the class is-panel), it shows as a panel
+                without scripts, and alert.js makes it modal. Its close
+                buttons are each the button of their own method="dialog"
+                form, which closes it without scripts. In the done state the
+                form is there too, hidden: once the done state is closed,
+                alert.js shows the form, so "Create alert" opens it.
+            {% endcomment %}
+            <dialog class="sheet alert-sheet{% if alert_open %} is-panel{% endif %}" id="alert-dialog" aria-labelledby="{% if alert_done %}alert-done-title{% else %}alert-dialog-title{% endif %}"{% if alert_open %} open{% endif %}>
+                {% if alert_done %}
+                    <div class="sheet-done">
+                        <span class="bell"><i class="fa-solid fa-bell" aria-hidden="true"></i></span>
+                        <h2 id="alert-done-title">{% trans "Alert created" %}</h2>
+                        <p class="panel-text">{% blocktrans trimmed with email=alert_done %}We will email you at {{ email }} as soon as a ticket is offered. Everyone with an alert gets that email at the same time: whoever puts the ticket in their cart first and then checks out gets it.{% endblocktrans %}</p>
+                        <p class="panel-text">{% trans "You will also get a confirmation by email, with a link to stop the alert." %}</p>
+                        <form method="dialog">
+                            <button class="btn-main" type="submit" data-close>{% trans "Close" %}</button>
+                        </form>
+                    </div>
+                {% endif %}
+                {% if alert_rows %}
+                    <div class="sheet-form"{% if alert_done %} hidden{% endif %}>
+                    <div class="sheet-head">
+                        <h2 id="alert-dialog-title">{% trans "Create alert" %}</h2>
+                        <form method="dialog">
+                            <button class="sheet-close" type="submit" data-close aria-label="{% trans "Close" %}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+                        </form>
+                    </div>
+                    <p class="sheet-sub">{% trans "Choose which tickets you want an email about as soon as someone offers them." %}</p>
+                    <form method="post" id="resale-alert" action="{% eventurl event "plugins:resale:page" %}" class="flex flex-col gap-4">
+                        {% csrf_token %}
+                        {% for error in alert_form.non_field_errors %}
+                            <div class="alert alert-danger" role="alert">{{ error }}</div>
+                        {% endfor %}
+                        <fieldset class="pay-tiles alert-tiles" id="alert-items">
+                            <legend class="sr-only">{% trans "Tickets" %}</legend>
+                            {% for error in alert_form.items.errors %}<p class="help-block" role="alert">{{ error }}</p>{% endfor %}
+                            {% for row in alert_rows %}
+                                <label class="pay-tile" for="alert-item-{{ row.item.pk }}">
+                                    <input type="checkbox" name="items" value="{{ row.item.pk }}" id="alert-item-{{ row.item.pk }}"{% if row.checked %} checked{% endif %}>
+                                    <span class="name">{{ row.name }}</span>
+                                    {% if row.buyable %}
+                                        <span class="state">{% blocktrans trimmed with n=row.free %}{{ n }} for sale{% endblocktrans %}</span>
+                                    {% endif %}
+                                    <span class="tick"><i class="fa-solid fa-check" aria-hidden="true"></i></span>
+                                </label>
+                            {% endfor %}
+                        </fieldset>
+                        {% bootstrap_field alert_form.email layout="shop" %}
+                        {% for field in alert_form.extra_fields %}
+                            {% bootstrap_field field layout="shop" %}
+                        {% endfor %}
+                        <input type="text" name="website" class="hidden" hidden tabindex="-1" autocomplete="off" aria-hidden="true">
+                        <input type="hidden" name="started" value="{{ alert_stamp }}">
+                        <button type="submit" class="btn-main"><i class="fa-solid fa-bell" aria-hidden="true"></i> {% trans "Create alert" %}</button>
+                    </form>
+                    </div>
+                {% endif %}
+            </dialog>
+        {% endif %}
         {% if rows %}
             <form method="post" action="{% eventurl event "plugins:resale:add" %}" class="flex flex-col gap-4">
             {% csrf_token %}
             <section class="tickets" aria-label="{% trans "Tickets" %}">
+                {% if sold or wanted or alert_rows %}
+                    <div class="list-head">
+                        {% if sold or wanted %}
+                            <span class="stats">{% if sold %}{% blocktrans trimmed with n=sold %}{{ n }} sold{% endblocktrans %}{% endif %}{% if sold and wanted %} · {% endif %}{% if wanted %}{% blocktrans trimmed with n=wanted %}{{ n }} wanted{% endblocktrans %}{% endif %}</span>
+                        {% endif %}
+                        {% if alert_rows %}
+                            <a class="btn-chip" href="?alert=1" data-dialog="alert-dialog"><i class="fa-solid fa-bell" aria-hidden="true"></i>{% trans "Create alert" %}</a>
+                        {% endif %}
+                    </div>
+                {% endif %}
                 {% for row in rows %}
                     <article class="ticket{% if not row.buyable %} is-out{% endif %}" id="resale-{{ row.item.pk }}">
-                        <h2 class="ticket-name" id="resale-{{ row.item.pk }}-name">
-                            {{ row.name }}
-                            {% if row.buyable %}
-                                <span class="badge badge-warn">{% blocktrans trimmed with num=row.free %}{{ num }} left{% endblocktrans %}</span>
-                            {% endif %}
-                        </h2>
+                        <h2 class="ticket-name" id="resale-{{ row.item.pk }}-name">{{ row.name }}</h2>
                         {% if row.description %}
                             <div class="ticket-text">{{ row.description|rich_text }}</div>
                         {% endif %}
@@ -69,31 +141,10 @@
             {% if any_buyable %}
                 <button type="submit" class="btn-main">{% trans "Proceed to checkout" %}</button>
             {% endif %}
+            <p class="under-button">{% blocktrans trimmed with minutes=reservation_minutes %}These tickets are offered by visitors who cannot come themselves. Your cart holds them for you for {{ minutes }} minutes.{% endblocktrans %}</p>
             </form>
         {% else %}
             <p class="resale-empty">{% trans "There are no tickets for resale." %}</p>
-        {% endif %}
-        {% if alert_rows %}
-            <section class="panel" id="resale-alert-panel">
-                <h2 class="panel-title mb-4">{% trans "Get an email when a ticket is offered" %}</h2>
-                <form method="post" id="resale-alert" action="{% eventurl event "plugins:resale:page" %}" class="flex flex-col gap-4">
-                    {% csrf_token %}
-                    <p class="panel-text">{% trans "Whoever buys first gets the ticket." %}</p>
-                    <fieldset class="flex flex-col gap-2" id="alert-items">
-                        <legend class="panel-text">{% trans "Tickets" %}</legend>
-                        {% for error in alert_form.items.errors %}<p class="help-block" role="alert">{{ error }}</p>{% endfor %}
-                        {% for row in alert_rows %}
-                            <label for="alert-item-{{ row.item.pk }}">
-                                <input type="checkbox" name="items" value="{{ row.item.pk }}" id="alert-item-{{ row.item.pk }}"{% if row.checked %} checked{% endif %}>
-                                {{ row.name }}
-                            </label>
-                        {% endfor %}
-                    </fieldset>
-                    {% bootstrap_field alert_form.email layout="shop" %}
-                    <input type="text" name="website" class="hidden" hidden tabindex="-1" autocomplete="off" aria-hidden="true">
-                    <button type="submit" class="btn-main">{% trans "Email me" %}</button>
-                </form>
-            </section>
         {% endif %}
     {% endif %}
 {% endblock %}

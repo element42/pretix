@@ -411,6 +411,18 @@ As with all event plugin signals, the ``sender`` keyword argument will contain t
 receivers are expected to return a SafeString containing HTML, or a string that will be HTML-escaped.
 """
 
+front_page_buttons = EventPluginSignal()
+"""
+Arguments: ``request``, ``subevent``
+
+This signal is sent out to add buttons to the event page's row of buttons under the list of
+products, after the voucher button. It is not sent when the front page is shown in the widget.
+
+As with all event plugin signals, the ``sender`` keyword argument will contain the event. The
+receivers are expected to return a SafeString containing HTML of links with the class ``btn-chip``
+(an icon, then the label), or a string that will be HTML-escaped.
+"""
+
 checkout_all_optional = EventPluginSignal()
 """
 Arguments: 'request'

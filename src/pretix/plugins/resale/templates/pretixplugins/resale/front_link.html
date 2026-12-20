@@ -1,10 +1,6 @@
 {% load i18n %}
 {% comment %}
-    Under the event page's products, while resale is open: a panel that
-    leads to the resale page.
+    The event page's "Resale" button among its chips (front_page_buttons),
+    while resale is open.
 {% endcomment %}
-<section class="panel">
-    <h2 class="panel-title">{% trans "Sold out? Try resale" %}</h2>
-    <p class="panel-text">{% trans "Visitors who cannot come offer their tickets here." %}</p>
-    <a class="btn-outline" href="{{ page_url }}">{% trans "Go to resale" %}</a>
-</section>
+<a class="btn-chip" href="{{ page_url }}"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i>{% trans "Resale" %}</a>

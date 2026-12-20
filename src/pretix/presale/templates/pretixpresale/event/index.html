@@ -85,18 +85,22 @@
         <p class="under-button">{% trans "If a ticket becomes available, you will receive a personal link." %}</p>
     {% endif %}
 
-    {% if show_vouchers or not cart_namespace %}
+    {% comment %}
+        The row of buttons: "Voucher", then the plugins' (front_page_buttons,
+        never in the widget). The resend page is reached through the order
+        emails, or a footer link a plugin adds.
+    {% endcomment %}
+    {% if not cart_namespace %}
+        {% eventsignal event "pretix.presale.signals.front_page_buttons" subevent=subevent request=request as front_buttons %}
+    {% endif %}
+    {% if show_vouchers or front_buttons %}
         <div class="chips">
             {% if show_vouchers %}
                 <a class="btn-chip" href="{% eventurl event "presale:event.redeem" cart_namespace=cart_namespace|default_if_none:"" %}" data-dialog="code-dialog">
                     <i class="fa-solid fa-ticket" aria-hidden="true"></i>{% trans "Voucher" %}
                 </a>
             {% endif %}
-            {% if not cart_namespace %}
-                <a class="btn-chip" href="{% eventurl event "presale:event.resend_link" %}">
-                    <i class="fa-solid fa-envelope" aria-hidden="true"></i>{% trans "Resend order link" %}
-                </a>
-            {% endif %}
+            {{ front_buttons }}
         </div>
     {% endif %}
 

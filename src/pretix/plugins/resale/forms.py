@@ -18,18 +18,26 @@
 # You should have received a copy of the GNU Affero General Public License along with this program.  If not, see
 # <https://www.gnu.org/licenses/>.
 #
+import copy
 import json
+import logging
+import math
+import time
 
 from django import forms
 from django.core.exceptions import ValidationError
+from django.core.signing import BadSignature, TimestampSigner, b62_encode
 from django.utils.translation import gettext, gettext_lazy as _, pgettext_lazy
 
 from pretix.control.forms import SplitDateTimeField, SplitDateTimePickerWidget
 
 from .channels import IDENTIFIER
 from .settings import resale_map, turn_on
+from .signals import alert_form_fields
 
 MAP_PREFIX = 'tickets_'
+
+logger = logging.getLogger(__name__)
 
 
 def resale_channel_items(event):
@@ -217,10 +225,63 @@ class ResaleSettingsForm(forms.Form):
             s.resale_enabled = False
 
 
+# The alert form's time stamp: a post sooner than this after the form was
+# shown is a robot's; a stamp older than a day is from a page left open or
+# from before a deploy, and is asked again.
+STAMP_SALT = 'resale-alert'
+STAMP_MIN_AGE = 3
+STAMP_MAX_AGE = 86400
+# A stamp handed out with "This page has expired" is dated this far back, so
+# the visitor's next press counts at once.
+STAMP_BACKDATE = 10
+EXPIRED = _("This page has expired. Please try again.")
+
+
+def _now():
+    return time.time()
+
+
+class _StampSigner(TimestampSigner):
+    """Signs with the form's clock (`_now`), `back` seconds back."""
+
+    def __init__(self, back=0):
+        super().__init__(salt=STAMP_SALT)
+        self.back = back
+
+    def timestamp(self):
+        return b62_encode(int(_now()) - self.back)
+
+
+def new_stamp(backdated=False):
+    """A signed time stamp of now, or of `STAMP_BACKDATE` seconds ago. The
+    signed value is the time to the millisecond, so the minimum wait is a
+    true `STAMP_MIN_AGE` seconds; TimestampSigner's own stamp is whole
+    seconds."""
+    back = STAMP_BACKDATE if backdated else 0
+    return _StampSigner(back).sign('%.3f' % (_now() - back))
+
+
+def stamp_age(stamp):
+    """Seconds since the stamp was signed, or None for one missing or not
+    signed by this form."""
+    if not stamp:
+        return None
+    try:
+        value = _StampSigner().unsign(stamp)
+        started = float(value)
+    except (BadSignature, ValueError):
+        return None
+    if not math.isfinite(started):
+        return None
+    return _now() - started
+
+
 class AlertForm(forms.Form):
     """The resale page's alert form: an address and the resale products it
-    wants to hear about, by their IDs. `website` is the honeypot, hidden from
-    people, so only a bot fills it in."""
+    wants to hear about, by their IDs, and the fields plugins add through
+    `alert_form_fields` after the address. `website` is the honeypot, hidden
+    from people, so only a bot fills it in; `started` is the signed time the
+    form was first shown."""
     email = forms.EmailField(
         label=_("Email"), max_length=254,
         error_messages={'required': _("Enter your email address.")},
@@ -232,7 +293,44 @@ class AlertForm(forms.Form):
                         'invalid_choice': _("This ticket is no longer available.")},
     )
     website = forms.CharField(required=False)
+    started = forms.CharField(required=False, widget=forms.HiddenInput)
 
-    def __init__(self, *args, item_ids=(), **kwargs):
+    OWN = ('email', 'items', 'website', 'started')
+
+    def __init__(self, *args, item_ids=(), event=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields['items'].choices = [(str(pk), str(pk)) for pk in item_ids]
+        self.extra_names = []
+        if event is not None:
+            for receiver, response in alert_form_fields.send_robust(event):
+                if isinstance(response, Exception):
+                    # A broken plugin loses its fields, not the page.
+                    logger.error('A receiver of alert_form_fields failed: %r', response, exc_info=response)
+                    continue
+                if not isinstance(response, dict):
+                    continue
+                for name, field in response.items():
+                    if name not in self.fields:
+                        # A copy per form, as Django copies `base_fields`.
+                        self.fields[name] = copy.deepcopy(field)
+                        self.extra_names.append(name)
+
+    @property
+    def extra_fields(self):
+        """The plugins' fields, bound, in their order."""
+        return [self[name] for name in self.extra_names]
+
+    def extra_data(self):
+        """The plugins' fields' cleaned values."""
+        return {name: self.cleaned_data.get(name) for name in self.extra_names}
+
+    def stamp_state(self):
+        """'young' for a post sooner than `STAMP_MIN_AGE` after the form was
+        shown, 'expired' for a stamp missing, bad or older than a day, else
+        'ok'."""
+        age = stamp_age(self.data.get('started'))
+        if age is None or age > STAMP_MAX_AGE:
+            return 'expired'
+        if age < STAMP_MIN_AGE:
+            return 'young'
+        return 'ok'
