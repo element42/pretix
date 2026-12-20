@@ -35,6 +35,7 @@ from pretix.base.models import (
 from pretix.base.models.orders import OrderFee
 from pretix.multidomain.urlreverse import eventreverse
 from pretix.plugins.resale.channels import ensure_channel
+from pretix.plugins.resale.models import ResaleAlert, ResaleOffer
 from pretix.plugins.resale.services.offers import offer
 
 PLUGINS = 'pretix.plugins.resale,pretix.plugins.banktransfer'
@@ -127,11 +128,11 @@ def test_page_lists_resale_products_with_free_count(client, event, ticket, resal
     assert len(rows) == 1
     assert 'Beats only (resale)' in rows[0].select_one('.ticket-name').get_text()
     assert '€19.50' in rows[0].select_one('.ticket-price').get_text()
-    assert '2 left' in rows[0].select_one('.ticket-name').get_text()
     stepper = rows[0].select_one('.stepper input[type=number]')
     assert stepper['name'] == 'item_%d' % resale_item.pk
     assert stepper['max'] == '2'
     assert soup(r).select_one('form[method=post] button[type=submit]').get_text(strip=True) == 'Proceed to checkout'
+    assert rows[0].select('.badge') == []
     assert rows[0].select('button') == []
     assert CLOSED not in text(r)
 
@@ -142,7 +143,7 @@ def test_free_count_leaves_out_places_held_by_carts(client, event, ticket, resal
     CartPosition.objects.create(
         event=event, cart_id='other', item=resale_item, price=Decimal('19.50'), expires=now() + timedelta(minutes=10),
     )
-    assert '1 left' in text(client.get(PAGE))
+    assert soup(client.get(PAGE)).select_one('.stepper input')['max'] == '1'
 
 
 @pytest.mark.django_db
@@ -183,7 +184,7 @@ def test_add_to_cart_starts_a_resale_cart_and_reaches_checkout(client, event, ti
     r = client.get(r['Location'], follow=True)
     assert r.status_code == 200
     assert r.wsgi_request.sales_channel.identifier == 'resale'
-    assert '1 left' in text(client.get(PAGE))
+    assert soup(client.get(PAGE)).select_one('.stepper input')['max'] == '1'
 
 
 @pytest.mark.django_db
@@ -275,7 +276,7 @@ def test_page_is_on_the_redesign_frame(client, event, ticket, resale_item):
     assert doc.select_one('[data-frame="shop"]') is not None
     assert 'pretixplugins/resale/resale.css' in html
     assert 'bootstrap' not in html.lower()
-    assert doc.select_one('.page-title h1') is not None
+    assert doc.select_one('header.event-head h1.event-name') is not None
     assert doc.select_one('a.shop-back') is not None
     # No inline script or style: pretix's Content-Security-Policy forbids them.
     assert [s for s in doc.select('script:not([src])') if s.get('type') != 'text/plain'] == []
@@ -589,7 +590,7 @@ def test_two_tickets_of_one_product_in_one_order(client, event, ticket, resale_i
     assert cart['sales_channel'] == 'resale'
     assert list(CartPosition.objects.filter(cart_id=cart_id).values_list('item_id', flat=True)) == [
         resale_item.pk, resale_item.pk]
-    assert '1 left' in text(client.get(PAGE))
+    assert soup(client.get(PAGE)).select_one('.stepper input')['max'] == '1'
 
 
 @pytest.mark.django_db
@@ -709,3 +710,150 @@ def test_a_field_that_is_not_a_listed_resale_product_is_ignored(client, event, t
     r = client.post(ADD, {'item_%d' % ticket.pk: '2', 'item_999999': '1'}, follow=True)
     assert_refused_untouched(client, event, ticket, web_cart, r, 'You did not select any products.')
     assert CartPosition.objects.count() == 1
+
+
+# The event page's button and the page's look (Task 11b).
+
+EVENT_PAGE = '/dummy/dummy/'
+
+
+def chips(client):
+    return soup(client.get(EVENT_PAGE)).select('main .chips > a')
+
+
+@pytest.mark.django_db
+def test_event_page_has_a_resale_button_beside_voucher_while_open(client, event, ticket, resale_item):
+    event.vouchers.create(code='FRIEND')
+    voucher, resale = chips(client)
+    assert voucher.get('data-dialog') == 'code-dialog'
+    assert resale['href'] == PAGE and resale['class'] == ['btn-chip']
+    assert resale.select_one('i.fa-solid.fa-arrows-rotate[aria-hidden="true"]') is not None
+    assert resale.get_text(strip=True) == 'Resale'
+
+
+@pytest.mark.django_db
+def test_event_page_has_no_resale_button_when_closed(client, event, ticket, resale_item):
+    event.settings.resale_enabled = False
+    assert soup(client.get(EVENT_PAGE)).select('a[href="%s"]' % PAGE) == []
+    event.settings.resale_enabled = True
+    event.settings.resale_ends = now() - timedelta(minutes=1)
+    assert soup(client.get(EVENT_PAGE)).select('a[href="%s"]' % PAGE) == []
+    # Without vouchers or another button there are no chips at all.
+    assert soup(client.get(EVENT_PAGE)).select_one('.chips') is None
+
+
+@pytest.mark.django_db
+def test_event_page_has_no_resale_panel(client, event, ticket, resale_item):
+    doc = soup(client.get(EVENT_PAGE))
+    assert 'Sold out? Try resale' not in doc.get_text()
+    assert 'Go to resale' not in doc.get_text()
+    [link] = doc.select('a[href="%s"]' % PAGE)
+    assert link.find_parent(class_='chips') is not None
+
+
+@pytest.mark.django_db
+def test_page_shows_the_event_head_and_back_link(client, event, ticket, resale_item):
+    event.location = 'Winselingseweg 47, Nijmegen'
+    event.save()
+    r = client.get(PAGE)
+    doc = soup(r)
+    head = doc.select_one('main header.event-head')
+    assert head.select_one('h1.event-name').get_text(strip=True) == 'Dummy'
+    assert 'Winselingseweg 47, Nijmegen' in head.get_text()
+    assert str(event.date_from.year) in head.get_text()
+    back = doc.select_one('a.shop-back')
+    assert back['href'] == EVENT_PAGE and back.get_text(strip=True) == 'Back to the shop'
+    assert [h.get_text(strip=True) for h in doc.select('h1')] == ['Dummy']
+    assert doc.select_one('.page-title') is None
+    assert doc.title.get_text().strip().startswith('Resale')
+
+
+def handed_over(event, ticket, resale_item, state, code):
+    order = Order.objects.create(
+        code=code, event=event, email='seller@example.org', status=Order.STATUS_PAID,
+        datetime=now(), expires=now() + timedelta(days=10), total=Decimal('19.50'), locale='en',
+        sales_channel=event.organizer.sales_channels.get(identifier='web'),
+    )
+    position = OrderPosition.objects.create(order=order, item=ticket, price=Decimal('19.50'))
+    return ResaleOffer.objects.create(event=event, position=position, resale_item=resale_item, state=state,
+                                      refund_amount=Decimal('17.50'))
+
+
+def wanting(event, email, items):
+    alert = ResaleAlert.objects.create(event=event, email=email, locale='en')
+    alert.items.add(*items)
+    return alert
+
+
+def stats(client):
+    node = soup(client.get(PAGE)).select_one('.list-head .stats')
+    return node.get_text(' ', strip=True) if node else None
+
+
+@pytest.mark.django_db
+def test_list_head_counts_sold_and_wanted(client, event, ticket, resale_item):
+    for n, state in enumerate([ResaleOffer.STATE_SOLD, ResaleOffer.STATE_REFUNDING, ResaleOffer.STATE_REFUNDED,
+                               ResaleOffer.STATE_REFUND_FAILED, ResaleOffer.STATE_WITHDRAWN]):
+        handed_over(event, ticket, resale_item, state, 'HAND%d' % n)
+    make_offers(event, ticket, 1)
+    wanting(event, 'ann@example.org', [resale_item])
+    wanting(event, 'bob@example.org', [resale_item])
+    wanting(event, 'nobody@example.org', [])
+    # Another event's offers and alerts are not counted.
+    other = Event.objects.create(organizer=event.organizer, name='Other', slug='other', date_from=now())
+    wanting(other, 'ann@example.org', [resale_item])
+    assert stats(client) == '4 sold · 2 wanted'
+
+
+@pytest.mark.django_db
+def test_list_head_hides_zero_parts(client, event, ticket, resale_item):
+    assert stats(client) is None
+    # The alert button stays while a product is sold out.
+    assert soup(client.get(PAGE)).select_one('.list-head a.btn-chip') is not None
+    wanting(event, 'ann@example.org', [resale_item])
+    assert stats(client) == '1 wanted'
+    ResaleAlert.objects.all().delete()
+    handed_over(event, ticket, resale_item, ResaleOffer.STATE_SOLD, 'HAND1')
+    assert stats(client) == '1 sold'
+
+
+@pytest.mark.django_db
+def test_sold_out_row_is_dimmed_and_reads_sold_out(client, event, ticket, resale_item, second_resale_item):
+    other, other_resale = second_resale_item
+    make_offers(event, other, 1, code='OTH')
+    doc = soup(client.get(PAGE))
+    out = doc.select_one('#resale-%d' % resale_item.pk)
+    assert 'is-out' in out['class']
+    assert out.select_one('.ticket-state').get_text(strip=True) == 'Sold out'
+    assert out.select('.stepper') == [] and out.select('.badge') == []
+    free = doc.select_one('#resale-%d' % other_resale.pk)
+    assert 'is-out' not in free['class']
+    assert free.select_one('.stepper') is not None and free.select('.badge') == []
+    assert 'left' not in free.get_text()
+
+
+@pytest.mark.django_db
+def test_hold_line_names_the_reservation_period(client, event, ticket, resale_item):
+    event.settings.reservation_time = 45
+    line = ('These tickets are offered by visitors who cannot come themselves. '
+            'Your cart holds them for you for 45 minutes.')
+    make_offers(event, ticket, 1)
+    doc = soup(client.get(PAGE))
+    assert doc.select_one('form[action$="resale/add/"] .under-button').get_text(' ', strip=True) == line
+    # Also with nothing free.
+    CartPosition.objects.create(
+        event=event, cart_id='other', item=resale_item, price=Decimal('19.50'), expires=now() + timedelta(minutes=10),
+    )
+    doc = soup(client.get(PAGE))
+    assert doc.select_one('.under-button').get_text(' ', strip=True) == line
+
+
+@pytest.mark.django_db
+def test_no_checkout_button_when_nothing_is_free(client, event, ticket, resale_item):
+    doc = soup(client.get(PAGE))
+    form = doc.select_one('form[action$="resale/add/"]')
+    assert form.select('button') == []
+    assert 'Proceed to checkout' not in doc.get_text()
+    make_offers(event, ticket, 1)
+    form = soup(client.get(PAGE)).select_one('form[action$="resale/add/"]')
+    assert [b.get_text(strip=True) for b in form.select('button[type=submit]')] == ['Proceed to checkout']

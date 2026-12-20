@@ -33,8 +33,8 @@ from pretix.base.logentrytypes import OrderLogEntryType, log_entry_types
 from pretix.base.models import Checkin, Event, Order
 from pretix.base.notifications import ParametrizedOrderNotificationType
 from pretix.base.signals import (
-    checkin_created, event_copy_data, order_canceled, order_changed,
-    order_expired, order_paid, order_reactivated,
+    EventPluginSignal, checkin_created, event_copy_data, order_canceled,
+    order_changed, order_expired, order_paid, order_reactivated,
     orderposition_blocked_display, periodic_task, register_data_shredders,
     register_mail_placeholders, register_notification_types,
     register_sales_channel_types,
@@ -42,7 +42,7 @@ from pretix.base.signals import (
 from pretix.control.signals import nav_event_settings
 from pretix.helpers.periodic import minimum_interval
 from pretix.multidomain.urlreverse import eventreverse
-from pretix.presale.signals import front_page_bottom, order_position_actions
+from pretix.presale.signals import front_page_buttons, order_position_actions
 
 from .channels import ResaleSalesChannelType, ensure_channel
 from .models import ResaleOffer
@@ -53,6 +53,33 @@ from .shredder import ResaleAlertShredder
 from .webhooks import HANDOVER_FAILED, REFUND_FAILED, webhook_events
 
 PLUGIN = 'pretix.plugins.resale'
+
+alert_form_fields = EventPluginSignal()
+"""
+Arguments: none
+
+Sent when the resale page builds its alert form. Receivers return a dictionary
+of ``{name: django.forms.Field}``; the fields are shown after the email
+field, in the receivers' order. Names the form owns (``email``, ``items``,
+``website``, ``started``) are ignored, as is a name an earlier receiver took.
+The fields' cleaned values reach ``alert_stored`` as ``data``.
+
+As with all event plugin signals, the ``sender`` keyword argument will contain the event.
+"""
+
+alert_stored = EventPluginSignal()
+"""
+Arguments: ``email``, ``locale``, ``data``
+
+Sent once an alert sign-up is stored and committed, through ``send_robust``:
+a receiver that raises is logged and never fails the sign-up. ``email`` is
+the alert's address as stored, ``locale`` the visitor's language and
+``data`` the cleaned values of the fields from ``alert_form_fields``. It is
+not sent for a sign-up that is refused (the honeypot, the time stamp, the
+rate limit).
+
+As with all event plugin signals, the ``sender`` keyword argument will contain the event.
+"""
 
 
 @receiver(register_sales_channel_types, dispatch_uid='resale_sales_channel_type')
@@ -434,10 +461,10 @@ def position_actions(sender, order, position, request, **kwargs):
     return answer
 
 
-@receiver(front_page_bottom, dispatch_uid='resale_front_page_bottom')
-def front_page_link(sender, request, **kwargs):
-    """A link to the resale page under the event page's products, while
-    resale is on, its window is open and the event has a resale product."""
+@receiver(front_page_buttons, dispatch_uid='resale_front_page_buttons')
+def front_page_button(sender, request, **kwargs):
+    """The event page's "Resale" button, after "Voucher", while resale is on,
+    its window is open and the event has an active resale product."""
     event = sender
     if not offers.page_open(event) or not resale_item_ids(event):
         return ''

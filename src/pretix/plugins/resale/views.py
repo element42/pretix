@@ -20,6 +20,7 @@
 #
 """The resale plugin's pages."""
 import json
+import logging
 import re
 import sys
 from decimal import Decimal
@@ -30,6 +31,7 @@ from django.http import Http404
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils.functional import cached_property
+from django.utils.html import format_html
 from django.utils.timezone import now
 from django.utils.translation import gettext, gettext_lazy as _
 from django.views import View
@@ -58,10 +60,13 @@ from pretix.presale.views.order import OrderDetailMixin
 from pretix.presale.views.robots import NoSearchIndexViewMixin
 
 from .channels import ensure_channel
-from .forms import AlertForm, ResaleSettingsForm
+from .forms import EXPIRED, AlertForm, ResaleSettingsForm, new_stamp
 from .models import ResaleAlert, ResaleOffer
 from .services import offers
 from .settings import MAIL_ALERT_SET, resale_item_ids, resale_map
+from .signals import alert_stored
+
+logger = logging.getLogger(__name__)
 
 PLACEHOLDER = '{resale_note}'
 
@@ -203,7 +208,6 @@ class WithdrawView(_PositionMixin, View):
 
 CLOSED = _('Resale is closed.')
 NOTHING_FREE = _('There are not enough of these tickets free any more. Please choose again.')
-ALERT_SET = _('We will email you when a ticket is offered for resale.')
 
 # Alerts set per IP address and event in an hour, as preregistration's sign-ups.
 ALERTS_PER_IP = 5
@@ -280,13 +284,16 @@ class _ResaleMixin(NoSearchIndexViewMixin, EventViewMixin):
 
 
 class ResalePageView(_ResaleMixin, TemplateView):
-    """The resale page: each resale product with its price, the service fee
-    and how many places are free. Viewing it leaves the visitor's cart alone."""
+    """The resale page: the event's head, each resale product with its price
+    and the service fee, a stepper for each one that can be bought, and the
+    alert pop-up while one cannot. Viewing it leaves the visitor's cart
+    alone."""
     template_name = 'pretixplugins/resale/page.html'
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         event = self.request.event
+        ctx['ev'] = event
         ctx['closed'] = not self.is_open
         ctx['rows'] = []
         if self.is_open:
@@ -296,7 +303,7 @@ class ResalePageView(_ResaleMixin, TemplateView):
                 taxed = get_price(item)
                 fee = _service_fee(self.request, item, taxed, net)
                 free = offers.free_count(item)
-                buyable = free > 0 and _on_sale(item)
+                buyable = _buyable(item, free)
                 ctx['rows'].append({
                     'item': item,
                     'name': item.name,
@@ -309,50 +316,102 @@ class ResalePageView(_ResaleMixin, TemplateView):
                 })
             ctx['any_buyable'] = any(row['buyable'] for row in ctx['rows'])
             ctx['replaces_cart'] = self.web_cart_would_be_replaced()
-            if any(row['free'] == 0 for row in ctx['rows']):
+            ctx['sold'] = ResaleOffer.objects.filter(event=event, state__in=offers.HANDED_OVER).count()
+            ctx['wanted'] = ResaleAlert.objects.filter(event=event, items__isnull=False).distinct().count()
+            ctx['reservation_minutes'] = event.settings.reservation_time
+            if not all(row['buyable'] for row in ctx['rows']):
                 ctx.update(self.alert_context(ctx['rows']))
+                ctx['alert_open'] = 'alert' in self.request.GET
+        done = self.request.session.pop(_done_key(event), None)
+        if done is not None:
+            ctx['alert_done'] = format_html('<b>{}</b>', done)
+            ctx['alert_open'] = True
         return ctx
 
-    def alert_context(self, rows, form=None):
-        """The alert form's products, ticked as posted, else those with no
-        free place, and the form's errors."""
+    def alert_context(self, rows, form=None, stamp=None):
+        """The alert form's products, ticked as posted, else those not
+        buyable, its time stamp and its errors."""
         posted = form.data.getlist('items') if form is not None else None
         if form is None:
-            form = AlertForm(item_ids=[row['item'].pk for row in rows])
+            form = AlertForm(item_ids=[row['item'].pk for row in rows], event=self.request.event)
         return {
             'alert_form': form,
+            'alert_stamp': stamp or new_stamp(),
             'alert_rows': [{
-                'item': row['item'], 'name': row['name'],
-                'checked': str(row['item'].pk) in posted if posted is not None else row['free'] == 0,
+                'item': row['item'], 'name': row['name'], 'free': row['free'], 'buyable': row['buyable'],
+                'checked': str(row['item'].pk) in posted if posted is not None else not row['buyable'],
             } for row in rows],
         }
 
+    def _form_again(self, form, stamp, error=None):
+        """The page with the alert pop-up open on the posted form."""
+        if error:
+            form.add_error(None, error)
+        ctx = self.get_context_data(**self.kwargs)
+        ctx.update(self.alert_context(ctx['rows'], form, stamp))
+        ctx['alert_open'] = True
+        return self.render_to_response(ctx)
+
+    def _done(self, email):
+        """The pop-up's done state with the posted address, after a redirect,
+        for a sign-up stored or refused alike."""
+        self.request.session[_done_key(self.request.event)] = (email or '').strip()[:254]
+        return redirect(eventreverse(self.request.event, 'plugins:resale:page'))
+
     def post(self, request, *args, **kwargs):
-        """The alert form. A post that trips the honeypot or the rate limit
-        gets the same confirmation as one that is stored, and nothing is
-        stored."""
+        """The alert form. Its checks, in order: the honeypot, the time
+        stamp, the fields, the rate limit; then the alert is stored. A post
+        that trips the honeypot, comes too fast or hits the rate limit gets
+        the same done state as one that is stored, and nothing is stored."""
         event = request.event
         if not self.is_open:
             messages.error(request, CLOSED)
             return redirect(eventreverse(event, 'plugins:resale:page'))
         items = _listed_items(event)
-        if not any(offers.free_count(i) == 0 for i in items):
-            # The page shows no form while every product has a free place.
+        if all(_buyable(i) for i in items):
+            # The page shows no form while every product can be bought.
             return redirect(eventreverse(event, 'plugins:resale:page'))
-        form = AlertForm(request.POST, item_ids=[i.pk for i in items])
-        if not form.data.get('website'):
-            if not form.is_valid():
-                ctx = self.get_context_data(**kwargs)
-                ctx.update(self.alert_context(ctx['rows'], form))
-                return self.render_to_response(ctx)
-            network = client_network(request)
-            if not (network and rate_limit('resale_alert', event.pk, network,
-                                           max_num=ALERTS_PER_IP, expire_time=ALERT_WINDOW)):
-                chosen = {int(pk) for pk in form.cleaned_data['items']}
-                alert, products = store_alert(event, form.cleaned_data['email'], [i for i in items if i.pk in chosen])
-                offers.send_alert_mail(alert, MAIL_ALERT_SET, products)
-        messages.success(request, ALERT_SET)
-        return redirect(eventreverse(event, 'plugins:resale:page'))
+        form = AlertForm(request.POST, item_ids=[i.pk for i in items], event=event)
+        email = form.data.get('email', '')
+        if form.data.get('website'):
+            return self._done(email)
+        state = form.stamp_state()
+        if state == 'expired':
+            return self._form_again(form, new_stamp(backdated=True), EXPIRED)
+        if state == 'young':
+            return self._done(email)
+        if not form.is_valid():
+            return self._form_again(form, form.data.get('started'))
+        network = client_network(request)
+        if network and rate_limit('resale_alert', event.pk, network,
+                                  max_num=ALERTS_PER_IP, expire_time=ALERT_WINDOW):
+            return self._done(email)
+        chosen = {int(pk) for pk in form.cleaned_data['items']}
+        alert, products = store_alert(event, form.cleaned_data['email'], [i for i in items if i.pk in chosen])
+        offers.send_alert_mail(alert, MAIL_ALERT_SET, products)
+        locale = get_language_without_region()
+        data = form.extra_data()
+        transaction.on_commit(lambda: _send_alert_stored(event, alert.email, locale, data))
+        return self._done(email)
+
+
+def _done_key(event):
+    return 'resale_alert_done_%d' % event.pk
+
+
+def _buyable(item, free=None):
+    """Whether a ticket of the resale product can be bought now: one is free
+    and the product's own dates allow a sale. Everything not buyable is
+    "unavailable": sold out on the page, ticked in the alert pop-up."""
+    if free is None:
+        free = offers.free_count(item)
+    return free > 0 and _on_sale(item)
+
+
+def _send_alert_stored(event, email, locale, data):
+    for receiver, response in alert_stored.send_robust(event, email=email, locale=locale, data=data):
+        if isinstance(response, Exception):
+            logger.error('A receiver of alert_stored failed: %r', response, exc_info=response)
 
 
 def store_alert(event, email, items):

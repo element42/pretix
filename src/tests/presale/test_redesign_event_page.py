@@ -33,6 +33,7 @@ from bs4 import BeautifulSoup
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.test import TestCase
+from django.utils.safestring import mark_safe
 from django.utils.timezone import now
 from django_scopes import scopes_disabled
 
@@ -472,3 +473,84 @@ class EventPageTest(EventTestMixin, TestCase):
         assert [s for s in doc.select('script:not([src])') if s.get('type') not in data_blocks] == []
         assert doc.select('[style]') == []
         assert [t.name for t in doc.find_all(True) if any(a.startswith('on') for a in t.attrs)] == []
+
+
+class FrontPageButtonsTest(EventTestMixin, TestCase):
+    """The ``front_page_buttons`` hook: a plugin's buttons among the event
+    page's chips, after "Voucher"; never inside the widget."""
+
+    @scopes_disabled()
+    def setUp(self):
+        super().setUp()
+        item = Item.objects.create(event=self.event, name='Early bird', default_price=Decimal('12.00'))
+        Quota.objects.create(event=self.event, name='Tickets', size=100).items.add(item)
+        self.calls = []
+
+        def buttons(sender, request=None, subevent=None, **kwargs):
+            self.calls.append((sender, request, subevent))
+            return mark_safe('<a class="btn-chip hook-button" href="/elsewhere/">Elsewhere</a>')
+
+        # A receiver of no plugin counts as pretix's own, so it is sent for any event.
+        setattr(buttons, '__mocked_app', 'CORE')
+        from pretix.presale.signals import front_page_buttons
+        front_page_buttons.connect(buttons, dispatch_uid='test_front_page_buttons', weak=False)
+        self.addCleanup(front_page_buttons.disconnect, dispatch_uid='test_front_page_buttons')
+
+    def page(self, path=''):
+        response = self.client.get('/%s/%s/%s' % (self.orga.slug, self.event.slug, path))
+        assert response.status_code == 200
+        return BeautifulSoup(response.content, 'lxml')
+
+    def test_front_page_buttons_render_inside_the_chips(self):
+        chips = self.page().select_one('main .chips')
+        assert [a['class'] for a in chips.select('a')] == [['btn-chip', 'hook-button']]
+        [(sender, request, subevent)] = self.calls
+        assert sender == self.event and request is not None and subevent is None
+        with scopes_disabled():
+            self.event.vouchers.create(code='FRIEND')
+        links = self.page().select('main .chips > a')
+        assert links[0].get('data-dialog') == 'code-dialog'
+        assert 'hook-button' in links[-1]['class'] and len(links) == 2
+
+    def test_front_page_buttons_are_not_sent_in_the_widget(self):
+        doc = self.page('w/aaaaaaaaaaaaaaaa/')
+        assert self.calls == []
+        assert doc.select_one('.hook-button') is None
+        assert doc.select_one('.chips') is None
+
+
+class EventPageChipsTest(EventTestMixin, TestCase):
+    @scopes_disabled()
+    def setUp(self):
+        super().setUp()
+        item = Item.objects.create(event=self.event, name='Early bird', default_price=Decimal('12.00'))
+        Quota.objects.create(event=self.event, name='Tickets', size=100).items.add(item)
+
+    def test_event_page_has_no_resend_button(self):
+        # The resend page is reached through the order emails, or a footer link a plugin adds.
+        with scopes_disabled():
+            self.event.vouchers.create(code='FRIEND')
+        response = self.client.get('/%s/%s/' % (self.orga.slug, self.event.slug))
+        doc = BeautifulSoup(response.content, 'lxml')
+        assert doc.select('main a[href$="/resend/"]') == []
+        assert 'Resend order link' not in doc.get_text()
+        assert [a.get('data-dialog') for a in doc.select('main .chips > a')] == ['code-dialog']
+
+    def test_no_chips_without_vouchers_or_buttons(self):
+        response = self.client.get('/%s/%s/' % (self.orga.slug, self.event.slug))
+        assert BeautifulSoup(response.content, 'lxml').select_one('.chips') is None
+
+    def test_chips_are_two_equal_columns_an_odd_last_one_spanning_the_row(self):
+        import re
+
+        from django.contrib.staticfiles import finders
+
+        with open(finders.find('pretixpresale/shop/shop.build.css')) as f:
+            css = f.read()
+        rules = ';'.join(re.findall(r'(?<![\w-])\.chips\{([^}]*)\}', css))
+        assert 'display:grid' in rules and 'grid-template-columns:repeat(2,minmax(0,1fr))' in rules, rules
+        rules = ';'.join(re.findall(r'\.chips>\.btn-chip:last-child:nth-child\(odd\)\{([^}]*)\}', css))
+        assert 'grid-column:1/-1' in rules, rules
+        # The label left, the chevron right.
+        rules = ';'.join(re.findall(r'\.chips>\.btn-chip::?after\{([^}]*)\}', css))
+        assert 'margin-left:auto' in rules, rules

@@ -347,8 +347,22 @@
     .under-button {
         @apply text-center text-sm text-muted;
     }
+    /*
+     * The event page's row of buttons ("Voucher", then the plugins'): equal
+     * widths, two to a row, an odd last one across the row; each button's
+     * icon and label left, its chevron right.
+     */
     .chips {
-        @apply flex flex-wrap justify-center gap-3;
+        @apply grid grid-cols-2 gap-2;
+    }
+    .chips > .btn-chip {
+        @apply justify-start;
+    }
+    .chips > .btn-chip::after {
+        @apply ml-auto;
+    }
+    .chips > .btn-chip:last-child:nth-child(odd) {
+        @apply col-span-full;
     }
     .prose-shop {
         @apply flex flex-col gap-3 text-white/80;

@@ -19,15 +19,20 @@
 # <https://www.gnu.org/licenses/>.
 #
 import json
+import time
 
 from django import forms
 from django.core.exceptions import ValidationError
+from django.core.signing import (
+    BadSignature, TimestampSigner, b62_decode, b62_encode,
+)
 from django.utils.translation import gettext, gettext_lazy as _, pgettext_lazy
 
 from pretix.control.forms import SplitDateTimeField, SplitDateTimePickerWidget
 
 from .channels import IDENTIFIER
 from .settings import resale_map, turn_on
+from .signals import alert_form_fields
 
 MAP_PREFIX = 'tickets_'
 
@@ -217,10 +222,50 @@ class ResaleSettingsForm(forms.Form):
             s.resale_enabled = False
 
 
+# The alert form's time stamp: a post sooner than this after the form was
+# shown is a robot's; a stamp older than a day is from a page left open or
+# from before a deploy, and is asked again.
+STAMP_SALT = 'resale-alert'
+STAMP_MIN_AGE = 3
+STAMP_MAX_AGE = 86400
+# A stamp handed out with "This page has expired" is dated this far back, so
+# the visitor's next press counts at once.
+STAMP_BACKDATE = 10
+EXPIRED = _("This page has expired. Please try again.")
+
+
+def _now():
+    return time.time()
+
+
+class _BackdatedSigner(TimestampSigner):
+    def timestamp(self):
+        return b62_encode(int(_now()) - STAMP_BACKDATE)
+
+
+def new_stamp(backdated=False):
+    """A signed time stamp of now, or of `STAMP_BACKDATE` seconds ago."""
+    return (_BackdatedSigner if backdated else TimestampSigner)(salt=STAMP_SALT).sign('alert')
+
+
+def stamp_age(stamp):
+    """Seconds since the stamp was signed, or None for one missing or not
+    signed by this form."""
+    if not stamp:
+        return None
+    try:
+        TimestampSigner(salt=STAMP_SALT).unsign(stamp)
+    except BadSignature:
+        return None
+    return _now() - b62_decode(stamp.rsplit(':', 2)[1])
+
+
 class AlertForm(forms.Form):
     """The resale page's alert form: an address and the resale products it
-    wants to hear about, by their IDs. `website` is the honeypot, hidden from
-    people, so only a bot fills it in."""
+    wants to hear about, by their IDs, and the fields plugins add through
+    `alert_form_fields` after the address. `website` is the honeypot, hidden
+    from people, so only a bot fills it in; `started` is the signed time the
+    form was first shown."""
     email = forms.EmailField(
         label=_("Email"), max_length=254,
         error_messages={'required': _("Enter your email address.")},
@@ -232,7 +277,37 @@ class AlertForm(forms.Form):
                         'invalid_choice': _("This ticket is no longer available.")},
     )
     website = forms.CharField(required=False)
+    started = forms.CharField(required=False, widget=forms.HiddenInput)
 
-    def __init__(self, *args, item_ids=(), **kwargs):
+    OWN = ('email', 'items', 'website', 'started')
+
+    def __init__(self, *args, item_ids=(), event=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields['items'].choices = [(str(pk), str(pk)) for pk in item_ids]
+        self.extra_names = []
+        if event is not None:
+            for _receiver, response in alert_form_fields.send(event):
+                for name, field in (response or {}).items():
+                    if name not in self.fields:
+                        self.fields[name] = field
+                        self.extra_names.append(name)
+
+    @property
+    def extra_fields(self):
+        """The plugins' fields, bound, in their order."""
+        return [self[name] for name in self.extra_names]
+
+    def extra_data(self):
+        """The plugins' fields' cleaned values."""
+        return {name: self.cleaned_data.get(name) for name in self.extra_names}
+
+    def stamp_state(self):
+        """'young' for a post sooner than `STAMP_MIN_AGE` after the form was
+        shown, 'expired' for a stamp missing, bad or older than a day, else
+        'ok'."""
+        age = stamp_age(self.data.get('started'))
+        if age is None or age > STAMP_MAX_AGE:
+            return 'expired'
+        if age < STAMP_MIN_AGE:
+            return 'young'
+        return 'ok'
