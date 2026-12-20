@@ -33,10 +33,6 @@
 }
 
 /* The alert pop-up: the products as tiles with a tick on the right. */
-.alert-sheet .sheet-head h2 {
-    flex: 1;
-    text-align: center;
-}
 .alert-tiles .pay-tile {
     justify-content: space-between;
 }
@@ -96,11 +92,15 @@
 .sheet-done form {
     align-self: stretch;
 }
+.sheet-done form .btn-main {
+    width: 100%;
+}
 
-/* Opened by the server without scripts (?alert=1, a post with errors, the
-   done state), the pop-up is not modal: it reads as a panel in the page.
-   alert.js makes it modal where scripts run. */
-dialog.sheet[open]:not(:modal) {
+/* Opened by the server (?alert=1, a post with errors, the done state), the
+   pop-up carries is-panel and, without scripts, reads as a panel in the
+   page. alert.js removes the class as it makes the pop-up modal. A class
+   rather than a modal pseudo-class, which older browsers drop. */
+dialog.sheet.is-panel[open] {
     position: static;
     width: 100%;
     max-width: none;

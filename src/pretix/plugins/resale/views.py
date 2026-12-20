@@ -322,10 +322,12 @@ class ResalePageView(_ResaleMixin, TemplateView):
             if not all(row['buyable'] for row in ctx['rows']):
                 ctx.update(self.alert_context(ctx['rows']))
                 ctx['alert_open'] = 'alert' in self.request.GET
-        done = self.request.session.pop(_done_key(event), None)
-        if done is not None:
-            ctx['alert_done'] = format_html('<b>{}</b>', done)
-            ctx['alert_open'] = True
+            # The done state, shown once: popped only here, where the page
+            # shows it, so a page closed meanwhile keeps it for later.
+            done = self.request.session.pop(_done_key(event), None)
+            if done is not None:
+                ctx['alert_done'] = format_html('<b>{}</b>', done)
+                ctx['alert_open'] = True
         return ctx
 
     def alert_context(self, rows, form=None, stamp=None):

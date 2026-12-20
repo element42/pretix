@@ -18,14 +18,15 @@
 # You should have received a copy of the GNU Affero General Public License along with this program.  If not, see
 # <https://www.gnu.org/licenses/>.
 #
+import copy
 import json
+import logging
+import math
 import time
 
 from django import forms
 from django.core.exceptions import ValidationError
-from django.core.signing import (
-    BadSignature, TimestampSigner, b62_decode, b62_encode,
-)
+from django.core.signing import BadSignature, TimestampSigner, b62_encode
 from django.utils.translation import gettext, gettext_lazy as _, pgettext_lazy
 
 from pretix.control.forms import SplitDateTimeField, SplitDateTimePickerWidget
@@ -35,6 +36,8 @@ from .settings import resale_map, turn_on
 from .signals import alert_form_fields
 
 MAP_PREFIX = 'tickets_'
+
+logger = logging.getLogger(__name__)
 
 
 def resale_channel_items(event):
@@ -238,14 +241,24 @@ def _now():
     return time.time()
 
 
-class _BackdatedSigner(TimestampSigner):
+class _StampSigner(TimestampSigner):
+    """Signs with the form's clock (`_now`), `back` seconds back."""
+
+    def __init__(self, back=0):
+        super().__init__(salt=STAMP_SALT)
+        self.back = back
+
     def timestamp(self):
-        return b62_encode(int(_now()) - STAMP_BACKDATE)
+        return b62_encode(int(_now()) - self.back)
 
 
 def new_stamp(backdated=False):
-    """A signed time stamp of now, or of `STAMP_BACKDATE` seconds ago."""
-    return (_BackdatedSigner if backdated else TimestampSigner)(salt=STAMP_SALT).sign('alert')
+    """A signed time stamp of now, or of `STAMP_BACKDATE` seconds ago. The
+    signed value is the time to the millisecond, so the minimum wait is a
+    true `STAMP_MIN_AGE` seconds; TimestampSigner's own stamp is whole
+    seconds."""
+    back = STAMP_BACKDATE if backdated else 0
+    return _StampSigner(back).sign('%.3f' % (_now() - back))
 
 
 def stamp_age(stamp):
@@ -254,10 +267,13 @@ def stamp_age(stamp):
     if not stamp:
         return None
     try:
-        TimestampSigner(salt=STAMP_SALT).unsign(stamp)
-    except BadSignature:
+        value = _StampSigner().unsign(stamp)
+        started = float(value)
+    except (BadSignature, ValueError):
         return None
-    return _now() - b62_decode(stamp.rsplit(':', 2)[1])
+    if not math.isfinite(started):
+        return None
+    return _now() - started
 
 
 class AlertForm(forms.Form):
@@ -286,10 +302,17 @@ class AlertForm(forms.Form):
         self.fields['items'].choices = [(str(pk), str(pk)) for pk in item_ids]
         self.extra_names = []
         if event is not None:
-            for _receiver, response in alert_form_fields.send(event):
-                for name, field in (response or {}).items():
+            for receiver, response in alert_form_fields.send_robust(event):
+                if isinstance(response, Exception):
+                    # A broken plugin loses its fields, not the page.
+                    logger.error('A receiver of alert_form_fields failed: %r', response, exc_info=response)
+                    continue
+                if not isinstance(response, dict):
+                    continue
+                for name, field in response.items():
                     if name not in self.fields:
-                        self.fields[name] = field
+                        # A copy per form, as Django copies `base_fields`.
+                        self.fields[name] = copy.deepcopy(field)
                         self.extra_names.append(name)
 
     @property

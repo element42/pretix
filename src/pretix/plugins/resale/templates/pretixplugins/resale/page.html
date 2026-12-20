@@ -38,23 +38,27 @@
         {% if alert_rows or alert_done %}
             {% comment %}
                 The alert pop-up, outside the page's form. Opened by the
-                server (open), it shows as a panel without scripts, and
-                alert.js makes it modal. Its close buttons are each the
-                button of their own method="dialog" form, which closes it
-                without scripts.
+                server (open, with the class is-panel), it shows as a panel
+                without scripts, and alert.js makes it modal. Its close
+                buttons are each the button of their own method="dialog"
+                form, which closes it without scripts. In the done state the
+                form is there too, hidden: once the done state is closed,
+                alert.js shows the form, so "Create alert" opens it.
             {% endcomment %}
-            <dialog class="sheet alert-sheet" id="alert-dialog" aria-labelledby="alert-dialog-title"{% if alert_open %} open{% endif %}>
+            <dialog class="sheet alert-sheet{% if alert_open %} is-panel{% endif %}" id="alert-dialog" aria-labelledby="{% if alert_done %}alert-done-title{% else %}alert-dialog-title{% endif %}"{% if alert_open %} open{% endif %}>
                 {% if alert_done %}
                     <div class="sheet-done">
                         <span class="bell"><i class="fa-solid fa-bell" aria-hidden="true"></i></span>
-                        <h2 id="alert-dialog-title" class="text-lg font-semibold">{% trans "Alert created" %}</h2>
+                        <h2 id="alert-done-title">{% trans "Alert created" %}</h2>
                         <p class="panel-text">{% blocktrans trimmed with email=alert_done %}We will email you at {{ email }} as soon as a ticket is offered. Everyone with an alert gets that email at the same time: whoever puts the ticket in their cart first and then checks out gets it.{% endblocktrans %}</p>
                         <p class="panel-text">{% trans "You will also get a confirmation by email, with a link to stop the alert." %}</p>
-                        <form method="dialog" class="w-full">
-                            <button class="btn-main w-full" type="submit" data-close>{% trans "Close" %}</button>
+                        <form method="dialog">
+                            <button class="btn-main" type="submit" data-close>{% trans "Close" %}</button>
                         </form>
                     </div>
-                {% else %}
+                {% endif %}
+                {% if alert_rows %}
+                    <div class="sheet-form"{% if alert_done %} hidden{% endif %}>
                     <div class="sheet-head">
                         <h2 id="alert-dialog-title">{% trans "Create alert" %}</h2>
                         <form method="dialog">
@@ -89,6 +93,7 @@
                         <input type="hidden" name="started" value="{{ alert_stamp }}">
                         <button type="submit" class="btn-main"><i class="fa-solid fa-bell" aria-hidden="true"></i> {% trans "Create alert" %}</button>
                     </form>
+                    </div>
                 {% endif %}
             </dialog>
         {% endif %}

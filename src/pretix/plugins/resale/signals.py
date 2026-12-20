@@ -62,7 +62,10 @@ Sent when the resale page builds its alert form. Receivers return a dictionary
 of ``{name: django.forms.Field}``; the fields are shown after the email
 field, in the receivers' order. Names the form owns (``email``, ``items``,
 ``website``, ``started``) are ignored, as is a name an earlier receiver took.
-The fields' cleaned values reach ``alert_stored`` as ``data``.
+The fields' cleaned values reach ``alert_stored`` as ``data``. Each form
+gets its own copy of a field, so a receiver may return the same instances
+every time. A receiver that raises is logged and its fields are left out; the
+page still works.
 
 As with all event plugin signals, the ``sender`` keyword argument will contain the event.
 """

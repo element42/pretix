@@ -28,7 +28,7 @@ from unittest import mock
 import pytest
 from bs4 import BeautifulSoup
 from django.core import mail as djmail
-from django.core.signing import TimestampSigner, b62_encode
+from django.core.signing import TimestampSigner
 from django.utils.timezone import now
 from django_scopes import scopes_disabled
 
@@ -101,12 +101,9 @@ def make_offer(event, ticket, code='SELL1', email='seller@example.org'):
 
 
 def stamp(age=10):
-    """A time stamp as the alert form signs it, `age` seconds old."""
-    class Aged(TimestampSigner):
-        def timestamp(self):
-            return b62_encode(int(time.time()) - age)
-
-    return Aged(salt='resale-alert').sign('alert')
+    """The alert form's own time stamp, signed `age` seconds ago."""
+    with mock.patch.object(resale_forms, '_now', return_value=time.time() - age):
+        return resale_forms.new_stamp()
 
 
 def soup(response):
@@ -479,7 +476,13 @@ def test_signed_up_page_shows_the_done_state_with_the_address(client, event, bea
             'that email at the same time: whoever puts the ticket in their cart first and then checks out '
             'gets it.') in text
     assert 'You will also get a confirmation by email, with a link to stop the alert.' in text
-    assert form_of(r) is None
+    # The form is there, hidden: closing the done state shows it (alert.js),
+    # so "Create alert" opens the form, not the done state again.
+    dialog = dialog_of(r)
+    assert dialog['aria-labelledby'] == 'alert-done-title'
+    assert done.select_one('h2')['id'] == 'alert-done-title'
+    assert form_of(r).find_parent(class_='sheet-form').has_attr('hidden')
+    assert form_of(r).find_parent(class_='sheet-done') is None
     # Task 11's flash message is gone: nothing is said twice.
     assert 'We will email you when a ticket is offered for resale.' not in r.content.decode()
 
@@ -492,6 +495,45 @@ def test_done_state_shows_once(client, event, beats):
     assert done_of(r) is None
     assert not dialog_of(r).has_attr('open')
     assert form_of(r) is not None
+    assert not form_of(r).find_parent(class_='sheet-form').has_attr('hidden')
+
+
+@pytest.mark.django_db
+def test_done_state_waits_while_resale_is_closed(client, event, beats):
+    client.post(PAGE, {'started': stamp(), 'email': 'ann@example.org', 'items': [beats[1].pk]}, REMOTE_ADDR=VISITOR)
+    event.settings.resale_ends = now() - timedelta(hours=1)
+    event.settings.resale_starts = now() - timedelta(days=2)
+    r = client.get(PAGE)
+    assert 'Resale is closed.' in r.content.decode()
+    assert dialog_of(r) is None
+    # Open again, the page shows the done state it could not show before.
+    del event.settings.resale_ends
+    del event.settings.resale_starts
+    assert 'ann@example.org' in done_of(client.get(PAGE)).get_text()
+
+
+@pytest.mark.django_db
+def test_dialog_opened_by_the_server_is_a_panel(client, event, beats):
+    assert 'is-panel' not in dialog_of(client.get(PAGE))['class']
+    assert 'is-panel' in dialog_of(client.get(PAGE + '?alert=1'))['class']
+    client.post(PAGE, {'started': stamp(), 'email': 'ann@example.org', 'items': [beats[1].pk]}, REMOTE_ADDR=VISITOR)
+    assert 'is-panel' in dialog_of(client.get(PAGE))['class']
+
+
+def test_panel_and_title_styles_need_no_modal_support_and_no_core_utilities():
+    from django.contrib.staticfiles import finders
+    css = open(finders.find('pretixplugins/resale/resale.css')).read()
+    assert 'dialog.sheet.is-panel[open]' in css
+    assert ':modal' not in css
+    # The title is not restyled: it stays left-aligned, as on the mock-ups.
+    assert '.sheet-head h2' not in css
+    # Utilities Tailwind compiles only for core templates are not used here.
+    from django.template.loader import get_template
+    page = open(get_template('pretixplugins/resale/page.html').origin.name).read()
+    for cls in ('w-full', 'text-lg', 'font-semibold', 'text-center'):
+        assert cls not in page
+    js = open(finders.find('pretixplugins/resale/alert.js')).read()
+    assert 'classList.remove("is-panel")' in js
 
 
 @pytest.mark.django_db
@@ -503,8 +545,14 @@ def test_post_faster_than_three_seconds_stores_nothing(client, event, beats):
     assert r.status_code == 302
     assert not ResaleAlert.objects.exists() and djmail.outbox == []
     assert 'ann@example.org' in done_of(client.get(PAGE)).get_text()
-    client.post(PAGE, {'started': stamp(age=1), 'email': 'ann@example.org', 'items': [beats[1].pk]},
-                REMOTE_ADDR=VISITOR)
+    for age in (1, 2):
+        client.post(PAGE, {'started': stamp(age=age), 'email': 'ann@example.org', 'items': [beats[1].pk]},
+                    REMOTE_ADDR=VISITOR)
+        assert not ResaleAlert.objects.exists()
+    # Just under three seconds is still too soon.
+    with mock.patch.object(resale_forms, '_now', return_value=time.time() + 2.9):
+        client.post(PAGE, {'started': stamp(age=0), 'email': 'ann@example.org', 'items': [beats[1].pk]},
+                    REMOTE_ADDR=VISITOR)
     assert not ResaleAlert.objects.exists()
 
 
@@ -530,7 +578,7 @@ def test_post_with_a_missing_or_bad_stamp_asks_to_try_again(client, event, beats
 
 @pytest.mark.django_db
 def test_post_after_three_seconds_is_stored(client, event, beats):
-    r = client.post(PAGE, {'started': stamp(age=4), 'email': 'ann@example.org', 'items': [beats[1].pk]},
+    r = client.post(PAGE, {'started': stamp(age=3), 'email': 'ann@example.org', 'items': [beats[1].pk]},
                     REMOTE_ADDR=VISITOR)
     assert r.status_code == 302
     assert ResaleAlert.objects.filter(email='ann@example.org').exists()
@@ -648,6 +696,40 @@ def test_alert_form_fields_receiver_adds_a_field(client, event, beats, receiver_
                     REMOTE_ADDR=VISITOR)
     [kwargs] = received
     assert kwargs['data'] == {'news': True}
+
+
+@pytest.mark.django_db
+def test_alert_form_fields_are_copied_per_form(event, receiver_of):
+    from django import forms
+    shared = forms.CharField(required=False)
+    receiver_of(resale_signals.alert_form_fields, lambda sender, **kwargs: {'code': shared})
+    one = resale_forms.AlertForm(event=event)
+    two = resale_forms.AlertForm(event=event)
+    assert one.fields['code'] is not shared and one.fields['code'] is not two.fields['code']
+    assert one.fields['code'].widget is not shared.widget
+
+
+@pytest.mark.django_db
+def test_failing_alert_form_fields_receiver_is_logged_and_skipped(client, event, beats, receiver_of, caplog):
+    from django import forms
+
+    def broken(sender, **kwargs):
+        raise RuntimeError('broken plugin')
+
+    receiver_of(resale_signals.alert_form_fields, broken)
+    receiver_of(resale_signals.alert_form_fields,
+                lambda sender, **kwargs: {'news': forms.BooleanField(label='Keep me posted', required=False)})
+    with caplog.at_level('ERROR', logger='pretix.plugins.resale.forms'):
+        r = client.get(PAGE + '?alert=1')
+    assert r.status_code == 200
+    assert 'Keep me posted' in form_of(r).get_text()
+    [record] = [rec for rec in caplog.records if rec.name == 'pretix.plugins.resale.forms']
+    assert 'alert_form_fields' in record.getMessage()
+    assert isinstance(record.exc_info[1], RuntimeError)
+    r = client.post(PAGE, {'started': stamp(), 'email': 'ann@example.org', 'items': [beats[1].pk]},
+                    REMOTE_ADDR=VISITOR)
+    assert r.status_code == 302
+    assert ResaleAlert.objects.filter(email='ann@example.org').exists()
 
 
 @pytest.mark.django_db
