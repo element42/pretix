@@ -171,11 +171,40 @@ def _msgstrs(catalogue, text):
     return catalogue.get(key)
 
 
+# The texts the plugin shows through pretix's hooks and on the resale page
+# with its alert pop-up (Task 11b). Their catalogue entries carry the
+# plugin's own references, so the formal == informal check covers them.
+HOOK_AND_PAGE_TEXTS = [
+    # front_page_buttons and the order page's button.
+    Text('Resale'),
+    Text('Resale', context='order page button'),
+    # order_position_actions.
+    Text('Resell'),
+    Text('Withdraw'),
+    # orderposition_blocked_display.
+    Text('Resold'),
+    # The resale page and its alert pop-up.
+    Text('Resale is closed.'),
+    Text('Adding a resale ticket replaces the tickets in your cart.'),
+    Text('Create alert'),
+    Text('Alert created'),
+    Text('Choose which tickets you want an email about as soon as someone offers them.'),
+    Text('You will also get a confirmation by email, with a link to stop the alert.'),
+    Text('We will email you at %(email)s as soon as a ticket is offered. Everyone with an alert gets that '
+         'email at the same time: whoever puts the ticket in their cart first and then checks out gets it.'),
+    Text('These tickets are offered by visitors who cannot come themselves. Your cart holds them for you '
+         'for %(minutes)s minutes.'),
+    Text('There are no tickets for resale.'),
+]
+
+
 def test_the_plugins_own_entries_are_found():
     texts = resale_entries()
     assert len(texts) > 80
-    assert Text('Resale', context='order page button') in texts
+    assert [t for t in HOOK_AND_PAGE_TEXTS if t not in texts] == []
+    # Shared with pretix's own pages: those keep their entries.
     assert Text('Enter your email address.') not in texts
+    assert Text('This ticket is blocked.') not in texts
 
 
 @pytest.mark.parametrize('formal,informal', [('nl', 'nl-informal'), ('de', 'de-informal')])
