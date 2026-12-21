@@ -47,7 +47,8 @@ DUTCH = {
     Text('Resell'): 'Verkoop door',
     Text('Offered for resale'): 'Te koop aangeboden',
     Text('Resold'): 'Doorverkocht',
-    Text('Resale charge'): 'doorverkoopkosten',
+    # The fee line's label, on the order page and invoices (ruling M7).
+    Text('Resale charge'): 'Doorverkoopkosten',
     Text('Resale'): 'Doorverkoop',
     # The order page's button to the resale page (owner: not "Ticketswap").
     Text('Resale', context='order page button'): 'Doorverkoop',

@@ -41425,7 +41425,7 @@ msgstr "Diese Seite ist abgelaufen. Bitte versuch es noch einmal."
 
 #: pretix/plugins/resale/forms.py
 msgid "Choose at least one ticket."
-msgstr "Bitte wähle mindestens ein Ticket."
+msgstr "Bitte wähle mindestens ein Ticket aus."
 
 #: pretix/plugins/resale/forms.py
 msgid "This ticket is no longer available."
@@ -41481,7 +41481,7 @@ msgstr ""
 "\n"
 "{url}\n"
 "\n"
-"Viele Grüße"
+"Viele Grüße,"
 
 #: pretix/plugins/resale/settings.py
 #, python-brace-format
@@ -41505,7 +41505,7 @@ msgstr ""
 "\n"
 "{url}\n"
 "\n"
-"Viele Grüße"
+"Viele Grüße,"
 
 #: pretix/plugins/resale/settings.py
 #, python-brace-format
@@ -41529,7 +41529,7 @@ msgstr ""
 "\n"
 "{url}\n"
 "\n"
-"Viele Grüße"
+"Viele Grüße,"
 
 #: pretix/plugins/resale/settings.py
 #, python-brace-format
@@ -41553,7 +41553,7 @@ msgstr ""
 "\n"
 "{url}\n"
 "\n"
-"Viele Grüße"
+"Viele Grüße,"
 
 #: pretix/plugins/resale/settings.py
 #, python-brace-format
@@ -41581,7 +41581,7 @@ msgstr ""
 "\n"
 "Diese E-Mails abbestellen: {stop_url}\n"
 "\n"
-"Viele Grüße"
+"Viele Grüße,"
 
 #: pretix/plugins/resale/settings.py
 #, python-brace-format
@@ -41609,7 +41609,7 @@ msgstr ""
 "\n"
 "Diese E-Mails abbestellen: {stop_url}\n"
 "\n"
-"Viele Grüße"
+"Viele Grüße,"
 
 #: pretix/plugins/resale/settings.py
 #, python-brace-format
@@ -41630,7 +41630,7 @@ msgstr ""
 "\n"
 "deine Zahlung für die Bestellung {code} für {event} ging erst ein, als das Ticket aus dem Weiterverkauf nicht mehr verfügbar war. Wir haben die Bestellung storniert und erstatten dir {amount}.\n"
 "\n"
-"Viele Grüße"
+"Viele Grüße,"
 
 #: pretix/plugins/resale/signals.py
 msgid "Resale: a late payment was left for the organiser to refund."
@@ -41651,7 +41651,7 @@ msgstr ""
 
 #: pretix/plugins/resale/signals.py
 msgid "Resale: late payment left for the organiser"
-msgstr "Weiterverkauf: verspätete Zahlung für den Veranstalter"
+msgstr "Weiterverkauf: verspätete Zahlung dem Veranstalter überlassen"
 
 #: pretix/plugins/resale/signals.py
 #, python-brace-format
@@ -41686,7 +41686,7 @@ msgstr "Weiterverkauf: Bestellung des Verkäufers nach dem Verkauf storniert"
 #, python-brace-format
 msgid "Resale: order {order.code} was cancelled after its ticket was resold"
 msgstr ""
-"Weiterverkauf: Bestellung {order.code} wurde storniert, nachdem ihr Ticket weiterverkauft war"
+"Weiterverkauf: Bestellung {order.code} wurde storniert, nachdem ihr Ticket weiterverkauft worden war"
 
 #: pretix/plugins/resale/views.py
 msgid "Resale is closed."
@@ -41695,7 +41695,7 @@ msgstr "Der Weiterverkauf ist geschlossen."
 #: pretix/plugins/resale/views.py
 msgid ""
 "There are not enough of these tickets free any more. Please choose again."
-msgstr "Von diesen Tickets sind nicht mehr genug frei. Bitte wähle neu."
+msgstr "Von diesen Tickets sind nicht mehr genug frei. Bitte triff eine neue Auswahl."
 
 #: pretix/plugins/resale/views.py
 msgid "Your ticket is now offered for resale."
@@ -41734,8 +41734,8 @@ msgstr ""
 #, python-format
 msgid "The refund follows %(days)s day after the sale."
 msgid_plural "The refund follows %(days)s days after the sale."
-msgstr[0] "Die Erstattung folgt %(days)s Tag nach dem Verkauf."
-msgstr[1] "Die Erstattung folgt %(days)s Tage nach dem Verkauf."
+msgstr[0] "Die Erstattung erfolgt %(days)s Tag nach dem Verkauf."
+msgstr[1] "Die Erstattung erfolgt %(days)s Tage nach dem Verkauf."
 
 #: pretix/plugins/resale/templates/pretixplugins/resale/offer.html
 msgid ""

@@ -40361,11 +40361,11 @@ msgstr "Doorverkoop: overdracht mislukt"
 
 #: pretix/plugins/resale/shredder.py
 msgid "Resale alerts"
-msgstr "Doorverkoopalerts"
+msgstr "Doorverkoopmeldingen"
 
 #: pretix/plugins/resale/shredder.py
 msgid "This will delete all resale alerts of the event, with their email addresses. Resale offers stay, since orders depend on them."
-msgstr "Hiermee worden alle doorverkoopalerts van het evenement verwijderd, met hun e-mailadressen. De doorverkoopaanbiedingen blijven bestaan, omdat bestellingen ervan afhangen."
+msgstr "Hiermee worden alle doorverkoopmeldingen van het evenement verwijderd, met hun e-mailadressen. De doorverkoopaanbiedingen blijven bestaan, omdat bestellingen ervan afhangen."
 
 #: pretix/plugins/resale/signals.py
 msgid "Resale: the ticket was bought through resale."
@@ -40410,7 +40410,7 @@ msgstr "Doorverkoopkosten"
 
 #: pretix/plugins/resale/services/handover.py
 msgid "Resale charge"
-msgstr "doorverkoopkosten"
+msgstr "Doorverkoopkosten"
 
 #: pretix/plugins/resale/forms.py
 msgid "What the seller's refund is short of the price: the buyer pays the price, the seller gets it back less this charge."
@@ -40575,7 +40575,7 @@ msgstr ""
 "\n"
 "{url}\n"
 "\n"
-"Groeten"
+"Met vriendelijke groet,"
 
 #: pretix/plugins/resale/settings.py
 #, python-brace-format
@@ -40599,7 +40599,7 @@ msgstr ""
 "\n"
 "{url}\n"
 "\n"
-"Groeten"
+"Met vriendelijke groet,"
 
 #: pretix/plugins/resale/settings.py
 #, python-brace-format
@@ -40623,7 +40623,7 @@ msgstr ""
 "\n"
 "{url}\n"
 "\n"
-"Groeten"
+"Met vriendelijke groet,"
 
 #: pretix/plugins/resale/settings.py
 #, python-brace-format
@@ -40647,7 +40647,7 @@ msgstr ""
 "\n"
 "{url}\n"
 "\n"
-"Groeten"
+"Met vriendelijke groet,"
 
 #: pretix/plugins/resale/settings.py
 #, python-brace-format
@@ -40675,7 +40675,7 @@ msgstr ""
 "\n"
 "Wil je deze mails niet meer krijgen? {stop_url}\n"
 "\n"
-"Groeten"
+"Met vriendelijke groet,"
 
 #: pretix/plugins/resale/settings.py
 #, python-brace-format
@@ -40703,7 +40703,7 @@ msgstr ""
 "\n"
 "Wil je deze mails niet meer krijgen? {stop_url}\n"
 "\n"
-"Groeten"
+"Met vriendelijke groet,"
 
 #: pretix/plugins/resale/settings.py
 #, python-brace-format
@@ -40723,7 +40723,7 @@ msgstr ""
 "\n"
 "Je betaling voor bestelling {code} voor {event} kwam binnen toen het ticket uit de doorverkoop niet meer beschikbaar was. We hebben de bestelling geannuleerd en betalen je {amount} terug.\n"
 "\n"
-"Groeten"
+"Met vriendelijke groet,"
 
 #: pretix/plugins/resale/signals.py
 msgid "Resale: a late payment was left for the organiser to refund."
@@ -40742,7 +40742,7 @@ msgstr "Doorverkoop: de overdracht voor bestelling {order.code} is mislukt"
 
 #: pretix/plugins/resale/signals.py
 msgid "Resale: late payment left for the organiser"
-msgstr "Doorverkoop: te late betaling voor de organisator"
+msgstr "Doorverkoop: te late betaling aan de organisator overgelaten"
 
 #: pretix/plugins/resale/signals.py
 #, python-brace-format
@@ -40785,7 +40785,7 @@ msgstr "De doorverkoop is gesloten."
 #: pretix/plugins/resale/views.py
 msgid ""
 "There are not enough of these tickets free any more. Please choose again."
-msgstr "Er zijn niet genoeg van deze tickets meer vrij. Kies opnieuw."
+msgstr "Er zijn niet meer genoeg van deze tickets vrij. Kies opnieuw."
 
 #: pretix/plugins/resale/views.py
 msgid "Your ticket is now offered for resale."

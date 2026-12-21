@@ -186,7 +186,7 @@ def test_fee_line_reads_in_the_sellers_language(event, ticket, resale_item):
     o = seller_ticket(event, ticket)
     Order.objects.filter(pk=seller_position(o).order_id).update(locale='nl')
     pay(buyer_order(event, resale_item))
-    assert seller_position(o).order.fees.get().description == 'doorverkoopkosten'
+    assert seller_position(o).order.fees.get().description == 'Doorverkoopkosten'
 
 
 @pytest.mark.django_db
