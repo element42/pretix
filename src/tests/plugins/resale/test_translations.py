@@ -22,6 +22,7 @@
 formal and informal: its templates' texts (not those of pretix's templates
 they extend) and every text its Python code marks for translation. The
 Dutch texts the spec gives and the owner approved read as given."""
+import ast
 import os
 
 import pytest
@@ -134,3 +135,58 @@ def test_the_dutch_texts_read_as_given(lang):
         if catalogue.get(key) != dutch:
             wrong[text] = catalogue.get(key)
     assert wrong == {}
+
+
+def resale_entries():
+    """The texts whose catalogue entry is the resale plugin's own.
+
+    Texts it shares with pretix or the preregistration plugin keep the
+    entry, and the address, those already had.
+    """
+    po = os.path.join(ROOT, '..', '..', 'locale', 'de', 'LC_MESSAGES', 'django.po')
+    with open(po, encoding='utf-8') as f:
+        blocks = f.read().split('\n\n')
+    own = set()
+    for block in blocks:
+        lines = block.split('\n')
+        if not any(line.startswith('#: pretix/plugins/resale/') for line in lines):
+            continue
+        fields, last = {}, None
+        for line in lines:
+            if line.startswith(('msgctxt ', 'msgid ')):
+                last, line = line.split(' ', 1)
+                fields[last] = ''
+            elif not line.startswith('"'):
+                last = None
+            if last is not None:
+                fields[last] += ast.literal_eval(line)
+        own.add((fields['msgid'], fields.get('msgctxt')))
+    return [t for t in plugin_texts() if (t.msgid, t.context) in own]
+
+
+def _msgstrs(catalogue, text):
+    key = text.msgid if text.context is None else '%s\x04%s' % (text.context, text.msgid)
+    if text.plural is not None:
+        return tuple(catalogue.get((key, form)) for form in (0, 1))
+    return catalogue.get(key)
+
+
+def test_the_plugins_own_entries_are_found():
+    texts = resale_entries()
+    assert len(texts) > 80
+    assert Text('Resale', context='order page button') in texts
+    assert Text('Enter your email address.') not in texts
+
+
+@pytest.mark.parametrize('formal,informal', [('nl', 'nl-informal'), ('de', 'de-informal')])
+def test_both_catalogues_address_the_reader_informally(formal, informal):
+    # The owner's ruling of 2026-12-21: "je" and "du" everywhere, so the
+    # formal catalogue reads exactly as the informal one.
+    formal_catalogue = trans_real.translation(formal)._catalog
+    informal_catalogue = trans_real.translation(informal)._catalog
+    differ = {
+        t: (_msgstrs(formal_catalogue, t), _msgstrs(informal_catalogue, t))
+        for t in resale_entries()
+        if _msgstrs(formal_catalogue, t) != _msgstrs(informal_catalogue, t)
+    }
+    assert differ == {}

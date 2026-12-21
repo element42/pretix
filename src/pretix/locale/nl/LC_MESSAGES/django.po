@@ -40716,11 +40716,11 @@ msgstr "Check-in-lijst {list} bevat {product} niet."
 
 #: pretix/plugins/resale/templates/pretixplugins/resale/settings.html
 msgid "Each resale product stands for the ticket types you tick under it. When a ticket holder offers such a ticket, the resale product gains a place for sale."
-msgstr "Elk doorverkoopproduct staat voor de tickettypen die u eronder aanvinkt. Biedt een tickethouder zo'n ticket aan, dan krijgt het doorverkoopproduct een plaats om te verkopen."
+msgstr "Elk doorverkoopproduct staat voor de tickettypen die je eronder aanvinkt. Biedt een tickethouder zo'n ticket aan, dan krijgt het doorverkoopproduct een plaats om te verkopen."
 
 #: pretix/plugins/resale/templates/pretixplugins/resale/settings.html
 msgid "Check before you sell:"
-msgstr "Controleer dit voordat u verkoopt:"
+msgstr "Controleer dit voordat je verkoopt:"
 
 #: pretix/plugins/resale/templates/pretixplugins/resale/settings.html
 msgid "Resale products"

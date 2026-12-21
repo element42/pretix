@@ -41325,7 +41325,7 @@ msgstr[1] "{hours} Stunden"
 #: pretix/plugins/resale/placeholders.py
 #, python-brace-format
 msgid "You can only resell your ticket through us, from your order page: {url}"
-msgstr "Sie können Ihr Ticket nur über uns weiterverkaufen, auf Ihrer Bestellseite: {url}"
+msgstr "Du kannst dein Ticket nur über uns weiterverkaufen, auf deiner Bestellseite: {url}"
 
 #: pretix/plugins/resale/signals.py
 msgid "Resale: the ticket was offered for resale."
@@ -41469,7 +41469,7 @@ msgstr "Der Weiterverkaufszeitraum muss nach seinem Beginn enden."
 
 #: pretix/plugins/resale/forms.py
 msgid "No active payment method is offered in the resale channel. Allow the resale channel in a payment method's settings first."
-msgstr "Im Weiterverkaufskanal wird keine aktive Zahlungsmethode angeboten. Erlauben Sie den Weiterverkaufskanal zuerst in den Einstellungen einer Zahlungsmethode."
+msgstr "Im Weiterverkaufskanal wird keine aktive Zahlungsmethode angeboten. Erlaube den Weiterverkaufskanal zuerst in den Einstellungen einer Zahlungsmethode."
 
 #: pretix/plugins/resale/forms.py
 msgid "The event is not sold in the resale channel."
@@ -41482,7 +41482,7 @@ msgstr "Die E-Mails zu aufgegebenen und bezahlten Bestellungen enthalten {resale
 
 #: pretix/plugins/resale/views.py
 msgid "Unpaid resale orders hold a ticket until they expire. Set the payment term in minutes and turn on automatic expiry."
-msgstr "Unbezahlte Weiterverkaufsbestellungen halten ein Ticket, bis sie ablaufen. Stellen Sie die Zahlungsfrist in Minuten ein und aktivieren Sie das automatische Ablaufen."
+msgstr "Unbezahlte Weiterverkaufsbestellungen halten ein Ticket, bis sie ablaufen. Stelle die Zahlungsfrist in Minuten ein und aktiviere das automatische Ablaufen."
 
 #: pretix/plugins/resale/views.py
 #, python-brace-format
@@ -41491,11 +41491,11 @@ msgstr "Check-in-Liste {list} enthält {product} nicht."
 
 #: pretix/plugins/resale/templates/pretixplugins/resale/settings.html
 msgid "Each resale product stands for the ticket types you tick under it. When a ticket holder offers such a ticket, the resale product gains a place for sale."
-msgstr "Jedes Weiterverkaufsprodukt steht für die Tickettypen, die Sie darunter ankreuzen. Bietet ein Ticketinhaber ein solches Ticket an, erhält das Weiterverkaufsprodukt einen Platz zum Verkauf."
+msgstr "Jedes Weiterverkaufsprodukt steht für die Tickettypen, die du darunter ankreuzt. Bietet ein Ticketinhaber ein solches Ticket an, erhält das Weiterverkaufsprodukt einen Platz zum Verkauf."
 
 #: pretix/plugins/resale/templates/pretixplugins/resale/settings.html
 msgid "Check before you sell:"
-msgstr "Prüfen Sie vor dem Verkauf:"
+msgstr "Prüfe vor dem Verkauf:"
 
 #: pretix/plugins/resale/templates/pretixplugins/resale/settings.html
 msgid "Resale products"
@@ -41503,7 +41503,7 @@ msgstr "Weiterverkaufsprodukte"
 
 #: pretix/plugins/resale/templates/pretixplugins/resale/settings.html
 msgid "No product is sold in the resale channel. Create a product, sell it only in the resale channel and give it a quota of its own."
-msgstr "Kein Produkt wird im Weiterverkaufskanal verkauft. Legen Sie ein Produkt an, verkaufen Sie es nur im Weiterverkaufskanal und geben Sie ihm ein eigenes Kontingent."
+msgstr "Kein Produkt wird im Weiterverkaufskanal verkauft. Lege ein Produkt an, verkaufe es nur im Weiterverkaufskanal und gib ihm ein eigenes Kontingent."
 
 #: pretix/plugins/resale/templates/pretixplugins/resale/settings.html
 msgid "Window and charge"
@@ -41532,11 +41532,11 @@ msgstr ""
 
 #: pretix/plugins/resale/forms.py
 msgid "This page has expired. Please try again."
-msgstr "Diese Seite ist abgelaufen. Bitte versuchen Sie es noch einmal."
+msgstr "Diese Seite ist abgelaufen. Bitte versuch es noch einmal."
 
 #: pretix/plugins/resale/forms.py
 msgid "Choose at least one ticket."
-msgstr "Bitte wählen Sie mindestens ein Ticket aus."
+msgstr "Bitte wähle mindestens ein Ticket aus."
 
 #: pretix/plugins/resale/forms.py
 msgid "This ticket is no longer available."
@@ -41569,7 +41569,7 @@ msgstr "Erstattung fehlgeschlagen"
 #: pretix/plugins/resale/settings.py
 #, python-brace-format
 msgid "Your ticket for {event} is offered for resale"
-msgstr "Ihr Ticket für {event} wird zum Weiterverkauf angeboten"
+msgstr "Dein Ticket für {event} wird zum Weiterverkauf angeboten"
 
 #: pretix/plugins/resale/settings.py
 #, python-brace-format
@@ -41586,9 +41586,9 @@ msgid ""
 msgstr ""
 "Hallo,\n"
 "\n"
-"Ihr Ticket {ticket} aus der Bestellung {code} für {event} wird jetzt zum Weiterverkauf angeboten. Es bleibt gültig, bis jemand es kauft. Sobald es verkauft ist, erstatten wir Ihnen {refund_amount}, {refund_days} Tage nach dem Verkauf.\n"
+"dein Ticket {ticket} aus der Bestellung {code} für {event} wird jetzt zum Weiterverkauf angeboten. Es bleibt gültig, bis jemand es kauft. Sobald es verkauft ist, erstatten wir dir {refund_amount}, {refund_days} Tage nach dem Verkauf.\n"
 "\n"
-"Bis zum Verkauf können Sie das Angebot auf Ihrer Bestellseite zurückziehen:\n"
+"Bis zum Verkauf kannst du das Angebot auf deiner Bestellseite zurückziehen:\n"
 "\n"
 "{url}\n"
 "\n"
@@ -41597,7 +41597,7 @@ msgstr ""
 #: pretix/plugins/resale/settings.py
 #, python-brace-format
 msgid "Your ticket for {event} is no longer offered for resale"
-msgstr "Ihr Ticket für {event} wird nicht mehr zum Weiterverkauf angeboten"
+msgstr "Dein Ticket für {event} wird nicht mehr zum Weiterverkauf angeboten"
 
 #: pretix/plugins/resale/settings.py
 #, python-brace-format
@@ -41612,7 +41612,7 @@ msgid ""
 msgstr ""
 "Hallo,\n"
 "\n"
-"Ihr Ticket {ticket} aus der Bestellung {code} für {event} wird nicht mehr zum Weiterverkauf angeboten. Sie behalten Ihr Ticket.\n"
+"dein Ticket {ticket} aus der Bestellung {code} für {event} wird nicht mehr zum Weiterverkauf angeboten. Du behältst dein Ticket.\n"
 "\n"
 "{url}\n"
 "\n"
@@ -41621,7 +41621,7 @@ msgstr ""
 #: pretix/plugins/resale/settings.py
 #, python-brace-format
 msgid "Your ticket for {event} has been resold"
-msgstr "Ihr Ticket für {event} wurde weiterverkauft"
+msgstr "Dein Ticket für {event} wurde weiterverkauft"
 
 #: pretix/plugins/resale/settings.py
 #, python-brace-format
@@ -41636,7 +41636,7 @@ msgid ""
 msgstr ""
 "Hallo,\n"
 "\n"
-"Ihr Ticket {ticket} aus der Bestellung {code} für {event} wurde weiterverkauft und ist nicht mehr gültig. Am {refund_date} erstatten wir Ihnen {refund_amount}.\n"
+"dein Ticket {ticket} aus der Bestellung {code} für {event} wurde weiterverkauft und ist nicht mehr gültig. Am {refund_date} erstatten wir dir {refund_amount}.\n"
 "\n"
 "{url}\n"
 "\n"
@@ -41645,7 +41645,7 @@ msgstr ""
 #: pretix/plugins/resale/settings.py
 #, python-brace-format
 msgid "Your refund for the resold ticket for {event}"
-msgstr "Ihre Erstattung für das weiterverkaufte Ticket für {event}"
+msgstr "Deine Erstattung für das weiterverkaufte Ticket für {event}"
 
 #: pretix/plugins/resale/settings.py
 #, python-brace-format
@@ -41660,7 +41660,7 @@ msgid ""
 msgstr ""
 "Hallo,\n"
 "\n"
-"wir haben Ihnen {refund_amount} für Ihr weiterverkauftes Ticket {ticket} aus der Bestellung {code} für {event} erstattet.\n"
+"wir haben dir {refund_amount} für dein weiterverkauftes Ticket {ticket} aus der Bestellung {code} für {event} erstattet.\n"
 "\n"
 "{url}\n"
 "\n"
@@ -41669,7 +41669,7 @@ msgstr ""
 #: pretix/plugins/resale/settings.py
 #, python-brace-format
 msgid "Your resale alert for {event}"
-msgstr "Ihre Benachrichtigung zum Weiterverkauf für {event}"
+msgstr "Deine Benachrichtigung zum Weiterverkauf für {event}"
 
 #: pretix/plugins/resale/settings.py
 #, python-brace-format
@@ -41686,7 +41686,7 @@ msgid ""
 msgstr ""
 "Hallo,\n"
 "\n"
-"wir schreiben Ihnen, sobald ein Ticket für {event} zum Weiterverkauf angeboten wird: {items}. Wer zuerst kauft, bekommt das Ticket.\n"
+"wir schreiben dir, sobald ein Ticket für {event} zum Weiterverkauf angeboten wird: {items}. Wer zuerst kauft, bekommt das Ticket.\n"
 "\n"
 "Zur Weiterverkaufsseite: {url}\n"
 "\n"
@@ -41725,7 +41725,8 @@ msgstr ""
 #: pretix/plugins/resale/settings.py
 #, python-brace-format
 msgid "Your resale ticket for {event} was no longer available"
-msgstr "Ihr Ticket aus dem Weiterverkauf für {event} war nicht mehr verfügbar"
+msgstr ""
+"Dein Ticket aus dem Weiterverkauf für {event} war nicht mehr verfügbar"
 
 #: pretix/plugins/resale/settings.py
 #, python-brace-format
@@ -41738,7 +41739,7 @@ msgid ""
 msgstr ""
 "Hallo,\n"
 "\n"
-"Ihre Zahlung für die Bestellung {code} für {event} ging erst ein, als das Ticket aus dem Weiterverkauf nicht mehr verfügbar war. Wir haben die Bestellung storniert und erstatten Ihnen {amount}.\n"
+"deine Zahlung für die Bestellung {code} für {event} ging erst ein, als das Ticket aus dem Weiterverkauf nicht mehr verfügbar war. Wir haben die Bestellung storniert und erstatten dir {amount}.\n"
 "\n"
 "Viele Grüße,"
 
@@ -41805,15 +41806,15 @@ msgstr "Der Weiterverkauf ist geschlossen."
 #: pretix/plugins/resale/views.py
 msgid ""
 "There are not enough of these tickets free any more. Please choose again."
-msgstr "Von diesen Tickets sind nicht mehr genug frei. Bitte treffen Sie eine neue Auswahl."
+msgstr "Von diesen Tickets sind nicht mehr genug frei. Bitte triff eine neue Auswahl."
 
 #: pretix/plugins/resale/views.py
 msgid "Your ticket is now offered for resale."
-msgstr "Ihr Ticket wird jetzt zum Weiterverkauf angeboten."
+msgstr "Dein Ticket wird jetzt zum Weiterverkauf angeboten."
 
 #: pretix/plugins/resale/views.py
 msgid "Your ticket is no longer offered for resale."
-msgstr "Ihr Ticket wird nicht mehr zum Weiterverkauf angeboten."
+msgstr "Dein Ticket wird nicht mehr zum Weiterverkauf angeboten."
 
 #: pretix/plugins/resale/services/offers.py
 msgid "This ticket cannot be offered for resale."
@@ -41838,7 +41839,7 @@ msgstr "Weiterverkaufen"
 msgid ""
 "Once your ticket is sold, we refund <strong>%(amount)s</strong>: its price minus the resale charge of %(charge)s."
 msgstr ""
-"Sobald Ihr Ticket verkauft ist, erstatten wir Ihnen <strong>%(amount)s</strong>: den Preis abzüglich der Weiterverkaufsgebühr von %(charge)s."
+"Sobald dein Ticket verkauft ist, erstatten wir dir <strong>%(amount)s</strong>: den Preis abzüglich der Weiterverkaufsgebühr von %(charge)s."
 
 #: pretix/plugins/resale/templates/pretixplugins/resale/offer.html
 #, python-format
@@ -41851,7 +41852,7 @@ msgstr[1] "Die Erstattung erfolgt %(days)s Tage nach dem Verkauf."
 msgid ""
 "Until it is sold, the ticket stays yours and stays valid. You can withdraw the offer on your order page, unless someone is buying the ticket right now. Checking the ticket in withdraws the offer."
 msgstr ""
-"Bis zum Verkauf gehört das Ticket weiter Ihnen und bleibt gültig. Sie können das Angebot auf Ihrer Bestellseite zurückziehen, außer jemand kauft das Ticket gerade. Mit dem Check-in des Tickets wird das Angebot zurückgezogen."
+"Bis zum Verkauf gehört das Ticket weiter dir und bleibt gültig. Du kannst das Angebot auf deiner Bestellseite zurückziehen, außer jemand kauft das Ticket gerade. Mit dem Check-in des Tickets wird das Angebot zurückgezogen."
 
 #: pretix/plugins/resale/templates/pretixplugins/resale/offer.html
 msgid "Offer for resale"
@@ -41865,7 +41866,7 @@ msgstr "Weiterverkauf"
 #: pretix/plugins/resale/templates/pretixplugins/resale/page.html
 msgid "Adding a resale ticket replaces the tickets in your cart."
 msgstr ""
-"Ein Ticket aus dem Weiterverkauf ersetzt die Tickets in Ihrem Warenkorb."
+"Ein Ticket aus dem Weiterverkauf ersetzt die Tickets in deinem Warenkorb."
 
 #: pretix/plugins/resale/templates/pretixplugins/resale/page.html
 msgid "Alert created"
@@ -41876,13 +41877,13 @@ msgstr "Benachrichtigung eingerichtet"
 msgid ""
 "We will email you at %(email)s as soon as a ticket is offered. Everyone with an alert gets that email at the same time: whoever puts the ticket in their cart first and then checks out gets it."
 msgstr ""
-"Wir benachrichtigen Sie unter %(email)s, sobald ein Ticket angeboten wird. Alle mit einer Benachrichtigung bekommen diese E-Mail gleichzeitig: Wer das Ticket zuerst in den Warenkorb legt und dann bezahlt, bekommt es."
+"Wir benachrichtigen dich unter %(email)s, sobald ein Ticket angeboten wird. Alle mit einer Benachrichtigung bekommen diese E-Mail gleichzeitig: Wer das Ticket zuerst in den Warenkorb legt und dann bezahlt, bekommt es."
 
 #: pretix/plugins/resale/templates/pretixplugins/resale/page.html
 msgid ""
 "You will also get a confirmation by email, with a link to stop the alert."
 msgstr ""
-"Sie bekommen außerdem eine Bestätigung per E-Mail, mit einem Link, um die Benachrichtigung zu beenden."
+"Du bekommst außerdem eine Bestätigung per E-Mail, mit einem Link, um die Benachrichtigung zu beenden."
 
 #: pretix/plugins/resale/templates/pretixplugins/resale/page.html
 msgid "Create alert"
@@ -41892,7 +41893,7 @@ msgstr "Benachrichtigung einrichten"
 msgid ""
 "Choose which tickets you want an email about as soon as someone offers them."
 msgstr ""
-"Wählen Sie, zu welchen Tickets wir Ihnen eine E-Mail schicken, sobald jemand sie anbietet."
+"Wähle, zu welchen Tickets wir dir eine E-Mail schicken, sobald jemand sie anbietet."
 
 #: pretix/plugins/resale/templates/pretixplugins/resale/page.html
 #, python-format
@@ -41919,7 +41920,7 @@ msgstr "zzgl. %(fee)s Servicegebühr"
 msgid ""
 "These tickets are offered by visitors who cannot come themselves. Your cart holds them for you for %(minutes)s minutes."
 msgstr ""
-"Diese Tickets bieten Besucher an, die selbst nicht kommen können. Ihr Warenkorb hält sie %(minutes)s Minuten für Sie fest."
+"Diese Tickets bieten Besucher an, die selbst nicht kommen können. Dein Warenkorb hält sie %(minutes)s Minuten für dich fest."
 
 #: pretix/plugins/resale/templates/pretixplugins/resale/page.html
 msgid "There are no tickets for resale."
@@ -41935,7 +41936,7 @@ msgstr "Benachrichtigungen zum Weiterverkauf beenden"
 
 #: pretix/plugins/resale/templates/pretixplugins/resale/stop.html
 msgid "You will no longer get emails about resale tickets."
-msgstr "Sie bekommen keine E-Mails mehr zu Tickets aus dem Weiterverkauf."
+msgstr "Du bekommst keine E-Mails mehr zu Tickets aus dem Weiterverkauf."
 
 #: pretix/plugins/resale/templates/pretixplugins/resale/stop.html
 msgid "Back to the resale page"
