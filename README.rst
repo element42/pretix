@@ -23,7 +23,7 @@ This fork
 This repository is Element42's fork of pretix, made for Nachtschaft's ticket shop. It is based on
 pretix 2026.9.3 and is maintained on Element42's own git server; this GitHub repository mirrors its ``main``
 branch. The backend, the admin and the API are pretix's own, with the few additions named below: the fork
-redesigns what buyers see and adds preregistration, and keeps its changes to pretix's own code few, so that
+redesigns what buyers see and adds preregistration and ticket resale, and keeps its changes to pretix's own code few, so that
 a new pretix release can be merged. What it adds and changes:
 
 A redesigned shop
@@ -104,6 +104,40 @@ A new plugin, ``pretix.plugins.preregistration``, for events that are not a seri
   the preregistration settings; the copy starts with preregistration off, without sign-ups or a link
   time.
 
+Resale
+~~~~~~
+
+A new plugin, ``pretix.plugins.resale``, lets ticket holders who cannot come resell their tickets at a fixed
+price:
+
+- A ticket holder offers a ticket from the order page and can withdraw the offer until it is sold. The
+  ticket stays valid until then; checking it in withdraws the offer.
+- Visitors buy offered tickets on the event's resale page, reached from a button on the event page, in a
+  sales channel of their own and through the shop's own checkout. A paid order takes over the oldest
+  offer: the seller's ticket is blocked as resold, and after a set number of days the seller is refunded
+  the price less a resale charge, through pretix's automatic refunds.
+- A resale order that expired cannot be paid late; a payment that still arrives is refunded.
+- Visitors can ask for an email when a ticket they want is offered. Everyone who asked gets it at the same
+  time, and each email links to a page that stops them.
+- The settings page sets the window, the charge and its tax rule, the days until the refund and which
+  ticket types each resale product resells, and warns about settings that keep resale from working. Log
+  entries, notifications and webhooks tell the organiser about each step and each failure; pretix's data
+  shredder removes the alerts.
+
+Two signals let another plugin extend the alert form, for example with a newsletter box:
+
+- ``alert_form_fields`` (``pretix.plugins.resale.signals``, an event plugin signal, no arguments):
+  receivers return a dictionary of ``{name: django.forms.Field}``, shown after the email field in the
+  receivers' order. Names the form owns (``email``, ``items``, ``website``, ``started``) are ignored, as is
+  a name an earlier receiver took. Each form gets its own copy of a field, so a receiver may return the
+  same instances every time. A receiver that raises is logged and its fields are left out; the page still
+  works.
+- ``alert_stored`` (arguments ``email``, ``locale``, ``data``): sent through ``send_robust`` once a sign-up
+  is stored and committed, so a receiver that raises never fails the sign-up. ``email`` is the address as
+  stored, ``locale`` the visitor's language and ``data`` the cleaned values of the fields from
+  ``alert_form_fields``. It is not sent for a refused sign-up (the honeypot, the time stamp, the rate
+  limit).
+
 For plugins
 ~~~~~~~~~~~
 
@@ -113,14 +147,20 @@ For plugins
   ``pretixpresale/legacy/``. Forms render in the new look with ``layout="shop"``.
 - Three new signals: ``item_price_note`` (a line under a price), ``item_listing_overrides`` (a product's
   availability text and whether its price shows) and ``waitinglist_info`` (the waiting list's explanation).
+- ``front_page_buttons`` adds buttons under the products on the event page, after "Voucher".
+  ``order_position_actions`` adds buttons, a status line and a tone to a ticket's row on the order page,
+  and buttons for the whole order. The text a plugin gives through ``orderposition_blocked_display`` is
+  shown to the holder of a blocked ticket.
+- A sales channel type can refuse late payments (``accept_late_payments``) and can sell through the
+  shop's own cart and checkout (``presale_cart``).
 - Checkboxes that plugins add to the contact form get a panel of their own.
 - A font a plugin registers for the web pages only, such as a WOFF2 font, no longer breaks ticket PDFs.
 
 Translations
 ~~~~~~~~~~~~
 
-The redesigned pages and the preregistration plugin are translated into Dutch and German, formal and
-informal. Texts of pretix's own that these pages use and that the Dutch translation lacked are added.
+The redesigned pages and the preregistration and resale plugins are translated into Dutch and German,
+formal and informal. Texts of pretix's own that these pages use and that the Dutch translation lacked are added.
 
 Tests and tooling
 ~~~~~~~~~~~~~~~~~
@@ -135,7 +175,7 @@ Tests and tooling
   ``element42/README.md`` gives the command for a build without Nix.
 
 ``element42/README.md`` lists every file the fork changes in pretix's own code, with the reason for each,
-and describes the preregistration plugin and the tools in detail. The licence is pretix's own, unchanged,
+and describes the preregistration and resale plugins and the tools in detail. The licence is pretix's own, unchanged,
 and every page still credits pretix.
 
 

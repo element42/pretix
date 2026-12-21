@@ -40733,3 +40733,436 @@ msgstr "Geen enkel product wordt verkocht in het doorverkoopkanaal. Maak een pro
 #: pretix/plugins/resale/templates/pretixplugins/resale/settings.html
 msgid "Window and charge"
 msgstr "Periode en kosten"
+
+#: pretix/plugins/resale/apps.py
+msgid "Ticket resale"
+msgstr "Ticketdoorverkoop"
+
+#: pretix/plugins/resale/apps.py
+msgid ""
+"Ticket holders who cannot come resell their tickets at a fixed price on a resale page of the event."
+msgstr ""
+"Tickethouders die niet kunnen komen, verkopen hun tickets voor een vaste prijs door op een doorverkooppagina van het evenement."
+
+#: pretix/plugins/resale/channels.py
+msgid ""
+"Tickets that their holders offer for resale, sold on the resale page of the event."
+msgstr ""
+"Tickets die hun houders te koop aanbieden, verkocht op de doorverkooppagina van het evenement."
+
+#: pretix/plugins/resale/forms.py
+msgid "This page has expired. Please try again."
+msgstr "Deze pagina is verlopen. Probeer het opnieuw."
+
+#: pretix/plugins/resale/forms.py
+msgid "Choose at least one ticket."
+msgstr "Kies minstens één ticket."
+
+#: pretix/plugins/resale/forms.py
+msgid "This ticket is no longer available."
+msgstr "Dit ticket is niet meer beschikbaar."
+
+#: pretix/plugins/resale/models.py
+msgid "Offered for resale"
+msgstr "Te koop aangeboden"
+
+#: pretix/plugins/resale/models.py
+msgid "Withdrawn"
+msgstr "Ingetrokken"
+
+#: pretix/plugins/resale/models.py
+msgid "Resold"
+msgstr "Doorverkocht"
+
+#: pretix/plugins/resale/models.py
+msgid "Refund in progress"
+msgstr "Terugbetaling loopt"
+
+#: pretix/plugins/resale/models.py
+msgid "Refunded"
+msgstr "Terugbetaald"
+
+#: pretix/plugins/resale/models.py
+msgid "Refund failed"
+msgstr "Terugbetaling mislukt"
+
+#: pretix/plugins/resale/settings.py
+#, python-brace-format
+msgid "Your ticket for {event} is offered for resale"
+msgstr "Je ticket voor {event} staat te koop"
+
+#: pretix/plugins/resale/settings.py
+#, python-brace-format
+msgid ""
+"Hello,\n"
+"\n"
+"Your ticket {ticket} of order {code} for {event} is now offered for resale. It stays valid until someone buys it. Once it is sold, we refund {refund_amount}, {refund_days} days after the sale.\n"
+"\n"
+"You can withdraw the offer on your order page until it is sold:\n"
+"\n"
+"{url}\n"
+"\n"
+"Best regards"
+msgstr ""
+"Hallo,\n"
+"\n"
+"Je ticket {ticket} uit bestelling {code} voor {event} staat nu te koop. Het blijft geldig tot iemand het koopt. Zodra het verkocht is, betalen we je {refund_amount} terug, {refund_days} dagen na de verkoop.\n"
+"\n"
+"Tot het verkocht is, kun je het aanbod intrekken op je bestelpagina:\n"
+"\n"
+"{url}\n"
+"\n"
+"Groeten"
+
+#: pretix/plugins/resale/settings.py
+#, python-brace-format
+msgid "Your ticket for {event} is no longer offered for resale"
+msgstr "Je ticket voor {event} staat niet meer te koop"
+
+#: pretix/plugins/resale/settings.py
+#, python-brace-format
+msgid ""
+"Hello,\n"
+"\n"
+"Your ticket {ticket} of order {code} for {event} is no longer offered for resale. You keep your ticket.\n"
+"\n"
+"{url}\n"
+"\n"
+"Best regards"
+msgstr ""
+"Hallo,\n"
+"\n"
+"Je ticket {ticket} uit bestelling {code} voor {event} staat niet meer te koop. Je houdt je ticket.\n"
+"\n"
+"{url}\n"
+"\n"
+"Groeten"
+
+#: pretix/plugins/resale/settings.py
+#, python-brace-format
+msgid "Your ticket for {event} has been resold"
+msgstr "Je ticket voor {event} is doorverkocht"
+
+#: pretix/plugins/resale/settings.py
+#, python-brace-format
+msgid ""
+"Hello,\n"
+"\n"
+"Your ticket {ticket} of order {code} for {event} has been resold and is no longer valid. We refund {refund_amount} on {refund_date}.\n"
+"\n"
+"{url}\n"
+"\n"
+"Best regards"
+msgstr ""
+"Hallo,\n"
+"\n"
+"Je ticket {ticket} uit bestelling {code} voor {event} is doorverkocht en is niet meer geldig. Op {refund_date} betalen we je {refund_amount} terug.\n"
+"\n"
+"{url}\n"
+"\n"
+"Groeten"
+
+#: pretix/plugins/resale/settings.py
+#, python-brace-format
+msgid "Your refund for the resold ticket for {event}"
+msgstr "Je terugbetaling voor het doorverkochte ticket voor {event}"
+
+#: pretix/plugins/resale/settings.py
+#, python-brace-format
+msgid ""
+"Hello,\n"
+"\n"
+"We have refunded {refund_amount} for your resold ticket {ticket} of order {code} for {event}.\n"
+"\n"
+"{url}\n"
+"\n"
+"Best regards"
+msgstr ""
+"Hallo,\n"
+"\n"
+"We hebben je {refund_amount} terugbetaald voor je doorverkochte ticket {ticket} uit bestelling {code} voor {event}.\n"
+"\n"
+"{url}\n"
+"\n"
+"Groeten"
+
+#: pretix/plugins/resale/settings.py
+#, python-brace-format
+msgid "Your resale alert for {event}"
+msgstr "Je doorverkoopmelding voor {event}"
+
+#: pretix/plugins/resale/settings.py
+#, python-brace-format
+msgid ""
+"Hello,\n"
+"\n"
+"We will email you when a ticket for {event} is offered for resale: {items}. Whoever buys first gets the ticket.\n"
+"\n"
+"The resale page: {url}\n"
+"\n"
+"To stop these emails: {stop_url}\n"
+"\n"
+"Best regards"
+msgstr ""
+"Hallo,\n"
+"\n"
+"We mailen je zodra er een ticket voor {event} te koop wordt aangeboden: {items}. Wie het eerst koopt, krijgt het ticket.\n"
+"\n"
+"De doorverkooppagina: {url}\n"
+"\n"
+"Wil je deze mails niet meer krijgen? {stop_url}\n"
+"\n"
+"Groeten"
+
+#: pretix/plugins/resale/settings.py
+#, python-brace-format
+msgid "A ticket for {event} is offered for resale"
+msgstr "Er staat een ticket voor {event} te koop"
+
+#: pretix/plugins/resale/settings.py
+#, python-brace-format
+msgid ""
+"Hello,\n"
+"\n"
+"A ticket for {event} is offered for resale: {items}. Whoever buys first gets it:\n"
+"\n"
+"{url}\n"
+"\n"
+"To stop these emails: {stop_url}\n"
+"\n"
+"Best regards"
+msgstr ""
+"Hallo,\n"
+"\n"
+"Er staat een ticket voor {event} te koop: {items}. Wie het eerst koopt, krijgt het:\n"
+"\n"
+"{url}\n"
+"\n"
+"Wil je deze mails niet meer krijgen? {stop_url}\n"
+"\n"
+"Groeten"
+
+#: pretix/plugins/resale/settings.py
+#, python-brace-format
+msgid "Your resale ticket for {event} was no longer available"
+msgstr "Je ticket uit de doorverkoop voor {event} was niet meer beschikbaar"
+
+#: pretix/plugins/resale/settings.py
+#, python-brace-format
+msgid ""
+"Hello,\n"
+"\n"
+"Your payment for order {code} for {event} came after the resale ticket was no longer available. We have cancelled the order and refund your payment of {amount}.\n"
+"\n"
+"Best regards"
+msgstr ""
+"Hallo,\n"
+"\n"
+"Je betaling voor bestelling {code} voor {event} kwam binnen toen het ticket uit de doorverkoop niet meer beschikbaar was. We hebben de bestelling geannuleerd en betalen je {amount} terug.\n"
+"\n"
+"Groeten"
+
+#: pretix/plugins/resale/signals.py
+msgid "Resale: a late payment was left for the organiser to refund."
+msgstr ""
+"Doorverkoop: de terugbetaling van een te late betaling is aan de organisator overgelaten."
+
+#: pretix/plugins/resale/signals.py
+#, python-brace-format
+msgid "Resale: the refund for order {order.code} failed"
+msgstr "Doorverkoop: de terugbetaling voor bestelling {order.code} is mislukt"
+
+#: pretix/plugins/resale/signals.py
+#, python-brace-format
+msgid "Resale: the hand-over for order {order.code} failed"
+msgstr "Doorverkoop: de overdracht voor bestelling {order.code} is mislukt"
+
+#: pretix/plugins/resale/signals.py
+msgid "Resale: late payment left for the organiser"
+msgstr "Doorverkoop: te late betaling voor de organisator"
+
+#: pretix/plugins/resale/signals.py
+#, python-brace-format
+msgid "Resale: a late payment for order {order.code} needs a manual refund"
+msgstr ""
+"Doorverkoop: een te late betaling voor bestelling {order.code} moet met de hand worden terugbetaald"
+
+#: pretix/plugins/resale/signals.py
+msgid "Resale: the refund could not start and will be retried."
+msgstr ""
+"Doorverkoop: de terugbetaling kon niet starten en wordt opnieuw geprobeerd."
+
+#: pretix/plugins/resale/signals.py
+msgid "Resale: a step failed."
+msgstr "Doorverkoop: een stap is mislukt."
+
+#: pretix/plugins/resale/signals.py
+msgid "Resale: a step failed"
+msgstr "Doorverkoop: een stap is mislukt"
+
+#: pretix/plugins/resale/signals.py
+#, python-brace-format
+msgid "Resale: a step for order {order.code} failed"
+msgstr "Doorverkoop: een stap voor bestelling {order.code} is mislukt"
+
+#: pretix/plugins/resale/signals.py
+msgid "Resale: seller's order cancelled after the sale"
+msgstr "Doorverkoop: bestelling van de verkoper geannuleerd na de verkoop"
+
+#: pretix/plugins/resale/signals.py
+#, python-brace-format
+msgid "Resale: order {order.code} was cancelled after its ticket was resold"
+msgstr ""
+"Doorverkoop: bestelling {order.code} is geannuleerd nadat het ticket was doorverkocht"
+
+#: pretix/plugins/resale/views.py
+msgid "Resale is closed."
+msgstr "De doorverkoop is gesloten."
+
+#: pretix/plugins/resale/views.py
+msgid ""
+"There are not enough of these tickets free any more. Please choose again."
+msgstr "Er zijn niet genoeg van deze tickets meer vrij. Kies opnieuw."
+
+#: pretix/plugins/resale/views.py
+msgid "Your ticket is now offered for resale."
+msgstr "Je ticket staat nu te koop."
+
+#: pretix/plugins/resale/views.py
+msgid "Your ticket is no longer offered for resale."
+msgstr "Je ticket staat niet meer te koop."
+
+#: pretix/plugins/resale/services/offers.py
+msgid "This ticket cannot be offered for resale."
+msgstr "Dit ticket kan niet te koop worden aangeboden."
+
+#: pretix/plugins/resale/services/offers.py
+msgid "This ticket is not offered for resale."
+msgstr "Dit ticket staat niet te koop."
+
+#: pretix/plugins/resale/services/offers.py
+msgid ""
+"Someone is buying this ticket right now, so the offer cannot be withdrawn."
+msgstr ""
+"Iemand koopt dit ticket op dit moment, dus het aanbod kan niet worden ingetrokken."
+
+#: pretix/plugins/resale/templates/pretixplugins/resale/offer.html
+msgid "Resell"
+msgstr "Verkoop door"
+
+#: pretix/plugins/resale/templates/pretixplugins/resale/offer.html
+#, python-format
+msgid ""
+"Once your ticket is sold, we refund <strong>%(amount)s</strong>: its price minus the resale charge of %(charge)s."
+msgstr ""
+"Zodra je ticket verkocht is, betalen we je <strong>%(amount)s</strong> terug: de prijs min de doorverkoopkosten van %(charge)s."
+
+#: pretix/plugins/resale/templates/pretixplugins/resale/offer.html
+#, python-format
+msgid "The refund follows %(days)s day after the sale."
+msgid_plural "The refund follows %(days)s days after the sale."
+msgstr[0] "De terugbetaling volgt %(days)s dag na de verkoop."
+msgstr[1] "De terugbetaling volgt %(days)s dagen na de verkoop."
+
+#: pretix/plugins/resale/templates/pretixplugins/resale/offer.html
+msgid ""
+"Until it is sold, the ticket stays yours and stays valid. You can withdraw the offer on your order page, unless someone is buying the ticket right now. Checking the ticket in withdraws the offer."
+msgstr ""
+"Tot het verkocht is, blijft het ticket van jou en blijft het geldig. Je kunt het aanbod intrekken op je bestelpagina, behalve als iemand het ticket op dat moment koopt. Wordt het ticket ingecheckt, dan wordt het aanbod ingetrokken."
+
+#: pretix/plugins/resale/templates/pretixplugins/resale/offer.html
+msgid "Offer for resale"
+msgstr "Te koop aanbieden"
+
+#: pretix/plugins/resale/templates/pretixplugins/resale/order_actions.html
+msgctxt "order page button"
+msgid "Resale"
+msgstr "Doorverkoop"
+
+#: pretix/plugins/resale/templates/pretixplugins/resale/page.html
+msgid "Adding a resale ticket replaces the tickets in your cart."
+msgstr ""
+"Als je een ticket uit de doorverkoop toevoegt, vervangt het de tickets in je winkelwagen."
+
+#: pretix/plugins/resale/templates/pretixplugins/resale/page.html
+msgid "Alert created"
+msgstr "Melding aangemaakt"
+
+#: pretix/plugins/resale/templates/pretixplugins/resale/page.html
+#, python-format
+msgid ""
+"We will email you at %(email)s as soon as a ticket is offered. Everyone with an alert gets that email at the same time: whoever puts the ticket in their cart first and then checks out gets it."
+msgstr ""
+"We mailen je op %(email)s zodra er een ticket wordt aangeboden. Iedereen met een melding krijgt die mail tegelijk: wie het ticket als eerste in de winkelwagen legt en vervolgens afrekent, krijgt het."
+
+#: pretix/plugins/resale/templates/pretixplugins/resale/page.html
+msgid ""
+"You will also get a confirmation by email, with a link to stop the alert."
+msgstr ""
+"Je krijgt ook een bevestiging per mail, met een link om de melding te stoppen."
+
+#: pretix/plugins/resale/templates/pretixplugins/resale/page.html
+msgid "Create alert"
+msgstr "Melding aanmaken"
+
+#: pretix/plugins/resale/templates/pretixplugins/resale/page.html
+msgid ""
+"Choose which tickets you want an email about as soon as someone offers them."
+msgstr ""
+"Kies voor welke tickets je een mail wilt krijgen zodra iemand ze aanbiedt."
+
+#: pretix/plugins/resale/templates/pretixplugins/resale/page.html
+#, python-format
+msgid "%(n)s for sale"
+msgstr "%(n)s te koop"
+
+#: pretix/plugins/resale/templates/pretixplugins/resale/page.html
+#, python-format
+msgid "%(n)s sold"
+msgstr "%(n)s verkocht"
+
+#: pretix/plugins/resale/templates/pretixplugins/resale/page.html
+#, python-format
+msgid "%(n)s wanted"
+msgstr "%(n)s gezocht"
+
+#: pretix/plugins/resale/templates/pretixplugins/resale/page.html
+#, python-format
+msgid "plus %(fee)s service fee"
+msgstr "plus %(fee)s servicekosten"
+
+#: pretix/plugins/resale/templates/pretixplugins/resale/page.html
+#, python-format
+msgid ""
+"These tickets are offered by visitors who cannot come themselves. Your cart holds them for you for %(minutes)s minutes."
+msgstr ""
+"Deze tickets worden aangeboden door bezoekers die zelf niet kunnen. Je winkelwagen houdt ze %(minutes)s minuten voor je vast."
+
+#: pretix/plugins/resale/templates/pretixplugins/resale/page.html
+msgid "There are no tickets for resale."
+msgstr "Er staan geen tickets te koop."
+
+#: pretix/plugins/resale/templates/pretixplugins/resale/position_actions.html
+msgid "Withdraw"
+msgstr "Intrekken"
+
+#: pretix/plugins/resale/templates/pretixplugins/resale/stop.html
+msgid "Stop resale alerts"
+msgstr "Doorverkoopmeldingen stoppen"
+
+#: pretix/plugins/resale/templates/pretixplugins/resale/stop.html
+msgid "You will no longer get emails about resale tickets."
+msgstr "Je krijgt geen mails meer over tickets uit de doorverkoop."
+
+#: pretix/plugins/resale/templates/pretixplugins/resale/stop.html
+msgid "Back to the resale page"
+msgstr "Terug naar de doorverkooppagina"
+
+#: pretix/plugins/resale/templates/pretixplugins/resale/stop.html
+msgid "Stop the emails about tickets offered for resale?"
+msgstr ""
+"Wil je geen mails meer krijgen over tickets die te koop worden aangeboden?"
+
+#: pretix/plugins/resale/templates/pretixplugins/resale/stop.html
+msgid "Stop alerts"
+msgstr "Meldingen stoppen"

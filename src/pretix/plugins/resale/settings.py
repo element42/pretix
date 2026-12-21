@@ -47,7 +47,9 @@ settings_hierarkey.add_default('resale_charge_tax_rule', None, int)
 
 
 def _text(text):
-    return LazyI18nString.from_gettext(gettext_noop(text))
+    # Each call marks its text with gettext_noop, where makemessages and the
+    # translation test find it.
+    return LazyI18nString.from_gettext(text)
 
 
 # The plugin's emails, as (subject, text): fixed texts in the shop's
@@ -57,8 +59,8 @@ def _text(text):
 # order page); for an alert {items}, {url} (the resale page) and
 # {stop_url}; {amount} for a buyer whose ticket was gone.
 MAIL_OFFERED = (
-    _text('Your ticket for {event} is offered for resale'),
-    _text(
+    _text(gettext_noop('Your ticket for {event} is offered for resale')),
+    _text(gettext_noop(
         'Hello,\n\n'
         'Your ticket {ticket} of order {code} for {event} is now offered for resale. '
         'It stays valid until someone buys it. Once it is sold, we refund {refund_amount}, '
@@ -66,66 +68,66 @@ MAIL_OFFERED = (
         'You can withdraw the offer on your order page until it is sold:\n\n'
         '{url}\n\n'
         'Best regards'
-    ),
+    )),
 )
 MAIL_WITHDRAWN = (
-    _text('Your ticket for {event} is no longer offered for resale'),
-    _text(
+    _text(gettext_noop('Your ticket for {event} is no longer offered for resale')),
+    _text(gettext_noop(
         'Hello,\n\n'
         'Your ticket {ticket} of order {code} for {event} is no longer offered for resale. '
         'You keep your ticket.\n\n'
         '{url}\n\n'
         'Best regards'
-    ),
+    )),
 )
 MAIL_SOLD = (
-    _text('Your ticket for {event} has been resold'),
-    _text(
+    _text(gettext_noop('Your ticket for {event} has been resold')),
+    _text(gettext_noop(
         'Hello,\n\n'
         'Your ticket {ticket} of order {code} for {event} has been resold and is no longer valid. '
         'We refund {refund_amount} on {refund_date}.\n\n'
         '{url}\n\n'
         'Best regards'
-    ),
+    )),
 )
 MAIL_REFUNDED = (
-    _text('Your refund for the resold ticket for {event}'),
-    _text(
+    _text(gettext_noop('Your refund for the resold ticket for {event}')),
+    _text(gettext_noop(
         'Hello,\n\n'
         'We have refunded {refund_amount} for your resold ticket {ticket} of order {code} for {event}.\n\n'
         '{url}\n\n'
         'Best regards'
-    ),
+    )),
 )
 MAIL_ALERT_SET = (
-    _text('Your resale alert for {event}'),
-    _text(
+    _text(gettext_noop('Your resale alert for {event}')),
+    _text(gettext_noop(
         'Hello,\n\n'
         'We will email you when a ticket for {event} is offered for resale: {items}. '
         'Whoever buys first gets the ticket.\n\n'
         'The resale page: {url}\n\n'
         'To stop these emails: {stop_url}\n\n'
         'Best regards'
-    ),
+    )),
 )
 MAIL_ALERT = (
-    _text('A ticket for {event} is offered for resale'),
-    _text(
+    _text(gettext_noop('A ticket for {event} is offered for resale')),
+    _text(gettext_noop(
         'Hello,\n\n'
         'A ticket for {event} is offered for resale: {items}. Whoever buys first gets it:\n\n'
         '{url}\n\n'
         'To stop these emails: {stop_url}\n\n'
         'Best regards'
-    ),
+    )),
 )
 MAIL_GONE = (
-    _text('Your resale ticket for {event} was no longer available'),
-    _text(
+    _text(gettext_noop('Your resale ticket for {event} was no longer available')),
+    _text(gettext_noop(
         'Hello,\n\n'
         'Your payment for order {code} for {event} came after the resale ticket was no longer available. '
         'We have cancelled the order and refund your payment of {amount}.\n\n'
         'Best regards'
-    ),
+    )),
 )
 
 

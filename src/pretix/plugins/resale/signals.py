@@ -142,6 +142,7 @@ def register_resale_shredder(sender, **kwargs):
                      _('Resale: the seller cancelled the order after the ticket was sold.'))
 @log_entry_types.new(PLUGIN + '.late_payment_left', _('Resale: a late payment was left for the organiser to refund.'))
 @log_entry_types.new(PLUGIN + '.refund_retried', _('Resale: the refund of the cancelled order was retried.'))
+@log_entry_types.new(PLUGIN + '.failed', _('Resale: a step failed.'))
 class ResaleLogEntryType(OrderLogEntryType):
     pass
 

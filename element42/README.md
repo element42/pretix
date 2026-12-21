@@ -144,6 +144,8 @@ written from `pretixpresale/`.
 | `src/tests/presale/test_redesign_*.py` (new) | the frames, the basket, setting its quantities, the checkout and placing the order, the event page, the order and other pages, the field renderer, the expired reservation, the theme, the signals and the translations | the redesign's tests |
 | `src/tests/{base,presale,api}/test_voucher_before_presale.py` (new), `src/tests/api/test_vouchers.py` | a voucher that allows buying before the sale start: the model, the forms, the API, the basket, the voucher page and the order; the API's voucher result carries the new field | |
 | `src/tests/presale/test_cart_sales_channel.py` (new) | a cart started in a channel with `presale_cart`: the cart and checkout pages and the order run in it, the event page stays in `web`, a channel without it is refused, the previous cart is emptied, the tests' environ override still wins, a widget's cart namespace keeps its own channel, a type whose `presale_cart` is not `True` is refused, a logged-out login-tied cart runs in `web`, the basket has no steppers, and a `web` change starts a fresh `web` cart | the shop cart in another sales channel |
+| `src/tests/presale/test_blocked_reason.py` (new) | a blocked ticket shows the reason a plugin names through `orderposition_blocked_display`; a block nobody explains keeps "This ticket is blocked." | |
+| `src/tests/presale/test_order_position_actions.py` (new) | `order_position_actions`: buttons beside a ticket's downloads, also without them, not on the position page; a row and an action per identical ticket; a receiver that raises is left out; the status line, the order's buttons and the row tones | |
 | `src/tests/base/test_channel_late_payments.py` (new) | a sales channel that refuses late payments: an expired order cannot be paid, a pending one can, and web orders keep the event setting | |
 | `src/tests/presale/test_web_only_fonts.py` (new) | a font with only a WOFF2 file stays on the web, is left out of the PDF fonts, and the PDF renderer registers its fonts beside it | the shop's plugin registers such a font |
 | `src/tests/presale/test_event.py` | `ItemDisplayTest` reads the new event page's classes (`.ticket-name`, `.ticket-price`, `article.ticket`, `.tickets-title`) and compares "SOLD OUT" without case; `test_bundle_mixed_tax_rate` turns `show_included_tax` on | the same assertions on the new markup, with the tax note pretix shows by default |
@@ -154,7 +156,7 @@ written from `pretixpresale/`.
 | `src/tests/presale/test_orders.py` | the payment method's changes (`test_change_paymentmethod_with_rounding_change`, `_giftcard`, `_giftcard_partial`) go on to `pay/complete`, not the confirm page | a chosen method goes straight to its provider |
 | `src/tests/plugins/test_returnurl.py` | `test_redirect_once` follows the changed payment method to `pay/complete`, not the confirm page | a chosen method goes straight to its provider |
 | `src/tests/helpers/test_payment.py` | the apostrophe test looks for the QR code drawn from the unescaped data, not for pretix's JSON | the shop draws the codes on the server |
-| `src/tests/testdummy/` | the test provider can redirect before the order (`testdummy_redirect_prepare`); a checkout step after payment (`testdummy_extra_step`) and a confirm page notice (`testdummy_confirm_content`), each only with its setting; a receiver for each shop signal (`testdummy_price_note`, `testdummy_listing`, `testdummy_listing_text` for an answer that is no dictionary, `testdummy_waitinglist_info`); receivers for the front page's top and bottom (`testdummy_front_page`) | for the payment step's and the shop signals' tests |
+| `src/tests/testdummy/` | the test provider can redirect before the order (`testdummy_redirect_prepare`); a checkout step after payment (`testdummy_extra_step`) and a confirm page notice (`testdummy_confirm_content`), each only with its setting; a receiver for each shop signal (`testdummy_price_note`, `testdummy_listing`, `testdummy_listing_text` for an answer that is no dictionary, `testdummy_waitinglist_info`); receivers for the front page's top and bottom (`testdummy_front_page`); an `orderposition_blocked_display` receiver that names the block `testdummy:resold`; `order_position_actions` receivers for buttons, a status with an order action, one that raises, and two tones (`testdummy_position_actions`, `testdummy_position_status`, `testdummy_position_actions_raise`, `testdummy_position_tone`, `testdummy_position_second_tone`) | for the payment step's and the shop signals' tests |
 
 Everything else is pretix's own code, unchanged.
 
@@ -230,6 +232,61 @@ in mono/apps (on its design branch).
   `message` in the event's language; pretix's data shredder removes the
   sign-ups; copying an event keeps the settings but not the sign-ups, and
   the copy starts with preregistration off and no link time.
+
+## The resale plugin
+
+`src/pretix/plugins/resale/` is a plugin of its own, with its tests in
+`src/tests/plugins/resale/`. A ticket holder who cannot come offers the
+ticket for resale; another visitor buys it at a fixed price on the event's
+resale page; the seller is refunded the price less a resale charge. The
+design is `docs/plans/pretix-resale.md` in mono/apps. Its hooks in pretix's
+own code are the rows above that name resale: the sales channel that refuses
+late payments, the shop cart in another sales channel, the order page's
+`order_position_actions` and block reasons, and the event page's
+`front_page_buttons`.
+
+- **Settings** (the event's settings, "Resale", for whoever may change the
+  event's general settings): on or off, the window (by default from the sale
+  start to the event's end), the resale charge (default 2.00) and its tax
+  rule, the days until the seller's refund (default 7), and per resale
+  product the ticket types it resells. A resale product is sold only in the
+  resale sales channel, with a quota of its own. Resale cannot be turned on
+  without a payment method in the resale channel and the event sold there.
+  The page warns, without refusing, about a payment term not in minutes or
+  without automatic expiry, a check-in list that has a ticket type but not
+  its resale product, and order emails without `{resale_note}`.
+- **Offering** (the order page): each ticket that can be resold has
+  "Resell", to a page that says what the seller gets back and when. An
+  offered ticket stays valid; "Withdraw" takes it back, unless someone is
+  buying it, and checking it in withdraws it too. The order page's
+  "Resale" button leads to the resale page.
+- **Buying** (`resale/`, the event page's "Resale" button): each resale
+  product with its price and service fee and a stepper; the tickets go into
+  a cart in the resale channel, through the shop's own checkout. When the
+  order is paid, it takes over the oldest offer: the seller's ticket is
+  blocked ("Resold"), its price zeroed and the charge added as a fee.
+  Payment after the order expired is refused; one that still arrives is
+  refunded, or left to the organiser when the order has other payments.
+- **Refunds:** the periodic task refunds each seller the price less the
+  charge once the days have passed, through pretix's automatic refunds. A
+  refund that could not start is tried again; one that failed is reported
+  and left to the organiser.
+- **Alerts:** a visitor leaves an email address for the tickets they want
+  and gets an email, at the same time as everyone else, when one is offered;
+  each email carries a link that stops them. A honeypot, a time stamp and a
+  rate limit guard the form. Plugins add fields to it (`alert_form_fields`)
+  and receive each stored sign-up (`alert_stored`), as `README.rst`
+  describes.
+- **For the organiser:** log entries for each step; a notification and a
+  webhook when the hand-over or a refund fails, and notifications for a
+  failed step, a late payment left to the organiser and a seller's order
+  cancelled after its sale. pretix's data shredder removes the alerts;
+  copying an event keeps the settings with resale off and without the
+  window.
+- **Emails:** to the seller when a ticket is offered, withdrawn, sold and
+  refunded; to a visitor for an alert set and a ticket offered; to a buyer
+  whose ticket was gone. They are fixed texts in the shop's languages, not
+  settings.
 
 ## Tools
 

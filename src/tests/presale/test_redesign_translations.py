@@ -37,13 +37,9 @@ from django.utils.translation import trans_real
 
 from .test_redesign_frames import REDESIGNED
 
-# The resale plugin's pages: their texts are translated in the resale build's last task, which empties
-# this set.
-UNTRANSLATED_YET = {
-    "pretixplugins/resale/offer.html",
-    "pretixplugins/resale/page.html",
-    "pretixplugins/resale/stop.html",
-}
+# Redesigned pages whose texts are not translated yet: none. A page may wait here while its build is
+# under way, never past it.
+UNTRANSLATED_YET = set()
 
 # Templates the redesigned pages render from Python rather than include.
 RENDERED = {
