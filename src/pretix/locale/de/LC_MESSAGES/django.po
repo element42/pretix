@@ -41490,6 +41490,14 @@ msgid "Unpaid resale orders hold a ticket until they expire. Set the payment ter
 msgstr "Unbezahlte Weiterverkaufsbestellungen halten ein Ticket, bis sie ablaufen. Stelle die Zahlungsfrist in Minuten ein und aktiviere das automatische Ablaufen."
 
 #: pretix/plugins/resale/views.py
+msgid "Unpaid resale orders hold a ticket for days longer: set the expiration delay of the payment term to 0."
+msgstr "Unbezahlte Weiterverkaufsbestellungen halten ein Ticket noch Tage länger: Setze die Verzögerung des Ablaufdatums auf 0."
+
+#: pretix/plugins/resale/views.py
+msgid "Resale closes before its window ends: the shop's sale ends or its last payment date passes first, and from then on tickets can be neither offered nor bought."
+msgstr "Der Weiterverkauf schließt vor dem Ende seines Zeitraums: Der Verkauf im Shop oder das letzte Zahlungsdatum endet früher, und danach kann niemand mehr ein Ticket anbieten oder kaufen."
+
+#: pretix/plugins/resale/views.py
 #, python-brace-format
 msgid "Check-in list {list} does not include {product}."
 msgstr "Check-in-Liste {list} enthält {product} nicht."

@@ -40478,6 +40478,14 @@ msgid "Unpaid resale orders hold a ticket until they expire. Set the payment ter
 msgstr "Onbetaalde doorverkoopbestellingen houden een ticket vast tot ze verlopen. Stel de betalingstermijn in minuten in en zet het automatisch laten verlopen aan."
 
 #: pretix/plugins/resale/views.py
+msgid "Unpaid resale orders hold a ticket for days longer: set the expiration delay of the payment term to 0."
+msgstr "Onbetaalde doorverkoopbestellingen houden een ticket dagen langer vast: zet het uitstel van de vervaltijd op 0."
+
+#: pretix/plugins/resale/views.py
+msgid "Resale closes before its window ends: the shop's sale ends or its last payment date passes first, and from then on tickets can be neither offered nor bought."
+msgstr "De doorverkoop sluit eerder dan de ingestelde periode: de verkoop in de winkel of de laatste betaaldatum eindigt eerder, en daarna kan niemand nog een ticket aanbieden of kopen."
+
+#: pretix/plugins/resale/views.py
 #, python-brace-format
 msgid "Check-in list {list} does not include {product}."
 msgstr "Check-in-lijst {list} bevat {product} niet."

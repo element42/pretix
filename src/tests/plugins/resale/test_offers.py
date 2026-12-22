@@ -198,6 +198,22 @@ def test_offers_only_orders_of_the_events_own_mode(event, ticket, resale_item, e
 
 
 @pytest.mark.django_db
+def test_cannot_offer_once_the_resale_page_is_closed(event, position):
+    """The page sells nothing once the shop's sale has ended or its last
+    payment date has passed, so no ticket is offered either."""
+    event.presale_end = now() - timedelta(minutes=1)
+    event.save()
+    assert not can_offer(position)
+    with pytest.raises(OrderError):
+        offer(position)
+    event.presale_end = None
+    event.save()
+    assert can_offer(position)
+    event.settings.payment_term_last = (now() - timedelta(days=2)).date().isoformat()
+    assert not can_offer(position)
+
+
+@pytest.mark.django_db
 def test_cannot_offer_twice(position):
     offer(position)
     assert not can_offer(position)

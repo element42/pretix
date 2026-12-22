@@ -118,6 +118,25 @@ def resale_open(event, now_dt=None):
         event, now_dt or now())
 
 
+def _day_end(event, day):
+    return make_aware(datetime.combine(day, time(hour=23, minute=59, second=59)), event.timezone)
+
+
+def _payments_end(event):
+    """When the event's last payment date has passed, or None."""
+    if event.has_subevents:
+        return None
+    last = event.settings.get('payment_term_last', as_type=RelativeDateWrapper)
+    return _day_end(event, last.datetime(event).date()) if last else None
+
+
+def shop_sale_end(event):
+    """When pretix's own cart takes no more orders (`shop_sale_open`)."""
+    sale = event.presale_end or event.date_to or _day_end(event, event.date_from.astimezone(event.timezone).date())
+    payments = _payments_end(event)
+    return min(sale, payments) if payments else sale
+
+
 def shop_sale_open(event):
     """Whether pretix's own cart takes orders now: its presale has started,
     has not ended and the last payment date has not passed (the checks of
@@ -126,29 +145,22 @@ def shop_sale_open(event):
         return False
     if event.presale_has_ended:
         return False
-    if not event.has_subevents:
-        last = event.settings.get('payment_term_last', as_type=RelativeDateWrapper)
-        if last:
-            end = make_aware(
-                datetime.combine(last.datetime(event).date(), time(hour=23, minute=59, second=59)),
-                event.timezone,
-            )
-            if end < time_machine_now():
-                return False
-    return True
+    payments = _payments_end(event)
+    return payments is None or payments >= time_machine_now()
 
 
-def page_open(event):
+def page_open(event, now_dt=None):
     """Whether the resale page sells: resale is open and never outlasts the
     shop's own sale (the cart refuses every add after it)."""
-    return resale_open(event) and shop_sale_open(event)
+    return resale_open(event, now_dt) and shop_sale_open(event)
 
 
 _UNKNOWN = object()
 
 
 def can_offer(position, now_dt=None, *, latest_offer=_UNKNOWN):
-    """Whether the ticket's holder can offer it for resale now: an admission
+    """Whether the ticket's holder can offer it for resale now: the resale
+    page is open, where a buyer would find it, and it is an admission
     ticket, not an add-on, of a type with a resale product (spec, "Who can
     offer"), of an order of the event's own mode, test or real: the page and
     the alerts show an open offer to every visitor. A caller that has read the ticket's latest offer passes it (or
@@ -161,7 +173,7 @@ def can_offer(position, now_dt=None, *, latest_offer=_UNKNOWN):
     order = position.order
     event = order.event
     return (
-        resale_open(event, now_dt) and
+        page_open(event, now_dt) and
         order.status == Order.STATUS_PAID and
         order.testmode == event.testmode and
         not position.canceled and

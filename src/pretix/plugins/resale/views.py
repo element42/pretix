@@ -63,7 +63,7 @@ from .channels import ensure_channel
 from .forms import EXPIRED, AlertForm, ResaleSettingsForm, new_stamp
 from .models import ResaleAlert, ResaleOffer
 from .services import offers
-from .settings import MAIL_ALERT_SET, resale_item_ids, resale_map
+from .settings import MAIL_ALERT_SET, resale_item_ids, resale_map, window
 from .signals import alert_stored
 
 logger = logging.getLogger(__name__)
@@ -87,6 +87,12 @@ def warnings(event):
     if event.settings.payment_term_mode != 'minutes' or not event.settings.payment_term_expire_automatically:
         result.append(gettext("Unpaid resale orders hold a ticket until they expire. Set the payment term in "
                               "minutes and turn on automatic expiry."))
+    if event.settings.get('payment_term_expire_delay_days', as_type=int):
+        result.append(gettext("Unpaid resale orders hold a ticket for days longer: set the expiration delay of the "
+                              "payment term to 0."))
+    if offers.shop_sale_end(event) < window(event)[1]:
+        result.append(gettext("Resale closes before its window ends: the shop's sale ends or its last payment date "
+                              "passes first, and from then on tickets can be neither offered nor bought."))
     # Resale product to its ticket types.
     tickets = {}
     for ticket, resale in resale_map(event).items():

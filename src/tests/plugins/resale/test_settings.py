@@ -349,6 +349,41 @@ def test_warns_on_a_payment_term_in_days(logged_in_client, event, items):
 
 
 @pytest.mark.django_db
+def test_warns_on_an_expiration_delay(logged_in_client, event, items):
+    _enabled(event, items)
+    event.settings.payment_term_mode = 'minutes'
+    event.settings.payment_term_expire_automatically = True
+    message = 'Unpaid resale orders hold a ticket for days longer: set the expiration delay of the payment term to 0.'
+    assert message not in logged_in_client.get(url(event)).content.decode()
+    event.settings.payment_term_expire_delay_days = 2
+    assert message in logged_in_client.get(url(event)).content.decode()
+
+
+@pytest.mark.django_db
+def test_warns_when_the_shops_sale_ends_before_resale(logged_in_client, event, items):
+    """The resale window ends with the event, at 2030-02-01 20:00."""
+    _enabled(event, items)
+    message = 'Resale closes before its window ends'
+
+    def warned():
+        settings_of(event)
+        return message in logged_in_client.get(url(event)).content.decode()
+
+    assert not warned()
+    event.presale_end = EVENT_DATE - timedelta(hours=1)
+    event.save()
+    assert warned()
+    event.settings.resale_ends = EVENT_DATE - timedelta(hours=2)
+    assert not warned()
+    event.presale_end = None
+    event.save()
+    event.settings.payment_term_last = '2030-01-31'
+    assert warned()
+    event.settings.payment_term_last = '2030-02-01'
+    assert not warned()
+
+
+@pytest.mark.django_db
 def test_warns_on_a_checkin_list_without_the_resale_product(logged_in_client, event, items):
     _enabled(event, items)
     with scopes_disabled():
