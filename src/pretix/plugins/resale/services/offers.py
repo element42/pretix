@@ -35,13 +35,16 @@ The two meet only when an admin change on the seller's order adds or
 changes a position to a resale product while that order's ticket is being
 offered; PostgreSQL then ends one with a deadlock error rather than hanging,
 and the admin or the seller tries again."""
+import logging
 from datetime import datetime, time
+from decimal import Decimal
 
 from django.db import connection, transaction
 from django.db.models import Count
 from django.utils.formats import date_format
 from django.utils.timezone import make_aware, now
 from django.utils.translation import gettext_lazy as _
+from django_scopes import scopes_disabled
 
 from pretix.base.i18n import language
 from pretix.base.models import Order, OrderPosition
@@ -59,6 +62,10 @@ from ..models import ResaleAlert, ResaleOffer
 from ..settings import (
     MAIL_ALERT, MAIL_OFFERED, MAIL_WITHDRAWN, resale_map, window_open,
 )
+
+logger = logging.getLogger(__name__)
+
+OFFERED = 'pretix.plugins.resale.offered'
 
 # The block a sold ticket carries; its holder reads "Resold".
 BLOCK_SOLD = 'resale_sold'
@@ -143,6 +150,40 @@ def can_offer(position, now_dt=None, *, latest_offer=_UNKNOWN):
         position.price > event.settings.resale_charge and
         not offered
     )
+
+
+def _offered_price(offer):
+    """The ticket's price when it was offered, from the offer's log entry,
+    or None for an entry without one."""
+    for entry in offer.position.order.all_logentries().filter(action_type=OFFERED):
+        data = entry.parsed_data
+        if data.get('offer') == offer.pk:
+            return Decimal(data['price']) if 'price' in data else None
+    return None
+
+
+def price_changed(offer, price):
+    """Whether `price`, the ticket's now, differs from the one it was offered
+    at, from which the offer's refund was made."""
+    offered = _offered_price(offer)
+    return offered is not None and offered != price
+
+
+def unsellable_reason(offer):
+    """Why the open offer's ticket can no longer be sold, or None while it
+    can. It reads the ticket and its order as `offer` holds them."""
+    position = offer.position
+    if position.canceled or position.order.status == Order.STATUS_CANCELED:
+        return 'cancelled'
+    if position.order.status != Order.STATUS_PAID:
+        return 'not_paid'
+    if position.blocked:
+        return 'blocked'
+    if position.checkins.exists():
+        return 'checked_in'
+    if price_changed(offer, position.price):
+        return 'price_changed'
+    return None
 
 
 def _quotas(resale_item):
@@ -283,7 +324,7 @@ def offer(position, *, user=None, auth=None):
             refund_amount=position.price - event.settings.resale_charge,
         )
         _resize(resale_item, quotas)
-        position.order.log_action('pretix.plugins.resale.offered', data=_log_data(new), user=user, auth=auth)
+        position.order.log_action(OFFERED, data=_log_data(new, price=str(position.price)), user=user, auth=auth)
         _send(new, MAIL_OFFERED)
         event_id, item_id, order_id = event.pk, resale_item.pk, position.order_id
         transaction.on_commit(lambda: notify_alerts.apply_async(
@@ -297,8 +338,9 @@ def withdraw(offer, *, forced=False, lock=True, user=None, auth=None):
     Unless `forced`, it is refused while no place of the quota is free, as a
     buyer's cart or unpaid order holds the offer, and the seller gets the
     "withdrawn" email. A forced withdraw (a check-in, a cancellation) sends
-    nothing and does nothing to an offer no longer offered. Without `lock`,
-    the caller holds the quota's lock already (`lock_quotas`)."""
+    nothing, logs why the ticket cannot be sold and does nothing to an offer
+    no longer offered. Without `lock`, the caller holds the quota's lock
+    already (`lock_quotas`)."""
     with transaction.atomic():
         quotas = lock_quota(offer.resale_item) if lock else _quotas(offer.resale_item)
         offer = ResaleOffer.objects.select_for_update().select_related(
@@ -315,11 +357,37 @@ def withdraw(offer, *, forced=False, lock=True, user=None, auth=None):
         offer.state = ResaleOffer.STATE_WITHDRAWN
         offer.save(update_fields=['state'])
         _resize(offer.resale_item, quotas)
-        offer.position.order.log_action(
-            'pretix.plugins.resale.withdrawn', data=_log_data(offer, forced=forced), user=user, auth=auth,
-        )
+        data = _log_data(offer, forced=forced)
+        if forced:
+            data['reason'] = unsellable_reason(offer)
+        offer.position.order.log_action('pretix.plugins.resale.withdrawn', data=data, user=user, auth=auth)
         if not forced:
             _send(offer, MAIL_WITHDRAWN)
+
+
+def withdraw_unsellable(pks=None):
+    """Withdraws the open offers whose ticket can no longer be sold, among
+    those with the IDs `pks`, else all: what a signal did not tell the plugin
+    (a payment refunded in the control panel) or a receiver failed to do.
+    Each in a transaction of its own, checked again under the quota's lock. A
+    failure is left to the next periodic run."""
+    with scopes_disabled():
+        found = ResaleOffer.objects.filter(state=ResaleOffer.STATE_OFFERED).select_related(
+            'position__order__event', 'resale_item',
+        )
+        if pks is not None:
+            found = found.filter(pk__in=pks)
+        for candidate in list(found):
+            if unsellable_reason(candidate) is None:
+                continue
+            try:
+                with transaction.atomic():
+                    lock_quota(candidate.resale_item)
+                    current = found.filter(pk=candidate.pk).first()
+                    if current is not None and unsellable_reason(current) is not None:
+                        withdraw(current, forced=True, lock=False)
+            except Exception:
+                logger.exception('Could not withdraw the resale offer %s, whose ticket cannot be sold', candidate.pk)
 
 
 def send_alert_mail(alert, mail_texts, items):

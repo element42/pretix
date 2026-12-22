@@ -248,13 +248,13 @@ def _guarded(order, step, work):
             logger.exception('Could not log the failed resale step %s', step)
 
 
-def _cancelled_offers(order):
-    """The order's open offers whose ticket is cancelled."""
+def _unsellable_offers(order):
+    """The order's open offers whose ticket can no longer be sold."""
     return [
         offer for offer in ResaleOffer.objects.filter(
             position__order=order, state=ResaleOffer.STATE_OFFERED,
-        ).select_related('position', 'resale_item')
-        if order.status == Order.STATUS_CANCELED or offer.position.canceled
+        ).select_related('position__order', 'resale_item')
+        if offers.unsellable_reason(offer) is not None
     ]
 
 
@@ -336,7 +336,7 @@ def on_checkin(sender, checkin, **kwargs):
 @receiver(order_canceled, dispatch_uid='resale_order_canceled')
 def on_order_canceled(sender, order, **kwargs):
     def work():
-        _withdraw_and_sync(order.event, _cancelled_offers(order), _buyer_items(order))
+        _withdraw_and_sync(order.event, _unsellable_offers(order), _buyer_items(order))
         _report_cancelled_after_sale(order)
 
     _guarded(order, 'order_canceled', work)
@@ -344,14 +344,15 @@ def on_order_canceled(sender, order, **kwargs):
 
 @receiver(order_changed, dispatch_uid='resale_order_changed')
 def on_order_changed(sender, order, **kwargs):
-    """A change of the order withdraws its cancelled tickets' offers and
-    resizes the quotas, except the hand-over's own change of a seller's
-    order, which has done both."""
+    """A change of the order withdraws the offers of tickets it leaves
+    unsellable (cancelled, blocked, at another price, or on an order back to
+    pending) and resizes the quotas, except the hand-over's own change of a
+    seller's order, which has done both."""
     if handover.is_own_change(order):
         return
 
     def work():
-        _withdraw_and_sync(order.event, _cancelled_offers(order), _buyer_items(order))
+        _withdraw_and_sync(order.event, _unsellable_offers(order), _buyer_items(order))
         _report_cancelled_after_sale(order)
 
     _guarded(order, 'order_changed', work)
@@ -359,7 +360,8 @@ def on_order_changed(sender, order, **kwargs):
 
 @receiver(order_expired, dispatch_uid='resale_order_expired')
 def on_order_expired(sender, order, **kwargs):
-    _guarded(order, 'order_expired', lambda: _withdraw_and_sync(order.event, [], _buyer_items(order)))
+    _guarded(order, 'order_expired', lambda: _withdraw_and_sync(
+        order.event, _unsellable_offers(order), _buyer_items(order)))
 
 
 @receiver(order_reactivated, dispatch_uid='resale_order_reactivated')
@@ -377,7 +379,12 @@ def on_order_paid(sender, order, **kwargs):
 def on_periodic_task(sender, **kwargs):
     """The plugin's periodic work. Each step guards each order in a
     savepoint of its own, so one order's failure leaves the others alone;
-    this catches only what escapes a step."""
+    this catches only what escapes a step. Offers that cannot be sold go
+    first, so the hand-over's retry does not meet them."""
+    try:
+        offers.withdraw_unsellable()
+    except Exception:
+        logger.exception('Resale step withdraw unsellable failed')
     try:
         handover.reconcile(now())
     except Exception:

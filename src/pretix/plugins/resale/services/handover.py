@@ -22,7 +22,11 @@
 resale products, or is cancelled and refunded when none is left.
 
 Each resale ticket of the order takes the oldest offer of its product that
-can still be sold. The seller's ticket is blocked, its price set to zero and
+can still be sold. An offer it meets whose ticket cannot (blocked, cancelled,
+checked in, its order not paid, its price changed) is withdrawn after the
+commit, whatever became of the hand-over; a ticket another change holds at
+that moment is not taken for gone: the order stays paid for `reconcile`.
+The seller's ticket is blocked, its price set to zero and
 the resale charge stored with the offer added as a fee, through
 `OrderChangeManager`, and the offer is sold to the buyer's ticket.
 
@@ -98,6 +102,15 @@ class _Gone(Exception):
     """A resale ticket of the order finds no offer left."""
 
 
+class _Busy(Exception):
+    """The only offers left are of tickets another change holds right now."""
+
+
+# What `_lock_offer` finds instead of an offer it can sell.
+_TICKET_HELD = object()
+_UNSELLABLE = object()
+
+
 class _SaleChange(OrderChangeManager):
     """The change of the seller's order. It blocks a ticket, zeroes its
     price and adds a fee, which grows no quota and no seat, so the only lock
@@ -154,7 +167,9 @@ def _candidates(position, buyer):
 
 def _lock_offer(pk):
     """The offer with the seller's ticket and order, all locked, when it
-    can still be sold; else None.
+    can still be sold; else _TICKET_HELD while another change holds the
+    ticket, _UNSELLABLE when the ticket cannot be sold, or None for an offer
+    no longer open.
 
     The ticket is locked before the order and skipped while held: a scan
     holds the ticket, then the order (it touches it) and then waits on the
@@ -168,11 +183,13 @@ def _lock_offer(pk):
     if offer is None:
         return None
     seller = OrderPosition.all.select_for_update(of=OF_SELF, skip_locked=True).filter(pk=offer.position_id).first()
-    if seller is None or not _sellable(seller):
-        return None
+    if seller is None:
+        return _TICKET_HELD
+    if not _sellable(seller):
+        return _UNSELLABLE
     seller_order = Order.objects.select_for_update(of=OF_SELF).select_related('event').get(pk=seller.order_id)
-    if seller_order.status != Order.STATUS_PAID:
-        return None
+    if seller_order.status != Order.STATUS_PAID or offers.price_changed(offer, seller.price):
+        return _UNSELLABLE
     return offer, seller_order, seller
 
 
@@ -226,30 +243,37 @@ def _drop_from_alert(buyer, items):
             alert.delete()
 
 
-def _hand_over_ticket(position, buyer, passed_over):
+def _hand_over_ticket(position, buyer, passed_over, unsellable):
     """Sells the buyer's ticket the oldest offer it can take. An offer whose
     locks or sale fail, in its own savepoint, is passed over and added to
-    `passed_over` as (offer, seller's order, error): the failure is raised
-    when no later offer is sold, _Gone when there was no offer."""
-    error = None
+    `passed_over` as (offer, seller's order, error); one whose ticket cannot
+    be sold is added to `unsellable`. When no later offer is sold, the
+    failure is raised, else _Busy when a ticket was only held, else _Gone."""
+    error, held = None, False
     for pk, seller_order_pk in _candidates(position, buyer):
         try:
             with transaction.atomic():
                 found = _lock_offer(pk)
-                if found is not None:
+                if isinstance(found, tuple):
                     _sell(*found, position, buyer)
-            if found is not None:
+            if isinstance(found, tuple):
                 return
+            if found is _TICKET_HELD:
+                held = True
+            elif found is _UNSELLABLE:
+                unsellable.append(pk)
         except Exception as e:
             logger.warning('Resale offer %s could not be sold, trying the next', pk, exc_info=e)
             passed_over.append((pk, seller_order_pk, e))
             error = error or e
     if error is not None:
         raise error
+    if held:
+        raise _Busy()
     raise _Gone()
 
 
-def _take_offers(order, passed_over):
+def _take_offers(order, passed_over, unsellable):
     """The hand-over's work, in its savepoint. Raises _Gone when a resale
     ticket finds no offer left."""
     if not _resale_positions(order):
@@ -265,7 +289,7 @@ def _take_offers(order, passed_over):
     if not todo:
         return
     for position in todo:
-        _hand_over_ticket(position, buyer, passed_over)
+        _hand_over_ticket(position, buyer, passed_over, unsellable)
     for item in items.values():
         offers.sync_quota(item, lock=False)
     _drop_from_alert(buyer, {p.item for p in todo})
@@ -328,18 +352,29 @@ def hand_over(order):
     logged on the order and notifies the organiser; an offer passed over
     because its sale failed is logged on its seller's order. When a ticket
     finds no offer left, nothing is handed over, and after the commit the
-    whole order is cancelled and refunded."""
-    passed_over = []
+    whole order is cancelled and refunded; when it finds only tickets held by
+    another change, nothing is handed over and `reconcile` tries again.
+    Offers met whose ticket cannot be sold are withdrawn after the commit,
+    out of reach of the rollback."""
+    passed_over, unsellable = [], []
+    gone = False
     try:
         if order.sales_channel.identifier != RESALE_CHANNEL:
             return
         with scope(organizer=order.event.organizer):
             try:
                 with transaction.atomic():
-                    _take_offers(order, passed_over)
+                    _take_offers(order, passed_over, unsellable)
             except _Gone:
-                # A function, not a partial: Django names a robust callback
+                gone = True
+            except _Busy:
+                logger.info('Resale order %s waits: the tickets on offer are being changed', order.pk)
+            finally:
+                # Functions, not partials: Django names a robust callback
                 # that fails by its __qualname__.
+                if unsellable:
+                    transaction.on_commit(lambda: offers.withdraw_unsellable(unsellable), robust=True)
+            if gone:
                 order_pk = order.pk
                 transaction.on_commit(lambda: _gone(order_pk), robust=True)
     except Exception as e:
@@ -450,11 +485,11 @@ def _resale_events():
 
 def reconcile(now_dt):
     """Retries the hand-over of every paid resale ticket that is no offer's
-    buyer's ticket: a failed hand-over, or a process that died before the
-    "gone" cancel. Also refunds a "gone" order the process died before
-    refunding, once its `…gone` entry is older than `REFUND_MARGIN` before
-    `now_dt`, the periodic run's time. Returns the number of orders
-    retried."""
+    buyer's ticket: a failed hand-over, one that met only tickets held by
+    another change, or a process that died before the "gone" cancel. Also
+    refunds a "gone" order the process died before refunding, once its
+    `…gone` entry is older than `REFUND_MARGIN` before `now_dt`, the periodic
+    run's time. Returns the number of orders retried."""
     retried = 0
     with scopes_disabled():
         for event in _resale_events():

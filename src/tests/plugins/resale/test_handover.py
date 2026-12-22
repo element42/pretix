@@ -30,7 +30,7 @@ from decimal import Decimal
 import pytest
 from django.conf import settings as django_settings
 from django.core import mail as djmail
-from django.db import connection
+from django.db import connection, transaction
 from django.utils.timezone import now
 from django_scopes import scope, scopes_disabled
 
@@ -238,14 +238,15 @@ def test_order_paid_twice_hands_over_once(event, ticket, resale_item):
 
 
 @pytest.mark.django_db
-def test_checked_in_offer_is_not_handed_over(event, ticket, resale_item):
+def test_checked_in_offer_is_not_handed_over(event, ticket, resale_item, django_capture_on_commit_callbacks):
     oldest = seller_ticket(event, ticket, 'SELL1')
     newer = seller_ticket(event, ticket, 'SELL2')
     clist = event.checkin_lists.create(name='Door', all_products=True)
     # A check-in whose withdraw has not happened (yet).
     seller_position(oldest).checkins.create(list=clist)
-    pay(buyer_order(event, resale_item))
-    assert reload(oldest).state == ResaleOffer.STATE_OFFERED
+    with django_capture_on_commit_callbacks(execute=True):
+        pay(buyer_order(event, resale_item))
+    assert reload(oldest).state == ResaleOffer.STATE_WITHDRAWN
     assert not seller_position(oldest).blocked
     assert reload(newer).state == ResaleOffer.STATE_SOLD
 
@@ -611,8 +612,9 @@ def test_race_two_paid_orders_for_one_offer_hand_over_once(event, ticket, resale
 @pytest.mark.django_db(transaction=True)
 def test_race_checkin_during_hand_over_leaves_one_valid_ticket(event, ticket, resale_item, monkeypatch):
     """The seller's ticket is scanned while a buyer pays: the scan holds the
-    ticket's row, so the hand-over skips it rather than wait, finds no other
-    offer and cancels the buyer. The seller's ticket is the one valid one."""
+    ticket's row, so the hand-over skips it rather than wait, and leaves the
+    paid order to the periodic run, which finds the offer withdrawn and
+    cancels the buyer. The seller's ticket is the one valid one."""
     needs_postgres()
     o = seller_ticket(event, ticket)
     buyer = buyer_order(event, resale_item)
@@ -648,8 +650,46 @@ def test_race_checkin_during_hand_over_leaves_one_valid_ticket(event, ticket, re
         assert seller.checkins.count() == 1
         assert not seller.blocked
         assert ResaleOffer.objects.get(pk=o.pk).state == ResaleOffer.STATE_WITHDRAWN
+        assert Order.objects.get(pk=buyer.pk).status == Order.STATUS_PAID
+        assert reconcile(now()) == 1
         assert Order.objects.get(pk=buyer.pk).status == Order.STATUS_CANCELED
+        # Really gone: nothing is left to retry.
+        assert reconcile(now()) == 0
         assert resale_quota(resale_item).size == 0
+
+
+@pytest.mark.django_db(transaction=True)
+def test_race_a_momentarily_locked_ticket_is_sold_by_the_next_run(event, ticket, resale_item):
+    """Another change holds the seller's ticket's row while a buyer pays (no
+    check-in: the ticket stays free). The buyer is not told it is gone: the
+    order stays paid, nothing is reported, and the next run sells the ticket."""
+    needs_postgres()
+    o = seller_ticket(event, ticket)
+    buyer = buyer_order(event, resale_item)
+    holding, paid = threading.Event(), threading.Event()
+
+    def hold():
+        with transaction.atomic():
+            OrderPosition.all.select_for_update(of=('self',)).get(pk=o.position_id)
+            holding.set()
+            assert paid.wait(20)
+
+    def pay_buyer():
+        try:
+            pay(Order.objects.get(pk=buyer.pk))
+        finally:
+            paid.set()
+
+    assert run_threads((hold, None), (pay_buyer, holding)) == []
+    with scopes_disabled():
+        buyer = Order.objects.get(pk=buyer.pk)
+        assert buyer.status == Order.STATUS_PAID
+        assert not buyer.refunds.exists()
+        assert not logged(buyer, 'handover_failed').exists()
+        assert ResaleOffer.objects.get(pk=o.pk).state == ResaleOffer.STATE_OFFERED
+        assert reconcile(now()) == 1
+        assert ResaleOffer.objects.get(pk=o.pk).buyer_position.order_id == buyer.pk
+        assert reconcile(now()) == 0
 
 
 # The seller's order, locked
@@ -676,7 +716,9 @@ def test_seller_order_cancelled_during_the_hand_over_is_not_sold(event, ticket, 
     order = buyer_order(event, resale_item)
     with django_capture_on_commit_callbacks(execute=True):
         pay(order)
-    assert reload(o).state == ResaleOffer.STATE_OFFERED
+    # Without another offer the rollback undoes this test's cancel too, so
+    # the offer can be sold again.
+    assert reload(o).state == (ResaleOffer.STATE_WITHDRAWN if other_offer else ResaleOffer.STATE_OFFERED)
     assert not seller_position(o).blocked
     assert not seller_position(o).order.fees.exists()
     order = reload(order)
@@ -688,22 +730,70 @@ def test_seller_order_cancelled_during_the_hand_over_is_not_sold(event, ticket, 
         assert logged(order, 'gone').count() == 1
 
 
-@pytest.mark.django_db
-@pytest.mark.parametrize('condition', ['not paid', 'cancelled', 'blocked'])
-def test_unsellable_oldest_offer_is_passed_over(event, ticket, resale_item, condition):
-    oldest = seller_ticket(event, ticket, 'SELL1')
-    newer = seller_ticket(event, ticket, 'SELL2')
-    pos = seller_position(oldest)
-    # Through update(), past the receivers that would withdraw the offer.
-    if condition == 'not paid':
+UNSELLABLE = ['not_paid', 'cancelled', 'blocked', 'checked_in', 'price_changed']
+
+
+def make_unsellable(o, condition):
+    """Through update(), past the receivers that would withdraw the offer."""
+    pos = seller_position(o)
+    if condition == 'not_paid':
         Order.objects.filter(pk=pos.order_id).update(status=Order.STATUS_PENDING)
     elif condition == 'cancelled':
         OrderPosition.all.filter(pk=pos.pk).update(canceled=True)
-    else:
+    elif condition == 'blocked':
         OrderPosition.all.filter(pk=pos.pk).update(blocked=['admin'])
-    pay(buyer_order(event, resale_item))
-    assert reload(oldest).state == ResaleOffer.STATE_OFFERED
+    elif condition == 'checked_in':
+        pos.checkins.create(list=o.event.checkin_lists.create(name='Door', all_products=True))
+    else:
+        OrderPosition.all.filter(pk=pos.pk).update(price=Decimal('10.00'))
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('condition', UNSELLABLE)
+def test_unsellable_oldest_offer_is_passed_over(event, ticket, resale_item, condition,
+                                                django_capture_on_commit_callbacks):
+    oldest = seller_ticket(event, ticket, 'SELL1')
+    newer = seller_ticket(event, ticket, 'SELL2')
+    make_unsellable(oldest, condition)
+    with django_capture_on_commit_callbacks(execute=True):
+        pay(buyer_order(event, resale_item))
+    assert reload(oldest).state == ResaleOffer.STATE_WITHDRAWN
     assert reload(newer).state == ResaleOffer.STATE_SOLD
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('condition', UNSELLABLE)
+def test_unsellable_last_offer_is_withdrawn_though_the_hand_over_rolls_back(
+        event, ticket, resale_item, condition, django_capture_on_commit_callbacks):
+    """Only one buyer is charged for a ticket that cannot be sold: the "gone"
+    rollback leaves the offer's withdrawal standing."""
+    o = seller_ticket(event, ticket)
+    make_unsellable(o, condition)
+    order = buyer_order(event, resale_item)
+    djmail.outbox = []
+    with django_capture_on_commit_callbacks(execute=True):
+        pay(order)
+    assert reload(order).status == Order.STATUS_CANCELED
+    assert reload(o).state == ResaleOffer.STATE_WITHDRAWN
+    assert resale_quota(resale_item).size == 0
+    entry = logged(seller_position(o).order, 'withdrawn').get()
+    assert entry.parsed_data['reason'] == condition
+    assert entry.parsed_data['forced'] is True
+    assert not [m for m in djmail.outbox if m.to == ['seller@example.org']]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('condition', UNSELLABLE)
+def test_periodic_run_withdraws_an_offer_that_cannot_be_sold(event, ticket, resale_item, condition):
+    o = seller_ticket(event, ticket, 'SELL1')
+    kept = seller_ticket(event, ticket, 'SELL2')
+    make_unsellable(o, condition)
+    periodic_task.send(sender=None)
+    periodic_task.send(sender=None)
+    assert reload(o).state == ResaleOffer.STATE_WITHDRAWN
+    assert reload(kept).state == ResaleOffer.STATE_OFFERED
+    assert resale_quota(resale_item).size == 1
+    assert logged(seller_position(o).order, 'withdrawn').count() == 1
 
 
 @pytest.mark.django_db

@@ -333,6 +333,44 @@ def test_cancelling_the_position_by_order_change_withdraws(event, ticket, resale
     assert resale_quota(resale_item).size == 1
 
 
+def add_a_locker(event, ocm, position):
+    locker = event.items.create(name='Locker', default_price=Decimal('5.00'), admission=False)
+    event.quotas.create(name='Lockers', size=10).items.add(locker)
+    ocm.add_position(locker, None, Decimal('5.00'))
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('change,reason', [
+    (lambda event, ocm, position: ocm.add_block(position, 'admin'), 'blocked'),
+    (add_a_locker, 'not_paid'),
+    (lambda event, ocm, position: ocm.change_price(position, Decimal('10.00')), 'price_changed'),
+])
+def test_a_change_that_leaves_the_ticket_unsellable_withdraws(event, position, resale_item, change, reason):
+    """A block, an order back to pending and a new price of the ticket."""
+    position.order.payments.create(provider='manual', amount=Decimal('19.50'), state='confirmed')
+    o = offer(position)
+    ocm = OrderChangeManager(reload(position.order), notify=False)
+    change(event, ocm, reload(position))
+    ocm.commit()
+    assert reload(o).state == ResaleOffer.STATE_WITHDRAWN
+    assert resale_quota(resale_item).size == 0
+    entry = position.order.all_logentries().get(action_type='pretix.plugins.resale.withdrawn')
+    assert entry.parsed_data['reason'] == reason
+
+
+@pytest.mark.django_db
+def test_a_change_beside_the_offered_ticket_leaves_the_offer(event, ticket, resale_item):
+    order = make_order(event, ticket, prices=(Decimal('19.50'), Decimal('19.50')))
+    order.payments.create(provider='manual', amount=order.total, state='confirmed')
+    first, second = order.positions.all()
+    o = offer(first)
+    event.settings.resale_charge = Decimal('3.00')
+    ocm = OrderChangeManager(reload(order), notify=False)
+    ocm.change_price(second, Decimal('10.00'))
+    ocm.commit()
+    assert reload(o).state == ResaleOffer.STATE_OFFERED
+
+
 @pytest.fixture
 def sold(event, position, resale_item):
     """The seller's ticket sold to a paid buyer's order, as the hand-over
