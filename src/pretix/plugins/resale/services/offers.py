@@ -47,7 +47,7 @@ from django.utils.translation import gettext_lazy as _
 from django_scopes import scopes_disabled
 
 from pretix.base.i18n import language
-from pretix.base.models import Event, Order, OrderPosition
+from pretix.base.models import Event, LogEntry, Order, OrderPosition
 from pretix.base.reldate import RelativeDateWrapper
 from pretix.base.services.locking import lock_objects
 from pretix.base.services.mail import mail
@@ -85,7 +85,8 @@ HANDED_OVER = (
 # Offers the periodic steps still have work for.
 UNSETTLED = (ResaleOffer.STATE_OFFERED, ResaleOffer.STATE_SOLD, ResaleOffer.STATE_REFUNDING)
 
-# A ticket whose offer mailed the alerts mails none again within this time.
+# A ticket whose offer mailed a resale product's alerts mails them no second
+# time within this time.
 ALERT_PAUSE = timedelta(hours=24)
 
 CANNOT_OFFER = _('This ticket cannot be offered for resale.')
@@ -198,6 +199,22 @@ def can_offer(position, now_dt=None, *, latest_offer=_UNKNOWN):
     )
 
 
+def _entries(event_id, action_type, since=None, **ids):
+    """The data of the event's log entries of the type that hold the given
+    IDs. Not asked of one order: a ticket split off to a new order leaves its
+    entries on the old one."""
+    entries = LogEntry.objects.filter(event_id=event_id, action_type=action_type)
+    if since is not None:
+        entries = entries.filter(datetime__gt=since)
+    for key, pk in ids.items():
+        # The data is JSON text, so this only narrows (1 also finds 12).
+        entries = entries.filter(data__contains='"%s": %d' % (key, pk))
+    return [
+        data for data in (entry.parsed_data for entry in entries)
+        if all(data.get(key) == pk for key, pk in ids.items())
+    ]
+
+
 def _ticket_data(position):
     """What an offer rests on, kept in its log entry: the refund is made from
     the price, the resale product from the product."""
@@ -208,14 +225,11 @@ def ticket_changed(offer, position):
     """'product_changed' or 'price_changed' when `position`, the offer's
     ticket as it is now, differs from the one offered (`_ticket_data`), else
     None. An entry without that data is not compared."""
-    for entry in offer.position.order.all_logentries().filter(action_type=OFFERED):
-        data = entry.parsed_data
-        if data.get('offer') == offer.pk:
-            if 'item' in data and (data['item'], data['variation']) != (position.item_id, position.variation_id):
-                return 'product_changed'
-            if 'price' in data and Decimal(data['price']) != position.price:
-                return 'price_changed'
-            return None
+    for data in _entries(offer.event_id, OFFERED, offer=offer.pk):
+        if 'item' in data and (data['item'], data['variation']) != (position.item_id, position.variation_id):
+            return 'product_changed'
+        if 'price' in data and Decimal(data['price']) != position.price:
+            return 'price_changed'
     return None
 
 
@@ -482,16 +496,16 @@ def send_alert_mail(alert, mail_texts, items):
     return mail(alert.email, subject, text, context, event=event, locale=alert.locale, sensitive=True)
 
 
-def _mark_alerted(order_id, position_id):
-    """Logs that the ticket's offer mails the alerts now. False, and nothing
-    logged, when one did within `ALERT_PAUSE`. Under the order's lock, so of
-    tasks queued up for one ticket only the first mails."""
+def _mark_alerted(order_id, position_id, item_id):
+    """Logs that the ticket's offer mails the resale product's alerts now.
+    False, and nothing logged, when one did within `ALERT_PAUSE`. Under the
+    order's lock, so of tasks queued up for one ticket only the first mails."""
+    ids = {'position': position_id, 'resale_item': item_id}
     with transaction.atomic():
         order = Order.objects.select_for_update().get(pk=order_id)
-        recent = order.all_logentries().filter(action_type=ALERTED, datetime__gt=now() - ALERT_PAUSE)
-        if any(entry.parsed_data.get('position') == position_id for entry in recent):
+        if _entries(order.event_id, ALERTED, since=now() - ALERT_PAUSE, **ids):
             return False
-        order.log_action(ALERTED, data={'position': position_id})
+        order.log_action(ALERTED, data=ids)
         return True
 
 
@@ -500,8 +514,8 @@ def notify_alerts(event, item_id, order_id, position_id=None):
     """Emails the alerts that cover the resale product just offered, in each
     alert's language, but not the address of the order that offered it. Alerts
     left with no products (a deleted resale product) are deleted. Sends nothing
-    outside the resale page's window, nor for a ticket that mailed the alerts
-    within `ALERT_PAUSE`: offering and withdrawing in turns must not mail them
+    outside the resale page's window, nor for a ticket that mailed the
+    product's alerts within `ALERT_PAUSE`: offering and withdrawing in turns must not mail them
     each time."""
     ResaleAlert.objects.filter(event=event).annotate(n=Count('items')).filter(n=0).delete()
     if not page_open(event):
@@ -513,7 +527,7 @@ def notify_alerts(event, item_id, order_id, position_id=None):
         alert for alert in ResaleAlert.objects.filter(event=event, items__pk=item_id).select_related('event')
         if alert.email != seller
     ]
-    if not alerts or (position_id is not None and not _mark_alerted(order_id, position_id)):
+    if not alerts or (position_id is not None and not _mark_alerted(order_id, position_id, item_id)):
         return
     for alert in alerts:
         send_alert_mail(alert, MAIL_ALERT, [item])

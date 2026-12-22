@@ -283,7 +283,7 @@ late payments, the shop cart in another sales channel, the order page's
   plugin was unticked, until nothing is left to settle.
 - **Alerts:** a visitor leaves an email address for the tickets they want
   and gets an email, at the same time as everyone else, when one is offered,
-  at most once in 24 hours for the same ticket; each email carries a link
+  at most once in 24 hours for one ticket and product; each email has a link
   that stops them. They are deleted once the resale window and the event have
   ended. A honeypot, a time stamp and a
   rate limit guard the form. Plugins add fields to it (`alert_form_fields`)

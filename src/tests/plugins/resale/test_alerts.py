@@ -270,6 +270,22 @@ def test_offers_withdrawn_before_the_worker_ran_mail_once(event, beats, django_c
 
 
 @pytest.mark.django_db
+def test_a_ticket_offered_as_another_product_alerts_those_waiting_for_it(event, two,
+                                                                         django_capture_on_commit_callbacks):
+    (beats_ticket, beats_item), (bass_ticket, bass_item) = two
+    alert(event, 'beats@example.org', [beats_item])
+    alert(event, 'bass@example.org', [bass_item])
+    position = make_offer(event, beats_ticket)
+    for ticket in (beats_ticket, bass_ticket, beats_ticket, bass_ticket):
+        OrderPosition.objects.filter(pk=position.pk).update(item=ticket)
+        with django_capture_on_commit_callbacks(execute=True):
+            withdraw(offer(OrderPosition.objects.get(pk=position.pk)))
+    # Each product's alerts once: the pause holds per product.
+    assert len(mails_to('beats@example.org')) == 1
+    assert len(mails_to('bass@example.org')) == 1
+
+
+@pytest.mark.django_db
 def test_an_offer_nobody_waited_for_starts_no_pause(event, beats, django_capture_on_commit_callbacks):
     ticket, item = beats
     alert(event, 'seller@example.org', [item])

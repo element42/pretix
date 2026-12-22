@@ -421,6 +421,36 @@ def test_a_change_that_leaves_the_ticket_unsellable_withdraws(event, ticket, res
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize('change,reason', [
+    (lambda event, ocm, position: ocm.change_price(position, Decimal('10.00')), 'price_changed'),
+    (to_another_product, 'product_changed'),
+])
+def test_a_ticket_split_to_its_own_order_is_still_guarded(event, ticket, resale_item, change, reason):
+    """The offer's log entry stays on the order the ticket was offered from."""
+    order = make_order(event, ticket, prices=(Decimal('19.50'), Decimal('19.50')))
+    order.payments.create(provider='manual', amount=order.total, state='confirmed')
+    # An earlier offer of the ticket has an entry of its own.
+    earlier = offer(order.positions.first())
+    withdraw(earlier)
+    o = offer(order.positions.first())
+    ocm = OrderChangeManager(reload(order), notify=False)
+    ocm.split(OrderPosition.objects.get(pk=o.position_id))
+    ocm.commit()
+    position = OrderPosition.objects.get(pk=o.position_id)
+    assert position.order != order
+    assert reload(o).state == ResaleOffer.STATE_OFFERED
+    offers.withdraw_unsellable()
+    assert reload(o).state == ResaleOffer.STATE_OFFERED
+
+    ocm = OrderChangeManager(position.order, notify=False)
+    change(event, ocm, position)
+    ocm.commit()
+    assert reload(o).state == ResaleOffer.STATE_WITHDRAWN
+    entry = position.order.all_logentries().get(action_type='pretix.plugins.resale.withdrawn')
+    assert entry.parsed_data['reason'] == reason
+
+
+@pytest.mark.django_db
 def test_a_change_beside_the_offered_ticket_leaves_the_offer(event, ticket, resale_item):
     order = make_order(event, ticket, prices=(Decimal('19.50'), Decimal('19.50')))
     order.payments.create(provider='manual', amount=order.total, state='confirmed')
