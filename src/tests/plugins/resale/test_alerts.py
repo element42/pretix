@@ -37,8 +37,10 @@ from pretix.plugins.resale import (
     forms as resale_forms, signals as resale_signals, views,
 )
 from pretix.plugins.resale.channels import ensure_channel
-from pretix.plugins.resale.models import ResaleAlert
-from pretix.plugins.resale.services.offers import notify_alerts, offer
+from pretix.plugins.resale.models import ResaleAlert, ResaleOffer
+from pretix.plugins.resale.services.offers import (
+    notify_alerts, offer, withdraw,
+)
 
 PLUGINS = 'pretix.plugins.resale,pretix.plugins.banktransfer'
 PAGE = '/dummy/dummy/resale/'
@@ -229,6 +231,26 @@ def test_seller_is_not_alerted_about_their_own_offer(event, beats, django_captur
     run_offer(event, ticket, django_capture_on_commit_callbacks, email='Seller@Example.org')
     assert [m for m in mails_to('seller@example.org') if 'A ticket for' in m.subject] == []
     assert len(mails_to('other@example.org')) == 1
+
+
+@pytest.mark.django_db
+def test_offering_a_ticket_again_within_a_day_alerts_nobody(event, beats, django_capture_on_commit_callbacks):
+    ticket, item = beats
+    alert(event, 'ann@example.org', [item])
+    position = make_offer(event, ticket)
+    for _n in range(3):
+        with django_capture_on_commit_callbacks(execute=True):
+            o = offer(position)
+        withdraw(o)
+    assert len(mails_to('ann@example.org')) == 1
+    # Another ticket is news, and so is this one a day later.
+    with django_capture_on_commit_callbacks(execute=True):
+        offer(make_offer(event, ticket, code='SELL2'))
+    assert len(mails_to('ann@example.org')) == 2
+    ResaleOffer.objects.filter(position=position).update(created=now() - timedelta(hours=25))
+    with django_capture_on_commit_callbacks(execute=True):
+        offer(position)
+    assert len(mails_to('ann@example.org')) == 3
 
 
 @pytest.mark.django_db

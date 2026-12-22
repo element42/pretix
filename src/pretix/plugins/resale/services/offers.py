@@ -36,7 +36,7 @@ changes a position to a resale product while that order's ticket is being
 offered; PostgreSQL then ends one with a deadlock error rather than hanging,
 and the admin or the seller tries again."""
 import logging
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 from decimal import Decimal
 
 from django.db import connection, transaction
@@ -82,6 +82,9 @@ HANDED_OVER = (
 
 # Offers the periodic steps still have work for.
 UNSETTLED = (ResaleOffer.STATE_OFFERED, ResaleOffer.STATE_SOLD, ResaleOffer.STATE_REFUNDING)
+
+# A ticket offered again within this time mails no alerts.
+ALERT_PAUSE = timedelta(hours=24)
 
 CANNOT_OFFER = _('This ticket cannot be offered for resale.')
 NOT_OFFERED = _('This ticket is not offered for resale.')
@@ -322,7 +325,9 @@ def _log_data(offer, **extra):
 def offer(position, *, user=None, auth=None):
     """Offers the ticket for resale: its refund is its price minus the
     resale charge, the resale product's quota grows by one, and the seller
-    gets the "offered" email. Raises OrderError when `can_offer` is false."""
+    gets the "offered" email. The alerts hear of it, unless the ticket was
+    offered before within `ALERT_PAUSE`: offering and withdrawing in turns
+    must not mail them each time. Raises OrderError when `can_offer` is false."""
     resale_item = resale_item_for(position)
     if resale_item is None:
         raise OrderError(CANNOT_OFFER)
@@ -339,6 +344,7 @@ def offer(position, *, user=None, auth=None):
         if not can_offer(position):
             raise OrderError(CANNOT_OFFER)
         event = position.order.event
+        announced = ResaleOffer.objects.filter(position=position, created__gt=now() - ALERT_PAUSE).exists()
         new = ResaleOffer.objects.create(
             event=event, position=position, resale_item=resale_item,
             refund_amount=position.price - event.settings.resale_charge,
@@ -346,10 +352,11 @@ def offer(position, *, user=None, auth=None):
         _resize(resale_item, quotas)
         position.order.log_action(OFFERED, data=_log_data(new, price=str(position.price)), user=user, auth=auth)
         _send(new, MAIL_OFFERED)
-        event_id, item_id, order_id = event.pk, resale_item.pk, position.order_id
-        transaction.on_commit(lambda: notify_alerts.apply_async(
-            args=(event_id, item_id, order_id),
-        ))
+        if not announced:
+            event_id, item_id, order_id = event.pk, resale_item.pk, position.order_id
+            transaction.on_commit(lambda: notify_alerts.apply_async(
+                args=(event_id, item_id, order_id),
+            ))
     return new
 
 
