@@ -731,7 +731,7 @@ def test_seller_order_cancelled_during_the_hand_over_is_not_sold(event, ticket, 
         assert logged(order, 'gone').count() == 1
 
 
-UNSELLABLE = ['not_paid', 'cancelled', 'blocked', 'checked_in', 'price_changed']
+UNSELLABLE = ['not_paid', 'cancelled', 'blocked', 'checked_in', 'price_changed', 'product_changed']
 
 
 def make_unsellable(o, condition):
@@ -745,6 +745,9 @@ def make_unsellable(o, condition):
         OrderPosition.all.filter(pk=pos.pk).update(blocked=['admin'])
     elif condition == 'checked_in':
         pos.checkins.create(list=o.event.checkin_lists.create(name='Door', all_products=True))
+    elif condition == 'product_changed':
+        other = o.event.items.create(name='Bites & Beats', default_price=Decimal('19.50'), admission=True)
+        OrderPosition.all.filter(pk=pos.pk).update(item=other)
     else:
         OrderPosition.all.filter(pk=pos.pk).update(price=Decimal('10.00'))
 
@@ -780,7 +783,9 @@ def test_unsellable_last_offer_is_withdrawn_though_the_hand_over_rolls_back(
     entry = logged(seller_position(o).order, 'withdrawn').get()
     assert entry.parsed_data['reason'] == condition
     assert entry.parsed_data['forced'] is True
-    assert not [m for m in djmail.outbox if m.to == ['seller@example.org']]
+    # The seller hears of it while the ticket stays theirs to use.
+    told = [m for m in djmail.outbox if m.to == ['seller@example.org']]
+    assert len(told) == (1 if condition in ('not_paid', 'price_changed', 'product_changed') else 0)
 
 
 @pytest.mark.django_db

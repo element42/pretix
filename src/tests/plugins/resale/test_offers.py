@@ -49,6 +49,7 @@ from pretix.plugins.resale.services import offers
 from pretix.plugins.resale.services.offers import (
     BLOCK_SOLD, can_offer, offer, sync_quota, withdraw,
 )
+from pretix.plugins.resale.settings import resale_map
 
 PLUGIN = 'pretix.plugins.resale'
 BUSY = 'Someone is buying this ticket right now, so the offer cannot be withdrawn.'
@@ -368,16 +369,46 @@ def add_a_locker(event, ocm, position):
     ocm.add_position(locker, None, Decimal('5.00'))
 
 
+def block_and_add_a_locker(event, ocm, position):
+    ocm.add_block(position, 'admin')
+    add_a_locker(event, ocm, position)
+
+
+def to_another_product(event, ocm, position):
+    """At the same price, and resold as the same resale product."""
+    other = event.items.create(name='Early bird', default_price=Decimal('19.50'), admission=True)
+    event.quotas.create(name='Early', size=10).items.add(other)
+    resale = resale_map(event)[position.item_id]
+    event.settings.resale_map = json.dumps({str(position.item_id): resale, str(other.pk): resale})
+    ocm.change_item(position, other, None)
+
+
+def to_a_variation(event, ocm, position):
+    variation = position.item.variations.create(value='Balcony')
+    quota = event.quotas.create(name='Balcony', size=10)
+    quota.items.add(position.item)
+    quota.variations.add(variation)
+    ocm.change_item(position, position.item, variation)
+
+
 @pytest.mark.django_db
-@pytest.mark.parametrize('change,reason', [
-    (lambda event, ocm, position: ocm.add_block(position, 'admin'), 'blocked'),
-    (add_a_locker, 'not_paid'),
-    (lambda event, ocm, position: ocm.change_price(position, Decimal('10.00')), 'price_changed'),
+@pytest.mark.parametrize('change,reason,mailed', [
+    # The mail says the seller keeps the ticket, which a block belies.
+    (lambda event, ocm, position: ocm.add_block(position, 'admin'), 'blocked', False),
+    (block_and_add_a_locker, 'not_paid', False),
+    (lambda event, ocm, position: ocm.cancel(position), 'cancelled', False),
+    (add_a_locker, 'not_paid', True),
+    (lambda event, ocm, position: ocm.change_price(position, Decimal('10.00')), 'price_changed', True),
+    (to_another_product, 'product_changed', True),
+    (to_a_variation, 'product_changed', True),
 ])
-def test_a_change_that_leaves_the_ticket_unsellable_withdraws(event, position, resale_item, change, reason):
-    """A block, an order back to pending and a new price of the ticket."""
-    position.order.payments.create(provider='manual', amount=Decimal('19.50'), state='confirmed')
+def test_a_change_that_leaves_the_ticket_unsellable_withdraws(event, ticket, resale_item, change, reason, mailed):
+    """The seller hears of it when they keep a valid ticket."""
+    order = make_order(event, ticket, prices=(Decimal('19.50'), Decimal('19.50')))
+    order.payments.create(provider='manual', amount=order.total, state='confirmed')
+    position = order.positions.first()
     o = offer(position)
+    djmail.outbox = []
     ocm = OrderChangeManager(reload(position.order), notify=False)
     change(event, ocm, reload(position))
     ocm.commit()
@@ -385,6 +416,8 @@ def test_a_change_that_leaves_the_ticket_unsellable_withdraws(event, position, r
     assert resale_quota(resale_item).size == 0
     entry = position.order.all_logentries().get(action_type='pretix.plugins.resale.withdrawn')
     assert entry.parsed_data['reason'] == reason
+    subjects = [m.subject for m in djmail.outbox if m.to == ['seller@example.org']]
+    assert subjects == (['Your ticket for Dummy is no longer offered for resale'] if mailed else [])
 
 
 @pytest.mark.django_db

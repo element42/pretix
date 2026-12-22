@@ -197,21 +197,25 @@ def can_offer(position, now_dt=None, *, latest_offer=_UNKNOWN):
     )
 
 
-def _offered_price(offer):
-    """The ticket's price when it was offered, from the offer's log entry,
-    or None for an entry without one."""
+def _ticket_data(position):
+    """What an offer rests on, kept in its log entry: the refund is made from
+    the price, the resale product from the product."""
+    return {'price': str(position.price), 'item': position.item_id, 'variation': position.variation_id}
+
+
+def ticket_changed(offer, position):
+    """'product_changed' or 'price_changed' when `position`, the offer's
+    ticket as it is now, differs from the one offered (`_ticket_data`), else
+    None. An entry without that data is not compared."""
     for entry in offer.position.order.all_logentries().filter(action_type=OFFERED):
         data = entry.parsed_data
         if data.get('offer') == offer.pk:
-            return Decimal(data['price']) if 'price' in data else None
+            if 'item' in data and (data['item'], data['variation']) != (position.item_id, position.variation_id):
+                return 'product_changed'
+            if 'price' in data and Decimal(data['price']) != position.price:
+                return 'price_changed'
+            return None
     return None
-
-
-def price_changed(offer, price):
-    """Whether `price`, the ticket's now, differs from the one it was offered
-    at, from which the offer's refund was made."""
-    offered = _offered_price(offer)
-    return offered is not None and offered != price
 
 
 def unsellable_reason(offer):
@@ -226,9 +230,16 @@ def unsellable_reason(offer):
         return 'blocked'
     if position.checkins.exists():
         return 'checked_in'
-    if price_changed(offer, position.price):
-        return 'price_changed'
-    return None
+    return ticket_changed(offer, position)
+
+
+def _keeps_valid_ticket(offer, reason):
+    """Whether the seller of an offer withdrawn for `reason` still holds the
+    ticket they had, as the "withdrawn" email tells them. Not one the
+    organiser blocked, nor one of an order that expired."""
+    if reason == 'not_paid' and offer.position.order.status != Order.STATUS_PENDING:
+        return False
+    return reason in ('not_paid', 'price_changed', 'product_changed') and not offer.position.blocked
 
 
 def _quotas(resale_item):
@@ -372,7 +383,7 @@ def offer(position, *, user=None, auth=None):
             refund_amount=position.price - event.settings.resale_charge,
         )
         _resize(resale_item, quotas)
-        position.order.log_action(OFFERED, data=_log_data(new, price=str(position.price)), user=user, auth=auth)
+        position.order.log_action(OFFERED, data=_log_data(new, **_ticket_data(position)), user=user, auth=auth)
         _send(new, MAIL_OFFERED)
         if not announced:
             event_id, item_id, order_id = event.pk, resale_item.pk, position.order_id
@@ -386,10 +397,12 @@ def withdraw(offer, *, forced=False, lock=True, user=None, auth=None):
     """Takes the ticket off offer and the resale product's quota down by one.
     Unless `forced`, it is refused while no place of the quota is free, as a
     buyer's cart or unpaid order holds the offer, and the seller gets the
-    "withdrawn" email. A forced withdraw (a check-in, a cancellation) sends
-    nothing, logs why the ticket cannot be sold and does nothing to an offer
-    no longer offered. Without `lock`, the caller holds the quota's lock
-    already (`lock_quotas`)."""
+    "withdrawn" email. A forced withdraw logs why the ticket cannot be sold,
+    sends that email only when a change of the order did it and the seller
+    keeps the ticket (`_keeps_valid_ticket`; not for a check-in, a
+    cancellation or a block), and does nothing to an offer no longer
+    offered. Without `lock`, the caller holds the quota's lock already
+    (`lock_quotas`)."""
     with transaction.atomic():
         quotas = lock_quota(offer.resale_item) if lock else _quotas(offer.resale_item)
         offer = ResaleOffer.objects.select_for_update().select_related(
@@ -407,10 +420,11 @@ def withdraw(offer, *, forced=False, lock=True, user=None, auth=None):
         offer.save(update_fields=['state'])
         _resize(offer.resale_item, quotas)
         data = _log_data(offer, forced=forced)
+        reason = unsellable_reason(offer) if forced else None
         if forced:
-            data['reason'] = unsellable_reason(offer)
+            data['reason'] = reason
         offer.position.order.log_action('pretix.plugins.resale.withdrawn', data=data, user=user, auth=auth)
-        if not forced:
+        if not forced or _keeps_valid_ticket(offer, reason):
             _send(offer, MAIL_WITHDRAWN)
 
 

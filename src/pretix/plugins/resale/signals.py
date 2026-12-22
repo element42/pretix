@@ -284,7 +284,7 @@ def _buyer_items(order):
 
 
 def _withdraw_and_sync(event, to_withdraw, to_sync):
-    """Takes the offers off offer without an email and resizes the quotas,
+    """Withdraws the offers (`offers.withdraw`, forced) and resizes the quotas,
     under one lock on the quotas of every resale product involved."""
     items = {o.resale_item_id: o.resale_item for o in to_withdraw}
     items.update((i.pk, i) for i in to_sync)
@@ -366,8 +366,8 @@ def on_order_canceled(sender, order, **kwargs):
 @receiver(order_changed, dispatch_uid='resale_order_changed')
 def on_order_changed(sender, order, **kwargs):
     """A change of the order withdraws the offers of tickets it leaves
-    unsellable (cancelled, blocked, at another price, or on an order back to
-    pending) and resizes the quotas, except the hand-over's own change of a
+    unsellable (cancelled, blocked, at another price or of another product,
+    or on an order back to pending) and resizes the quotas, except the hand-over's own change of a
     seller's order, which has done both."""
     if handover.is_own_change(order):
         return

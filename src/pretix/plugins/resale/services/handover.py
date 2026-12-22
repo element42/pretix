@@ -23,7 +23,7 @@ resale products, or is cancelled and refunded when none is left.
 
 Each resale ticket of the order takes the oldest offer of its product that
 can still be sold. An offer it meets whose ticket cannot (blocked, cancelled,
-checked in, its order not paid, its price changed) is withdrawn after the
+checked in, its order not paid, its price or product changed) is withdrawn after the
 commit, whatever became of the hand-over; a ticket another change holds at
 that moment is not taken for gone: the order stays paid for `reconcile`.
 The seller's ticket is blocked, its price set to zero and
@@ -193,7 +193,7 @@ def _lock_offer(pk):
     if not _sellable(seller):
         return _UNSELLABLE
     seller_order = Order.objects.select_for_update(of=OF_SELF).select_related('event').get(pk=seller.order_id)
-    if seller_order.status != Order.STATUS_PAID or offers.price_changed(offer, seller.price):
+    if seller_order.status != Order.STATUS_PAID or offers.ticket_changed(offer, seller):
         return _UNSELLABLE
     return offer, seller_order, seller
 
