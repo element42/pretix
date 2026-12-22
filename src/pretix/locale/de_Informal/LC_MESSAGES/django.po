@@ -41249,6 +41249,10 @@ msgid "Resale: the seller cancelled the order after the ticket was sold."
 msgstr "Weiterverkauf: Der Verkäufer hat die Bestellung storniert, nachdem das Ticket verkauft wurde."
 
 #: pretix/plugins/resale/signals.py
+msgid "Resale: the buyer's order was cancelled after the ticket was handed over."
+msgstr "Weiterverkauf: Die Bestellung des Käufers wurde storniert, nachdem das Ticket übergeben worden war."
+
+#: pretix/plugins/resale/signals.py
 msgid "Resale: the refund of the cancelled order was retried."
 msgstr "Weiterverkauf: Die Erstattung der stornierten Bestellung wurde erneut versucht."
 
@@ -41696,10 +41700,19 @@ msgid "Resale: seller's order cancelled after the sale"
 msgstr "Weiterverkauf: Bestellung des Verkäufers nach dem Verkauf storniert"
 
 #: pretix/plugins/resale/signals.py
+msgid "Resale: buyer's order cancelled after the sale"
+msgstr "Weiterverkauf: Bestellung des Käufers nach dem Verkauf storniert"
+
+#: pretix/plugins/resale/signals.py
 #, python-brace-format
 msgid "Resale: order {order.code} was cancelled after its ticket was resold"
 msgstr ""
 "Weiterverkauf: Bestellung {order.code} wurde storniert, nachdem ihr Ticket weiterverkauft worden war"
+
+#: pretix/plugins/resale/signals.py
+#, python-brace-format
+msgid "Resale: order {order.code} was cancelled after a resold ticket was handed over to it"
+msgstr "Weiterverkauf: Bestellung {order.code} wurde storniert, nachdem ihr ein weiterverkauftes Ticket übergeben worden war"
 
 #: pretix/plugins/resale/views.py
 msgid "Resale is closed."

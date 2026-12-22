@@ -443,6 +443,50 @@ def test_cancelling_the_buyers_order_shrinks_the_quota(sold, resale_item):
     assert resale_quota(resale_item).size == 0
 
 
+BUYER_CANCELLED = 'pretix.plugins.resale.buyer_cancelled_after_sale'
+
+
+@pytest.mark.django_db
+def test_buyers_order_cancelled_after_the_hand_over_is_reported_once(event, sold, position):
+    """The seller's ticket stays blocked and is refunded, so the seat stays
+    empty: the organiser hears of it, on the buyer's order."""
+    buyer_order = sold.buyer_position.order
+    cancel_order(buyer_order.pk, send_mail=False)
+    reactivate_order(reload(buyer_order), force=True)
+    cancel_order(buyer_order.pk, send_mail=False)
+    entry = buyer_order.all_logentries().get(action_type=BUYER_CANCELLED)
+    assert entry.parsed_data['offer'] == sold.pk
+    assert entry.parsed_data['seller_order'] == 'SELL1'
+    assert entry.notification_type is not None
+    assert BUYER_CANCELLED in get_all_notification_types(event)
+    assert not position.order.all_logentries().filter(action_type=BUYER_CANCELLED).exists()
+    assert reload(sold).state == ResaleOffer.STATE_SOLD
+
+
+@pytest.mark.django_db
+def test_buyers_ticket_cancelled_by_order_change_is_reported(event, ticket, sold, resale_item):
+    buyer = sold.buyer_position
+    OrderPosition.objects.create(order=buyer.order, item=ticket, price=Decimal('19.50'))
+    ocm = OrderChangeManager(reload(buyer.order), notify=False)
+    ocm.cancel(OrderPosition.objects.get(pk=buyer.pk))
+    ocm.commit()
+    assert buyer.order.all_logentries().filter(action_type=BUYER_CANCELLED).count() == 1
+
+
+@pytest.mark.django_db
+def test_a_resold_ticket_is_not_reported_as_the_buyers(event, sold, resale_item):
+    """A buyer who sold the ticket on is a seller: only the seller's notice
+    applies, as the seat has its next buyer."""
+    bought = sold.buyer_position
+    next_buyer = make_order(event, resale_item, code='BUY2').positions.get()
+    ResaleOffer.objects.create(event=event, position=bought, resale_item=resale_item, refund_amount=Decimal('17.50'),
+                               state=ResaleOffer.STATE_SOLD, buyer_position=next_buyer)
+    cancel_order(bought.order.pk, send_mail=False)
+    actions = list(bought.order.all_logentries().values_list('action_type', flat=True))
+    assert 'pretix.plugins.resale.seller_cancelled_after_sale' in actions
+    assert BUYER_CANCELLED not in actions
+
+
 @pytest.mark.django_db
 def test_reactivated_buyer_order_grows_it_back(sold, resale_item):
     buyer_order = sold.buyer_position.order

@@ -40344,6 +40344,10 @@ msgid "Resale: the seller cancelled the order after the ticket was sold."
 msgstr "Doorverkoop: de verkoper heeft de bestelling geannuleerd nadat het ticket was verkocht."
 
 #: pretix/plugins/resale/signals.py
+msgid "Resale: the buyer's order was cancelled after the ticket was handed over."
+msgstr "Doorverkoop: de bestelling van de koper is geannuleerd nadat het ticket was overgedragen."
+
+#: pretix/plugins/resale/signals.py
 msgid "Resale: the refund of the cancelled order was retried."
 msgstr "Doorverkoop: de terugbetaling van de geannuleerde bestelling is opnieuw geprobeerd."
 
@@ -40786,10 +40790,19 @@ msgid "Resale: seller's order cancelled after the sale"
 msgstr "Doorverkoop: bestelling van de verkoper geannuleerd na de verkoop"
 
 #: pretix/plugins/resale/signals.py
+msgid "Resale: buyer's order cancelled after the sale"
+msgstr "Doorverkoop: bestelling van de koper geannuleerd na de verkoop"
+
+#: pretix/plugins/resale/signals.py
 #, python-brace-format
 msgid "Resale: order {order.code} was cancelled after its ticket was resold"
 msgstr ""
 "Doorverkoop: bestelling {order.code} is geannuleerd nadat het ticket was doorverkocht"
+
+#: pretix/plugins/resale/signals.py
+#, python-brace-format
+msgid "Resale: order {order.code} was cancelled after a resold ticket was handed over to it"
+msgstr "Doorverkoop: bestelling {order.code} is geannuleerd nadat er een doorverkocht ticket aan was overgedragen"
 
 #: pretix/plugins/resale/views.py
 msgid "Resale is closed."

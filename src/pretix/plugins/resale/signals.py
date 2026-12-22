@@ -149,6 +149,8 @@ def register_resale_shredder(sender, **kwargs):
                                          'and the payment refunded.'))
 @log_entry_types.new(PLUGIN + '.seller_cancelled_after_sale',
                      _('Resale: the seller cancelled the order after the ticket was sold.'))
+@log_entry_types.new(PLUGIN + '.buyer_cancelled_after_sale',
+                     _("Resale: the buyer's order was cancelled after the ticket was handed over."))
 @log_entry_types.new(PLUGIN + '.late_payment_left', _('Resale: a late payment was left for the organiser to refund.'))
 @log_entry_types.new(PLUGIN + '.refund_retried', _('Resale: the refund of the cancelled order was retried.'))
 @log_entry_types.new(PLUGIN + '.failed', _('Resale: a step failed.'))
@@ -219,12 +221,13 @@ logger = logging.getLogger(__name__)
 
 FAILED = 'pretix.plugins.resale.failed'
 SELLER_CANCELLED_AFTER_SALE = 'pretix.plugins.resale.seller_cancelled_after_sale'
+BUYER_CANCELLED_AFTER_SALE = 'pretix.plugins.resale.buyer_cancelled_after_sale'
 
 
 @receiver(register_notification_types, dispatch_uid='resale_offer_notification_types')
 def register_offer_notifications(sender, **kwargs):
     """The organiser's notices from the offer receivers: a step that failed,
-    and a seller's order cancelled after its ticket was sold."""
+    and a seller's or a buyer's order cancelled after the ticket was sold."""
     if not _notifies(sender):
         return []
     return (
@@ -235,6 +238,10 @@ def register_offer_notifications(sender, **kwargs):
         ParametrizedOrderNotificationType(
             sender, SELLER_CANCELLED_AFTER_SALE, _("Resale: seller's order cancelled after the sale"),
             _('Resale: order {order.code} was cancelled after its ticket was resold'),
+        ),
+        ParametrizedOrderNotificationType(
+            sender, BUYER_CANCELLED_AFTER_SALE, _("Resale: buyer's order cancelled after the sale"),
+            _('Resale: order {order.code} was cancelled after a resold ticket was handed over to it'),
         ),
     )
 
@@ -291,33 +298,38 @@ def _withdraw_and_sync(event, to_withdraw, to_sync):
 
 
 def _report_cancelled_after_sale(order):
-    """A seller's ticket cancelled after it was sold frees a place in the
-    main quota while the buyer's ticket stays valid: logged once per offer on
-    the seller's order for the organiser, who is notified. The cancellation
-    stands."""
-    sold = ResaleOffer.objects.filter(
-        position__order=order, state__in=offers.HANDED_OVER,
-    ).select_related('position', 'buyer_position__order')
-    reported = None
-    for offer in sold:
-        if order.status != Order.STATUS_CANCELED and not offer.position.canceled:
-            continue
-        if reported is None:
-            reported = {
-                e.parsed_data.get('offer')
-                for e in order.all_logentries().filter(action_type=SELLER_CANCELLED_AFTER_SALE)
-            }
-        if offer.pk in reported:
-            continue
-        buyer = offer.buyer_position
-        order.log_action(SELLER_CANCELLED_AFTER_SALE, data={
-            'offer': offer.pk,
-            'position': offer.position_id,
-            'positionid': offer.position.positionid,
-            'state': offer.state,
-            'buyer_order': buyer.order.code if buyer else None,
-        })
-        reported.add(offer.pk)
+    """A ticket cancelled after its sale, logged once per offer on the
+    cancelled order for the organiser, who is notified. The cancellation
+    stands. A seller's frees a place in the main quota while the buyer's
+    ticket stays valid. A buyer's leaves the seat empty, as the seller's
+    ticket stays blocked and is still refunded; one the buyer has sold on
+    is a seller's."""
+    sold = ResaleOffer.objects.filter(state__in=offers.HANDED_OVER)
+    for action, found, ticket, other, other_key in (
+        (SELLER_CANCELLED_AFTER_SALE, sold.filter(position__order=order),
+         'position', 'buyer_position', 'buyer_order'),
+        (BUYER_CANCELLED_AFTER_SALE, sold.filter(buyer_position__order=order).exclude(
+            buyer_position__in=sold.values('position')), 'buyer_position', 'position', 'seller_order'),
+    ):
+        reported = None
+        for offer in found.select_related('position__order', 'buyer_position__order'):
+            position, other_position = getattr(offer, ticket), getattr(offer, other)
+            if order.status != Order.STATUS_CANCELED and not position.canceled:
+                continue
+            if reported is None:
+                reported = {
+                    e.parsed_data.get('offer') for e in order.all_logentries().filter(action_type=action)
+                }
+            if offer.pk in reported:
+                continue
+            order.log_action(action, data={
+                'offer': offer.pk,
+                'position': position.pk,
+                'positionid': position.positionid,
+                'state': offer.state,
+                other_key: other_position.order.code if other_position else None,
+            })
+            reported.add(offer.pk)
 
 
 @receiver(orderposition_blocked_display, dispatch_uid='resale_blocked_display')
