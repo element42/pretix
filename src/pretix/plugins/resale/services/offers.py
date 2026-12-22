@@ -147,7 +147,8 @@ _UNKNOWN = object()
 def can_offer(position, now_dt=None, *, latest_offer=_UNKNOWN):
     """Whether the ticket's holder can offer it for resale now: an admission
     ticket, not an add-on, of a type with a resale product (spec, "Who can
-    offer"). A caller that has read the ticket's latest offer passes it (or
+    offer"), of an order of the event's own mode, test or real: the page and
+    the alerts show an open offer to every visitor. A caller that has read the ticket's latest offer passes it (or
     None) as `latest_offer`, which spares the query for an open one: an open
     offer is always the ticket's latest."""
     if latest_offer is _UNKNOWN:
@@ -159,6 +160,7 @@ def can_offer(position, now_dt=None, *, latest_offer=_UNKNOWN):
     return (
         resale_open(event, now_dt) and
         order.status == Order.STATUS_PAID and
+        order.testmode == event.testmode and
         not position.canceled and
         position.addon_to_id is None and
         position.item.admission and

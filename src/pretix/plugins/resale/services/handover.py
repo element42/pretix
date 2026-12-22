@@ -155,9 +155,13 @@ def _sellable(seller):
 
 def _candidates(position, buyer):
     """The offers of the ticket's resale product, oldest first, leaving out
-    those of the buyer's own order: (offer, seller's order) IDs."""
+    those of the buyer's own order and, for a real buyer, of test orders, or
+    the reverse: (offer, seller's order) IDs."""
     return list(
-        ResaleOffer.objects.filter(resale_item_id=position.item_id, state=ResaleOffer.STATE_OFFERED)
+        ResaleOffer.objects.filter(
+            resale_item_id=position.item_id, state=ResaleOffer.STATE_OFFERED,
+            position__order__testmode=buyer.testmode,
+        )
         .exclude(position__order_id=buyer.pk)
         .order_by('created', 'pk')
         .values_list('pk', 'position__order_id')

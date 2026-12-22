@@ -927,6 +927,28 @@ def test_nothing_new_starts_with_the_plugin_unticked(event, ticket, resale_item)
     assert djmail.outbox == []
 
 
+# Test mode
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('test_buyer', [True, False])
+def test_a_hand_over_never_mixes_test_and_real_orders(event, ticket, resale_item, test_buyer,
+                                                      django_capture_on_commit_callbacks):
+    older = seller_ticket(event, ticket, 'SELL1')
+    same = seller_ticket(event, ticket, 'SELL2')
+    Order.objects.filter(pk=seller_position(older).order_id).update(testmode=not test_buyer)
+    Order.objects.filter(pk=seller_position(same).order_id).update(testmode=test_buyer)
+    orders = [buyer_order(event, resale_item, code) for code in ('BUY1', 'BUY2')]
+    Order.objects.filter(pk__in=[o.pk for o in orders]).update(testmode=test_buyer)
+    with django_capture_on_commit_callbacks(execute=True):
+        for order in orders:
+            pay(reload(order))
+    assert reload(same).buyer_position.order == orders[0]
+    assert reload(orders[1]).status == Order.STATUS_CANCELED
+    assert reload(older).state == ResaleOffer.STATE_OFFERED
+    assert not seller_position(older).blocked
+
+
 # Failures notify once
 
 

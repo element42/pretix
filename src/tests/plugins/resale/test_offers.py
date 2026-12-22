@@ -185,6 +185,19 @@ def test_cannot_offer_outside_window(event, position):
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize('event_testmode', [True, False])
+def test_offers_only_orders_of_the_events_own_mode(event, ticket, resale_item, event_testmode):
+    """The page and the alerts show every open offer to every visitor, so a
+    test ticket is not offered to real buyers, nor the reverse."""
+    event.testmode = event_testmode
+    event.save()
+    real, test = make_order(event, ticket, 'REAL1'), make_order(event, ticket, 'TEST1')
+    Order.objects.filter(pk=test.pk).update(testmode=True)
+    assert can_offer(reload(real.positions.get())) is not event_testmode
+    assert can_offer(reload(test.positions.get())) is event_testmode
+
+
+@pytest.mark.django_db
 def test_cannot_offer_twice(position):
     offer(position)
     assert not can_offer(position)
