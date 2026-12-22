@@ -41221,6 +41221,10 @@ msgid "Resale: the ticket was offered for resale."
 msgstr "Weiterverkauf: Das Ticket wurde zum Weiterverkauf angeboten."
 
 #: pretix/plugins/resale/signals.py
+msgid "Resale: the alerts were emailed about the offered ticket."
+msgstr "Weiterverkauf: Alle mit einer Benachrichtigung haben eine E-Mail über das angebotene Ticket erhalten."
+
+#: pretix/plugins/resale/signals.py
 msgid "Resale: the offer was withdrawn."
 msgstr "Weiterverkauf: Das Angebot wurde zurückgezogen."
 

@@ -38,12 +38,13 @@ from pretix.plugins.resale import (
     forms as resale_forms, signals as resale_signals, views,
 )
 from pretix.plugins.resale.channels import ensure_channel
-from pretix.plugins.resale.models import ResaleAlert, ResaleOffer
+from pretix.plugins.resale.models import ResaleAlert
 from pretix.plugins.resale.services.offers import (
     notify_alerts, offer, withdraw,
 )
 
 PLUGINS = 'pretix.plugins.resale,pretix.plugins.banktransfer'
+ALERTED = 'pretix.plugins.resale.alerted'
 PAGE = '/dummy/dummy/resale/'
 VISITOR = '93.184.216.34'
 
@@ -244,14 +245,42 @@ def test_offering_a_ticket_again_within_a_day_alerts_nobody(event, beats, django
             o = offer(position)
         withdraw(o)
     assert len(mails_to('ann@example.org')) == 1
-    # Another ticket is news, and so is this one a day later.
+    # Another ticket is news, and so is this one a day after its mailing,
+    # though it was offered silently since.
     with django_capture_on_commit_callbacks(execute=True):
         offer(make_offer(event, ticket, code='SELL2'))
     assert len(mails_to('ann@example.org')) == 2
-    ResaleOffer.objects.filter(position=position).update(created=now() - timedelta(hours=25))
+    position.order.all_logentries().filter(action_type=ALERTED).update(datetime=now() - timedelta(hours=25))
     with django_capture_on_commit_callbacks(execute=True):
         offer(position)
     assert len(mails_to('ann@example.org')) == 3
+    assert position.order.all_logentries().filter(action_type=ALERTED).count() == 2
+
+
+@pytest.mark.django_db
+def test_offers_withdrawn_before_the_worker_ran_mail_once(event, beats, django_capture_on_commit_callbacks):
+    """Queued up behind a busy worker, each offer's task looks for itself."""
+    ticket, item = beats
+    alert(event, 'ann@example.org', [item])
+    position = make_offer(event, ticket)
+    with django_capture_on_commit_callbacks(execute=True):
+        for _n in range(3):
+            withdraw(offer(position))
+    assert len(mails_to('ann@example.org')) == 1
+
+
+@pytest.mark.django_db
+def test_an_offer_nobody_waited_for_starts_no_pause(event, beats, django_capture_on_commit_callbacks):
+    ticket, item = beats
+    alert(event, 'seller@example.org', [item])
+    position = make_offer(event, ticket)
+    with django_capture_on_commit_callbacks(execute=True):
+        withdraw(offer(position))
+    assert not position.order.all_logentries().filter(action_type=ALERTED).exists()
+    alert(event, 'ann@example.org', [item])
+    with django_capture_on_commit_callbacks(execute=True):
+        offer(position)
+    assert len(mails_to('ann@example.org')) == 1
 
 
 @pytest.mark.django_db
@@ -610,7 +639,7 @@ def test_post_faster_than_three_seconds_stores_nothing(client, event, beats):
 
 @pytest.mark.django_db
 @pytest.mark.parametrize('started', [None, '', 'nonsense', 'alert:1abc:forged',
-                                     TimestampSigner(salt='other').sign('alert')])
+                                     pytest.param(TimestampSigner(salt='other').sign('alert'), id='other salt')])
 def test_post_with_a_missing_or_bad_stamp_asks_to_try_again(client, event, beats, started):
     data = {'email': 'ann@example.org', 'items': [beats[1].pk]}
     if started is not None:

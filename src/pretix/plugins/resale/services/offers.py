@@ -69,6 +69,7 @@ logger = logging.getLogger(__name__)
 
 PLUGIN = 'pretix.plugins.resale'
 OFFERED = PLUGIN + '.offered'
+ALERTED = PLUGIN + '.alerted'
 
 # The block a sold ticket carries; its holder reads "Resold".
 BLOCK_SOLD = 'resale_sold'
@@ -84,7 +85,7 @@ HANDED_OVER = (
 # Offers the periodic steps still have work for.
 UNSETTLED = (ResaleOffer.STATE_OFFERED, ResaleOffer.STATE_SOLD, ResaleOffer.STATE_REFUNDING)
 
-# A ticket offered again within this time mails no alerts.
+# A ticket whose offer mailed the alerts mails none again within this time.
 ALERT_PAUSE = timedelta(hours=24)
 
 CANNOT_OFFER = _('This ticket cannot be offered for resale.')
@@ -358,9 +359,8 @@ def _log_data(offer, **extra):
 def offer(position, *, user=None, auth=None):
     """Offers the ticket for resale: its refund is its price minus the
     resale charge, the resale product's quota grows by one, and the seller
-    gets the "offered" email. The alerts hear of it, unless the ticket was
-    offered before within `ALERT_PAUSE`: offering and withdrawing in turns
-    must not mail them each time. Raises OrderError when `can_offer` is false."""
+    gets the "offered" email. The alerts hear of it (`notify_alerts`). Raises
+    OrderError when `can_offer` is false."""
     resale_item = resale_item_for(position)
     if resale_item is None:
         raise OrderError(CANNOT_OFFER)
@@ -377,7 +377,6 @@ def offer(position, *, user=None, auth=None):
         if not can_offer(position):
             raise OrderError(CANNOT_OFFER)
         event = position.order.event
-        announced = ResaleOffer.objects.filter(position=position, created__gt=now() - ALERT_PAUSE).exists()
         new = ResaleOffer.objects.create(
             event=event, position=position, resale_item=resale_item,
             refund_amount=position.price - event.settings.resale_charge,
@@ -385,11 +384,10 @@ def offer(position, *, user=None, auth=None):
         _resize(resale_item, quotas)
         position.order.log_action(OFFERED, data=_log_data(new, **_ticket_data(position)), user=user, auth=auth)
         _send(new, MAIL_OFFERED)
-        if not announced:
-            event_id, item_id, order_id = event.pk, resale_item.pk, position.order_id
-            transaction.on_commit(lambda: notify_alerts.apply_async(
-                args=(event_id, item_id, order_id),
-            ))
+        event_id, item_id, order_id, position_id = event.pk, resale_item.pk, position.order_id, position.pk
+        transaction.on_commit(lambda: notify_alerts.apply_async(
+            args=(event_id, item_id, order_id, position_id),
+        ))
     return new
 
 
@@ -480,18 +478,38 @@ def send_alert_mail(alert, mail_texts, items):
     return mail(alert.email, subject, text, context, event=event, locale=alert.locale, sensitive=True)
 
 
+def _mark_alerted(order_id, position_id):
+    """Logs that the ticket's offer mails the alerts now. False, and nothing
+    logged, when one did within `ALERT_PAUSE`. Under the order's lock, so of
+    tasks queued up for one ticket only the first mails."""
+    with transaction.atomic():
+        order = Order.objects.select_for_update().get(pk=order_id)
+        recent = order.all_logentries().filter(action_type=ALERTED, datetime__gt=now() - ALERT_PAUSE)
+        if any(entry.parsed_data.get('position') == position_id for entry in recent):
+            return False
+        order.log_action(ALERTED, data={'position': position_id})
+        return True
+
+
 @app.task(base=EventTask)
-def notify_alerts(event, item_id, order_id):
+def notify_alerts(event, item_id, order_id, position_id=None):
     """Emails the alerts that cover the resale product just offered, in each
     alert's language, but not the address of the order that offered it. Alerts
     left with no products (a deleted resale product) are deleted. Sends nothing
-    outside the resale page's window."""
+    outside the resale page's window, nor for a ticket that mailed the alerts
+    within `ALERT_PAUSE`: offering and withdrawing in turns must not mail them
+    each time."""
     ResaleAlert.objects.filter(event=event).annotate(n=Count('items')).filter(n=0).delete()
     if not page_open(event):
         return
     seller = Order.objects.filter(pk=order_id).values_list('email', flat=True).first()
     seller = ResaleAlert.normalize_email(seller or '')
     item = event.items.filter(pk=item_id).first()
-    for alert in ResaleAlert.objects.filter(event=event, items__pk=item_id).select_related('event'):
-        if alert.email != seller:
-            send_alert_mail(alert, MAIL_ALERT, [item])
+    alerts = [
+        alert for alert in ResaleAlert.objects.filter(event=event, items__pk=item_id).select_related('event')
+        if alert.email != seller
+    ]
+    if not alerts or (position_id is not None and not _mark_alerted(order_id, position_id)):
+        return
+    for alert in alerts:
+        send_alert_mail(alert, MAIL_ALERT, [item])

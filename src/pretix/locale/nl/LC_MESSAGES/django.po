@@ -40553,6 +40553,10 @@ msgid "Resale: the ticket was offered for resale."
 msgstr "Doorverkoop: het ticket is te koop aangeboden."
 
 #: pretix/plugins/resale/signals.py
+msgid "Resale: the alerts were emailed about the offered ticket."
+msgstr "Doorverkoop: iedereen met een melding is gemaild over het aangeboden ticket."
+
+#: pretix/plugins/resale/signals.py
 msgid "Resale: the offer was withdrawn."
 msgstr "Doorverkoop: het aanbod is ingetrokken."
 

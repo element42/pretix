@@ -139,6 +139,7 @@ def register_resale_shredder(sender, **kwargs):
 
 
 @log_entry_types.new(PLUGIN + '.offered', _('Resale: the ticket was offered for resale.'))
+@log_entry_types.new(PLUGIN + '.alerted', _('Resale: the alerts were emailed about the offered ticket.'))
 @log_entry_types.new(PLUGIN + '.withdrawn', _('Resale: the offer was withdrawn.'))
 @log_entry_types.new(PLUGIN + '.sold', _('Resale: the ticket was sold.'))
 @log_entry_types.new(PLUGIN + '.bought', _('Resale: the ticket was bought through resale.'))

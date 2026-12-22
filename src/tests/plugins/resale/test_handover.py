@@ -693,6 +693,33 @@ def test_race_a_momentarily_locked_ticket_is_sold_by_the_next_run(event, ticket,
         assert reconcile(now()) == 0
 
 
+@pytest.mark.django_db(transaction=True)
+def test_race_two_offers_of_one_ticket_mail_the_alerts_once(event, ticket, resale_item, monkeypatch):
+    """Two workers take the ticket's two queued mailings at once."""
+    needs_postgres()
+    o = seller_ticket(event, ticket)
+    order_pk = seller_position(o).order_id
+    ResaleAlert.objects.create(event=event, email='a@example.org', locale='en').items.add(resale_item)
+    djmail.outbox = []
+    holding = threading.Event()
+    real = Order.log_action
+
+    def slow(self, action, *args, **kwargs):
+        entry = real(self, action, *args, **kwargs)
+        if action == offers.ALERTED:
+            holding.set()
+            time.sleep(HOLD)
+        return entry
+
+    monkeypatch.setattr(Order, 'log_action', slow)
+
+    def notify():
+        offers.notify_alerts.apply(args=(event.pk, resale_item.pk, order_pk, o.position_id), throw=True)
+
+    assert run_threads((notify, None), (notify, holding)) == []
+    assert len([m for m in djmail.outbox if m.to == ['a@example.org']]) == 1
+
+
 # The seller's order, locked
 
 @pytest.mark.django_db
