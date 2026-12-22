@@ -429,6 +429,16 @@ def withdraw_unsellable(pks=None):
                 logger.exception('Could not withdraw the resale offer %s, whose ticket cannot be sold', candidate.pk)
 
 
+def delete_ended_alerts(now_dt):
+    """Deletes the alerts of events that have ended: at their end, or, as
+    pretix reads one without an end, 24 hours after their start."""
+    with scopes_disabled():
+        ResaleAlert.objects.filter(
+            Q(event__date_to__lt=now_dt) |
+            Q(event__date_to__isnull=True, event__date_from__lt=now_dt - timedelta(hours=24))
+        ).delete()
+
+
 def send_alert_mail(alert, mail_texts, items):
     """Emails the alert's address one of the plugin's alert texts, in the
     alert's language, naming `items` (resale products), with the resale page

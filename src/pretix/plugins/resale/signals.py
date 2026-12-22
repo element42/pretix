@@ -438,6 +438,10 @@ def on_periodic_task(sender, **kwargs):
         handover.refund_late_payments(now())
     except Exception:
         logger.exception('Resale step late payments failed')
+    try:
+        offers.delete_ended_alerts(now())
+    except Exception:
+        logger.exception('Resale step delete ended alerts failed')
 
 
 @receiver(periodic_task, dispatch_uid='resale_refund_due')

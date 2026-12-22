@@ -33,6 +33,7 @@ from django.utils.timezone import now
 from django_scopes import scopes_disabled
 
 from pretix.base.models import Event, Order, OrderPosition, Organizer
+from pretix.base.signals import periodic_task
 from pretix.plugins.resale import (
     forms as resale_forms, signals as resale_signals, views,
 )
@@ -258,6 +259,35 @@ def test_notify_deletes_alerts_without_products(event, beats):
     ticket, item = beats
     alert(event, 'gone@example.org', [])
     notify_alerts.apply(args=(event.pk, item.pk, None))
+    assert not ResaleAlert.objects.exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('plugins', [PLUGINS, 'pretix.plugins.banktransfer'])
+def test_periodic_run_deletes_the_alerts_of_an_ended_event(event, beats, plugins):
+    alert(event, 'ann@example.org', [beats[1]])
+    event.plugins = plugins
+    event.date_from = now() - timedelta(days=3)
+    event.date_to = now() + timedelta(minutes=5)
+    event.save()
+    periodic_task.send(sender=None)
+    assert ResaleAlert.objects.count() == 1
+    event.date_to = now() - timedelta(minutes=5)
+    event.save()
+    periodic_task.send(sender=None)
+    assert not ResaleAlert.objects.exists()
+
+
+@pytest.mark.django_db
+def test_an_event_without_an_end_keeps_its_alerts_for_its_day(event, beats):
+    alert(event, 'ann@example.org', [beats[1]])
+    event.date_from = now() - timedelta(hours=1)
+    event.save()
+    periodic_task.send(sender=None)
+    assert ResaleAlert.objects.count() == 1
+    event.date_from = now() - timedelta(hours=25)
+    event.save()
+    periodic_task.send(sender=None)
     assert not ResaleAlert.objects.exists()
 
 
