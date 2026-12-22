@@ -21,16 +21,20 @@
 import json
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from html import unescape
 
 import pytest
 from django.utils.timezone import now
+from django.utils.translation import override
 from django_scopes import scopes_disabled
 
 from pretix.base.models import (
     CartPosition, Event, Order, OrderPosition, Organizer, Team, User,
 )
+from pretix.base.settings import DEFAULTS
 from pretix.plugins.resale.channels import ensure_channel
 from pretix.plugins.resale.models import ResaleOffer
+from pretix.plugins.resale.views import warnings
 
 PLUGIN = 'pretix.plugins.resale'
 SALE_START = datetime(2030, 1, 10, 15, 0, tzinfo=timezone.utc)
@@ -353,10 +357,28 @@ def test_warns_on_an_expiration_delay(logged_in_client, event, items):
     _enabled(event, items)
     event.settings.payment_term_mode = 'minutes'
     event.settings.payment_term_expire_automatically = True
-    message = 'Unpaid resale orders hold a ticket for days longer: set the expiration delay of the payment term to 0.'
-    assert message not in logged_in_client.get(url(event)).content.decode()
+    message = 'Unpaid resale orders hold a ticket for days longer: set "Expiration delay" to 0.'
+    assert message not in unescape(logged_in_client.get(url(event)).content.decode())
     event.settings.payment_term_expire_delay_days = 2
-    assert message in logged_in_client.get(url(event)).content.decode()
+    assert message in unescape(logged_in_client.get(url(event)).content.decode())
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('lang,earlier', [
+    ('nl', 'valt eerder'), ('nl-informal', 'valt eerder'), ('de', 'liegt früher'), ('de-informal', 'liegt früher'),
+])
+def test_warnings_name_the_fields_as_the_settings_do(event, items, lang, earlier):
+    """The labels pretix's settings show in the same language."""
+    _enabled(event, items)
+    event.settings.payment_term_expire_delay_days = 2
+    event.presale_end = EVENT_DATE - timedelta(hours=1)
+    labels = [DEFAULTS[key]['form_kwargs']['label'] for key in ('payment_term_expire_delay_days', 'payment_term_last')]
+    with override(lang):
+        texts = warnings(event)
+        delay, last = [str(label) for label in labels]
+        sale_end = str(Event._meta.get_field('presale_end').verbose_name)
+    assert [t for t in texts if delay in t and t.rstrip('.').endswith('0')]
+    assert [t for t in texts if sale_end in t and last in t and earlier in t]
 
 
 @pytest.mark.django_db

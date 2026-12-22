@@ -38,7 +38,7 @@ from django.views import View
 from django.views.generic import FormView, TemplateView
 
 from pretix.base.i18n import get_language_without_region
-from pretix.base.models import CartPosition, InvoiceAddress
+from pretix.base.models import CartPosition, Event, InvoiceAddress
 from pretix.base.models.orders import CheckoutSession
 from pretix.base.services.cart import (
     CartError, CartManager, error_messages as cart_errors,
@@ -46,6 +46,7 @@ from pretix.base.services.cart import (
 from pretix.base.services.locking import LockTimeoutException
 from pretix.base.services.orders import OrderError, error_messages
 from pretix.base.services.pricing import apply_rounding, get_price
+from pretix.base.settings import DEFAULTS
 from pretix.base.signals import order_fee_calculation
 from pretix.control.permissions import EventPermissionRequiredMixin
 from pretix.control.views.event import EventSettingsViewMixin
@@ -79,6 +80,12 @@ def _texts(event, key):
             for lang in event.settings.locales]
 
 
+def _setting_label(key):
+    """The field's label as pretix's settings show it: a catalogue may name
+    it otherwise than another in the same language."""
+    return DEFAULTS[key]['form_kwargs']['label']
+
+
 def warnings(event):
     """What is amiss with the saved settings, without blocking a save."""
     result = []
@@ -89,11 +96,13 @@ def warnings(event):
         result.append(gettext("Unpaid resale orders hold a ticket until they expire. Set the payment term in "
                               "minutes and turn on automatic expiry."))
     if event.settings.get('payment_term_expire_delay_days', as_type=int):
-        result.append(gettext("Unpaid resale orders hold a ticket for days longer: set the expiration delay of the "
-                              "payment term to 0."))
+        result.append(gettext("Unpaid resale orders hold a ticket for days longer: set \"{delay}\" to 0.").format(
+            delay=_setting_label('payment_term_expire_delay_days')))
     if offers.shop_sale_end(event) < window(event)[1]:
-        result.append(gettext("Resale closes before its window ends: the shop's sale ends or its last payment date "
-                              "passes first, and from then on tickets can be neither offered nor bought."))
+        result.append(gettext("Resale closes before its window ends: \"{sale_end}\" or \"{last_payment}\" is earlier, "
+                              "and from then on tickets can be neither offered nor bought.").format(
+            sale_end=Event._meta.get_field('presale_end').verbose_name,
+            last_payment=_setting_label('payment_term_last')))
     # Resale product to its ticket types.
     tickets = {}
     for ticket, resale in resale_map(event).items():
