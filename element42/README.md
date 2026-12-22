@@ -262,7 +262,8 @@ late payments, the shop cart in another sales channel, the order page's
   "Resell", to a page that says what the seller gets back and when. An
   offered ticket stays valid; "Withdraw" takes it back, unless someone is
   buying it, and whatever makes it unsellable withdraws it too: a check-in, a
-  cancellation, a block, a new price or an order that is no longer paid. A
+  cancellation, a block, a new price or product, or an order that is no
+  longer paid; the seller gets an email when they keep a valid ticket. A
   ticket is offered only while the resale page is open and only by an order
   of the event's own mode, test or real. The order page's "Resale" button
   leads to the resale page.
@@ -271,7 +272,8 @@ late payments, the shop cart in another sales channel, the order page's
   a cart in the resale channel, through the shop's own checkout. When the
   order is paid, it takes over the oldest offer: the seller's ticket is
   blocked ("Resold"), its price zeroed and the charge added as a fee. With
-  no offer left the order is cancelled and refunded. Vouchers are refused.
+  no offer left the order is cancelled and refunded. Other products on the
+  order are left alone. Vouchers are refused.
   Payment after the order expired is refused; one that still arrives is
   refunded, or left to the organiser when the order has other payments.
 - **Refunds:** the periodic task refunds each seller the price less the
@@ -282,7 +284,8 @@ late payments, the shop cart in another sales channel, the order page's
 - **Alerts:** a visitor leaves an email address for the tickets they want
   and gets an email, at the same time as everyone else, when one is offered,
   at most once in 24 hours for the same ticket; each email carries a link
-  that stops them. They are deleted once the event has ended. A honeypot, a time stamp and a
+  that stops them. They are deleted once the resale window and the event have
+  ended. A honeypot, a time stamp and a
   rate limit guard the form. Plugins add fields to it (`alert_form_fields`)
   and receive each stored sign-up (`alert_stored`), as `README.rst`
   describes.
