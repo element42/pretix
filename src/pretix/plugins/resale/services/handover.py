@@ -63,7 +63,7 @@ from pretix.helpers.database import OF_SELF
 
 from ..channels import IDENTIFIER as RESALE_CHANNEL
 from ..models import ResaleAlert, ResaleOffer
-from ..settings import MAIL_GONE, MAIL_SOLD, resale_item_ids
+from ..settings import MAIL_GONE, MAIL_SOLD
 from ..webhooks import HANDOVER_FAILED, SOLD
 from . import offers
 
@@ -124,11 +124,10 @@ class _SaleChange(OrderChangeManager):
 
 
 def _resale_positions(order):
-    """The order's resale tickets, not cancelled."""
-    ids = resale_item_ids(order.event)
-    if not ids:
-        return []
-    return list(order.positions.filter(item_id__in=ids).select_related('item').order_by('positionid'))
+    """The resale tickets of an order of the resale channel, not cancelled:
+    all of its tickets, add-ons aside. Not asked of the event's map, which may
+    have lost a product since a buyer took it into a cart."""
+    return list(order.positions.filter(addon_to__isnull=True).select_related('item').order_by('positionid'))
 
 
 def _handed_over(positions):
@@ -282,17 +281,19 @@ def _take_offers(order, passed_over, unsellable):
     if buyer.status != Order.STATUS_PAID:
         return
     positions = _resale_positions(buyer)
-    items = {p.item_id: p.item for p in positions}
-    offers.lock_quotas(items.values(), buyer.event)
+    offers.lock_quotas({p.item_id: p.item for p in positions}.values(), buyer.event)
     done = _handed_over(positions)
     todo = [p for p in positions if p.pk not in done]
     if not todo:
         return
     for position in todo:
         _hand_over_ticket(position, buyer, passed_over, unsellable)
-    for item in items.values():
+    # Only products an offer was just sold as: a ticket handed over before may
+    # have been changed to one of the shop's, whose quota is not resale's.
+    sold = {p.item_id: p.item for p in todo}
+    for item in sold.values():
         offers.sync_quota(item, lock=False)
-    _drop_from_alert(buyer, {p.item for p in todo})
+    _drop_from_alert(buyer, sold.values())
 
 
 def _waiting(order):
@@ -493,16 +494,13 @@ def reconcile(now_dt):
     retried = 0
     with scopes_disabled():
         for event in _resale_events():
-            ids = resale_item_ids(event)
-            if not ids:
-                continue
             done = ResaleOffer.objects.filter(event=event, buyer_position__isnull=False).exclude(
                 state=ResaleOffer.STATE_WITHDRAWN,
             ).values('buyer_position_id')
             order_ids = set(
                 OrderPosition.objects.filter(
                     order__event=event, order__status=Order.STATUS_PAID,
-                    order__sales_channel__identifier=RESALE_CHANNEL, item_id__in=ids,
+                    order__sales_channel__identifier=RESALE_CHANNEL, addon_to__isnull=True,
                 ).exclude(pk__in=done).values_list('order_id', flat=True)
             )
             for order in Order.objects.filter(pk__in=order_ids).select_related('event').order_by('pk'):

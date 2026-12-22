@@ -40689,6 +40689,11 @@ msgid "{ticket} is taken by two resale products."
 msgstr "{ticket} is aan twee doorverkoopproducten gekoppeld."
 
 #: pretix/plugins/resale/forms.py
+#, python-brace-format
+msgid "{product} cannot be taken out of resale now: tickets are offered as it, or a buyer has it in an unpaid order or a cart. Keep its ticket types ticked and keep it in the resale channel until that is settled."
+msgstr "{product} kan nu niet uit de doorverkoop: er worden tickets voor aangeboden, of een koper heeft het in een onbetaalde bestelling of winkelwagen. Houd de tickettypen aangevinkt en het product in het doorverkoopkanaal tot dat is afgehandeld."
+
+#: pretix/plugins/resale/forms.py
 msgid "The resale window must end after it starts."
 msgstr "De doorverkoopperiode moet eindigen na haar begin."
 

@@ -27,12 +27,15 @@ import time
 from django import forms
 from django.core.exceptions import ValidationError
 from django.core.signing import BadSignature, TimestampSigner, b62_encode
+from django.utils.timezone import now
 from django.utils.translation import gettext, gettext_lazy as _, pgettext_lazy
 
+from pretix.base.models import CartPosition, Order, OrderPosition
 from pretix.control.forms import SplitDateTimeField, SplitDateTimePickerWidget
 
 from .channels import IDENTIFIER
-from .settings import resale_map, turn_on
+from .models import ResaleOffer
+from .settings import resale_item_ids, resale_map, turn_on
 from .signals import alert_form_fields
 
 MAP_PREFIX = 'tickets_'
@@ -68,6 +71,19 @@ def has_payment_method(event):
                 '_restrict_to_sales_channels', as_type=list, default=['web']):
             return True
     return False
+
+
+def in_use(event, product_id):
+    """Whether tickets are offered as the resale product, or an unpaid resale
+    order or a live cart holds it."""
+    return (
+        ResaleOffer.objects.filter(resale_item_id=product_id, state=ResaleOffer.STATE_OFFERED).exists() or
+        OrderPosition.objects.filter(
+            order__event=event, order__status=Order.STATUS_PENDING, order__sales_channel__identifier=IDENTIFIER,
+            item_id=product_id,
+        ).exists() or
+        CartPosition.objects.filter(event=event, item_id=product_id, expires__gte=now()).exists()
+    )
 
 
 class ResaleSettingsForm(forms.Form):
@@ -185,6 +201,16 @@ class ResaleSettingsForm(forms.Form):
                 errors.append(ValidationError(
                     gettext("{ticket} is taken by two resale products.").format(ticket=ticket.name),
                     code='twice',
+                ))
+        # The products the save would take out of the map, also those that
+        # left the resale channel and have no field.
+        for product in event.items.filter(pk__in=resale_item_ids(event) - set(mapping.values())):
+            if in_use(event, product.pk):
+                errors.append(ValidationError(
+                    gettext("{product} cannot be taken out of resale now: tickets are offered as it, or a buyer has "
+                            "it in an unpaid order or a cart. Keep its ticket types ticked and keep it in the resale "
+                            "channel until that is settled.").format(product=product.name),
+                    code='in_use',
                 ))
         # An empty field is the event's default, not the saved value.
         starts = data.get('starts') or event.presale_start

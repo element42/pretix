@@ -19,14 +19,18 @@
 # <https://www.gnu.org/licenses/>.
 #
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
+from django.utils.timezone import now
 from django_scopes import scopes_disabled
 
-from pretix.base.models import Event, Organizer, Team, User
+from pretix.base.models import (
+    CartPosition, Event, Order, OrderPosition, Organizer, Team, User,
+)
 from pretix.plugins.resale.channels import ensure_channel
+from pretix.plugins.resale.models import ResaleOffer
 
 PLUGIN = 'pretix.plugins.resale'
 SALE_START = datetime(2030, 1, 10, 15, 0, tzinfo=timezone.utc)
@@ -261,6 +265,57 @@ def test_refuses_resale_in_an_event_not_sold_in_the_channel(logged_in_client, ev
         event.limit_sales_channels.set([event.organizer.sales_channels.get(identifier='web')])
     r = logged_in_client.post(url(event), form_data(items))
     assert_refused(r, event, 'The event is not sold in the resale channel.')
+
+
+def _in_use(event, items, use):
+    """The mapped product "Resale Early" with an open offer, an unpaid
+    resale order or a live cart holding it."""
+    product = items['Resale Early']
+
+    def order(status, item, channel):
+        o = Order.objects.create(
+            code='USE1', event=event, email='a@example.org', status=status, datetime=now(),
+            expires=now() + timedelta(days=1), total=Decimal('25.00'), locale='en',
+            sales_channel=event.organizer.sales_channels.get(identifier=channel),
+        )
+        return OrderPosition.objects.create(order=o, item=item, price=Decimal('25.00'))
+
+    if use == 'offer':
+        ResaleOffer.objects.create(event=event, position=order('p', items['Early'], 'web'), resale_item=product,
+                                   refund_amount=Decimal('23.00'))
+    elif use == 'order':
+        order('n', product, 'resale')
+    else:
+        CartPosition.objects.create(event=event, cart_id='a', item=product, price=Decimal('25.00'),
+                                    expires=now() + timedelta(minutes=10 if use == 'cart' else -10))
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('use', ['offer', 'order', 'cart'])
+@pytest.mark.parametrize('left_the_channel', [False, True])
+def test_refuses_to_unmap_a_product_in_use(logged_in_client, event, items, use, left_the_channel):
+    _enabled(event, items)
+    _in_use(event, items, use)
+    saved = settings_of(event).resale_map
+    data = form_data(items)
+    if left_the_channel:
+        items['Resale Early'].limit_sales_channels.clear()
+    else:
+        del data['tickets_{}'.format(items['Resale Early'].pk)]
+    r = logged_in_client.post(url(event), data)
+    assert r.status_code == 200
+    assert 'Resale Early cannot be taken out of resale now' in r.content.decode()
+    assert settings_of(event).resale_map == saved
+
+
+@pytest.mark.django_db
+def test_unmaps_a_product_only_an_expired_cart_holds(logged_in_client, event, items):
+    _enabled(event, items)
+    _in_use(event, items, 'expired cart')
+    data = form_data(items)
+    del data['tickets_{}'.format(items['Resale Early'].pk)]
+    assert logged_in_client.post(url(event), data).status_code == 302
+    assert json.loads(settings_of(event).resale_map) == {str(items['Late'].pk): items['Resale Late'].pk}
 
 
 def _enabled(event, items):

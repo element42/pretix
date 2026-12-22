@@ -41353,6 +41353,11 @@ msgid "{ticket} is taken by two resale products."
 msgstr "{ticket} ist zwei Weiterverkaufsprodukten zugeordnet."
 
 #: pretix/plugins/resale/forms.py
+#, python-brace-format
+msgid "{product} cannot be taken out of resale now: tickets are offered as it, or a buyer has it in an unpaid order or a cart. Keep its ticket types ticked and keep it in the resale channel until that is settled."
+msgstr "{product} kann jetzt nicht aus dem Weiterverkauf genommen werden: Es werden Tickets dafür angeboten, oder ein Käufer hat es in einer unbezahlten Bestellung oder im Warenkorb. Lass die Tickettypen angehakt und das Produkt im Weiterverkaufskanal, bis das erledigt ist."
+
+#: pretix/plugins/resale/forms.py
 msgid "The resale window must end after it starts."
 msgstr "Der Weiterverkaufszeitraum muss nach seinem Beginn enden."
 

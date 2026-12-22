@@ -844,6 +844,43 @@ def test_paid_order_outside_the_resale_channel_is_left_alone(event, ticket, resa
     assert not order.all_logentries().filter(action_type__startswith=PLUGIN).exists()
 
 
+# Every ticket of a resale order, whatever the map says now
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('offered', [True, False])
+def test_unmapped_product_of_an_unpaid_order_is_still_a_resale_ticket(event, ticket, resale_item, offered,
+                                                                      django_capture_on_commit_callbacks):
+    """The organiser takes the product out of the map while a buyer's order
+    holds it: the seller's ticket is handed over, or the buyer's order is
+    gone. Never two valid tickets."""
+    o = seller_ticket(event, ticket) if offered else None
+    order = buyer_order(event, resale_item)
+    event.settings.resale_map = '{}'
+    with django_capture_on_commit_callbacks(execute=True):
+        pay(order)
+    if offered:
+        assert reload(o).buyer_position == order.positions.get()
+        assert seller_position(o).blocked == [BLOCK_SOLD]
+    else:
+        assert reload(order).status == Order.STATUS_CANCELED
+        assert order.refunds.get().amount == Decimal('19.50')
+
+
+@pytest.mark.django_db
+def test_periodic_run_hands_over_an_unmapped_product_but_not_an_add_on(event, ticket, resale_item):
+    o = seller_ticket(event, ticket)
+    order = buyer_order(event, resale_item)
+    locker = event.items.create(name='Locker', default_price=Decimal('0.00'), admission=False)
+    OrderPosition.objects.create(order=order, item=locker, price=Decimal('0.00'), addon_to=order.positions.get())
+    Order.objects.filter(pk=order.pk).update(status=Order.STATUS_PAID)
+    event.settings.resale_map = '{}'
+    assert reconcile(now()) == 1
+    assert reload(o).buyer_position == order.positions.get(addon_to=None)
+    assert reconcile(now()) == 0
+    assert reload(order).status == Order.STATUS_PAID
+
+
 # Failures notify once
 
 
