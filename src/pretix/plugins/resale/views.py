@@ -39,6 +39,7 @@ from django.views.generic import FormView, TemplateView
 
 from pretix.base.i18n import get_language_without_region
 from pretix.base.models import CartPosition, InvoiceAddress
+from pretix.base.models.orders import CheckoutSession
 from pretix.base.services.cart import (
     CartError, CartManager, error_messages as cart_errors,
 )
@@ -53,7 +54,7 @@ from pretix.multidomain.urlreverse import eventreverse
 from pretix.plugins.preregistration.views import client_network
 from pretix.presale.views import EventViewMixin
 from pretix.presale.views.cart import (
-    cart_sales_channel_identifier, create_empty_cart_id, get_or_create_cart_id,
+    cart_sales_channel_identifier, generate_cart_id, get_or_create_cart_id,
     start_cart_in_sales_channel,
 )
 from pretix.presale.views.order import OrderDetailMixin
@@ -468,8 +469,8 @@ class AlertStopView(NoSearchIndexViewMixin, EventViewMixin, TemplateView):
 class ResaleAddView(_ResaleMixin, View):
     """"Proceed to checkout" (POST): starts a cart in the resale channel with the chosen
     number of places of each product, in one cart call, and leads to the
-    checkout. The visitor's cart is replaced only once every count fits the
-    free places."""
+    checkout. The visitor's cart is replaced only once the new one holds the
+    tickets; when that fails it is left as it was."""
     http_method_names = ['post']
 
     def _back(self, message=None, level=messages.ERROR):
@@ -507,19 +508,25 @@ class ResaleAddView(_ResaleMixin, View):
             if not _on_sale(item) or count > offers.free_count(item):
                 return self._back(NOTHING_FREE)
         channel = ensure_channel(event.organizer)
-        cart_id = start_cart_in_sales_channel(request, channel)
+        # Filled under an ID of its own, which becomes the visitor's cart
+        # once it holds the tickets.
+        filled_id = generate_cart_id(request)
         try:
-            manager = CartManager(event=event, cart_id=cart_id, sales_channel=channel)
+            manager = CartManager(event=event, cart_id=filled_id, sales_channel=channel)
             manager.add_new_items([{
                 'item': item.pk, 'variation': None, 'count': count, 'price': '', 'voucher': None,
                 'subevent': None,
             } for item, count in counts.items()])
             manager.commit()
         except (CartError, LockTimeoutException) as e:
-            # The old cart is gone: do not leave the visitor in the resale channel.
-            positions = CartPosition.objects.filter(event=event, cart_id=cart_id)
+            # A commit that fails can leave some positions.
+            positions = CartPosition.objects.filter(event=event, cart_id=filled_id)
             positions.filter(addon_to__isnull=False).delete()
             positions.delete()
-            create_empty_cart_id(request)
+            CheckoutSession.objects.filter(event=event, cart_id=filled_id).delete()
             return self._back(error_messages['busy'] if isinstance(e, LockTimeoutException) else str(e))
+        with transaction.atomic():
+            cart_id = start_cart_in_sales_channel(request, channel)
+            for model in (CartPosition, CheckoutSession):
+                model.objects.filter(event=event, cart_id=filled_id).update(cart_id=cart_id)
         return redirect(eventreverse(event, 'presale:event.checkout.start'))

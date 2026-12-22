@@ -40795,6 +40795,10 @@ msgstr ""
 msgid "Resale is closed."
 msgstr "De doorverkoop is gesloten."
 
+#: pretix/plugins/resale/signals.py
+msgid "Vouchers cannot be used for resale tickets. Choose your tickets on the resale page again, without a voucher."
+msgstr "Vouchers werken niet voor doorverkooptickets. Kies je tickets opnieuw op de doorverkooppagina, zonder voucher."
+
 #: pretix/plugins/resale/views.py
 msgid ""
 "There are not enough of these tickets free any more. Please choose again."

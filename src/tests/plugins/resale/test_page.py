@@ -32,7 +32,7 @@ from django_scopes import scopes_disabled
 from pretix.base.models import (
     CartPosition, Event, Order, OrderPosition, Organizer,
 )
-from pretix.base.models.orders import OrderFee
+from pretix.base.models.orders import CheckoutSession, OrderFee
 from pretix.multidomain.urlreverse import eventreverse
 from pretix.plugins.resale.channels import ensure_channel
 from pretix.plugins.resale.models import ResaleAlert, ResaleOffer
@@ -370,6 +370,37 @@ def test_resale_checkout_offers_a_payment_method(client, event, ticket, resale_i
     assert soup(r).select_one('input[name=payment][value=banktransfer]') is not None
 
 
+NO_VOUCHERS = 'Vouchers cannot be used for resale tickets.'
+
+
+@pytest.mark.django_db
+def test_a_voucher_on_a_resale_cart_is_refused_at_the_checkout(client, event, ticket, resale_item):
+    """The voucher would lower the buyer's price, not the seller's refund."""
+    from pretix.base.services.orders import OrderError
+    from pretix.base.signals import validate_order
+
+    make_offers(event, ticket, 1)
+    event.vouchers.create(code='ALL', price_mode='set', value=Decimal('1.00'))
+    client.post(ADD, buy(resale_item))
+    client.post('/dummy/dummy/cart/voucher', {'voucher': 'ALL'})
+    cart = CartPosition.objects.filter(cart_id=current_cart(client, event)[0])
+    assert cart.get().voucher is not None
+    r = client.get('/dummy/dummy/checkout/start', follow=True)
+    assert NO_VOUCHERS in text(r)
+    assert r.redirect_chain[-1][0].split('?')[0] == '/dummy/dummy/'
+    with pytest.raises(OrderError, match=NO_VOUCHERS):
+        validate_order.send(event, positions=cart, payments=[])
+
+
+@pytest.mark.django_db
+def test_a_voucher_on_a_shop_cart_still_applies(client, event, ticket, resale_item):
+    event.vouchers.create(code='ALL', price_mode='set', value=Decimal('1.00'))
+    client.post('/dummy/dummy/cart/add', {'item_%d' % ticket.pk: '1'}, follow=True)
+    client.post('/dummy/dummy/cart/voucher', {'voucher': 'ALL'})
+    assert CartPosition.objects.get().price == Decimal('1.00')
+    assert NO_VOUCHERS not in text(client.get('/dummy/dummy/checkout/start', follow=True))
+
+
 @pytest.mark.django_db
 def test_adding_a_web_ticket_after_a_resale_ticket_starts_a_web_cart(client, event, ticket, resale_item):
     make_offers(event, ticket, 1)
@@ -451,7 +482,9 @@ def test_a_failed_add_leaves_a_web_cart_not_a_resale_one(client, event, ticket, 
     assert 'The last one is gone.' in text(r)
     cart_id, cart = current_cart(client, event)
     assert 'sales_channel' not in cart
-    assert not CartPosition.objects.filter(cart_id=cart_id).exists()
+    # The visitor's shop cart is as it was.
+    assert CartPosition.objects.get().cart_id == cart_id
+    assert CartPosition.objects.get().item == ticket
 
 
 @pytest.mark.django_db
@@ -511,9 +544,25 @@ def test_closed_before_the_shops_sale_starts(client, event, ticket, resale_item)
 
 
 @pytest.mark.django_db
+def test_an_add_replaces_the_shop_cart_once_it_succeeds(client, event, ticket, resale_item):
+    make_offers(event, ticket, 1)
+    client.post('/dummy/dummy/cart/add', {'item_%d' % ticket.pk: '1'}, follow=True)
+    old = current_cart(client, event)[0]
+    client.post(ADD, buy(resale_item))
+    cart_id, cart = current_cart(client, event)
+    assert cart_id != old
+    assert cart['sales_channel'] == 'resale'
+    position = CartPosition.objects.get()
+    assert (position.item, position.cart_id) == (resale_item, cart_id)
+    session = CheckoutSession.objects.get(cart_id=cart_id)
+    assert session.sales_channel.identifier == 'resale'
+
+
+@pytest.mark.django_db
 def test_a_failed_add_deletes_positions_the_commit_left(client, event, ticket, resale_item):
     from pretix.base.services.cart import CartError
     make_offers(event, ticket, 1)
+    old = web_cart_with_a_ticket(client, event, ticket)
     seen = {}
 
     def commit_then_fail(manager):
@@ -528,7 +577,7 @@ def test_a_failed_add_deletes_positions_the_commit_left(client, event, ticket, r
         client.post(ADD, buy(resale_item))
     assert not CartPosition.objects.filter(cart_id=seen['cart_id']).exists()
     cart_id, cart = current_cart(client, event)
-    assert cart_id != seen['cart_id']
+    assert cart_id == old
     assert 'sales_channel' not in cart
 
 
@@ -626,7 +675,8 @@ def test_a_count_above_the_limit_per_order_fails_as_the_cart_fails(client, event
     assert soup(client.get(PAGE)).select_one('.stepper input')['max'] == '1'
     r = client.post(ADD, buy(resale_item, 2), follow=True)
     assert not CartPosition.objects.filter(item=resale_item).exists()
-    assert 'sales_channel' not in current_cart(client, event)[1]
+    # The visitor had no cart and still has none.
+    assert current_cart(client, event) == (None, None)
     assert 'You cannot select more than 1 item of the product Beats only (resale).' in text(r)
 
 

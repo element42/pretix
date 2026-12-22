@@ -32,12 +32,14 @@ from pretix.api.signals import register_webhook_events
 from pretix.base.logentrytypes import OrderLogEntryType, log_entry_types
 from pretix.base.models import Checkin, Event, Order
 from pretix.base.notifications import ParametrizedOrderNotificationType
+from pretix.base.services.cart import CartError
+from pretix.base.services.orders import OrderError
 from pretix.base.signals import (
     EventPluginSignal, checkin_created, event_copy_data, order_canceled,
     order_changed, order_expired, order_paid, order_reactivated,
     orderposition_blocked_display, periodic_task, register_data_shredders,
     register_mail_placeholders, register_notification_types,
-    register_sales_channel_types,
+    register_sales_channel_types, validate_cart, validate_order,
 )
 from pretix.control.signals import nav_event_settings
 from pretix.helpers.periodic import minimum_interval
@@ -363,6 +365,30 @@ def on_order_changed(sender, order, **kwargs):
         _report_cancelled_after_sale(order)
 
     _guarded(order, 'order_changed', work)
+
+
+def _has_voucher(event, positions):
+    ids = resale_item_ids(event)
+    return any(p.voucher_id and p.item_id in ids for p in positions)
+
+
+NO_VOUCHERS = _('Vouchers cannot be used for resale tickets. Choose your tickets on the resale page again, without a '
+                'voucher.')
+
+
+@receiver(validate_cart, dispatch_uid='resale_validate_cart')
+def refuse_voucher_in_cart(sender, positions, **kwargs):
+    """A voucher would lower what the buyer pays while the seller is refunded
+    in full: a resale ticket with one does not reach the checkout."""
+    if _has_voucher(sender, positions):
+        raise CartError(NO_VOUCHERS)
+
+
+@receiver(validate_order, dispatch_uid='resale_validate_order')
+def refuse_voucher_in_order(sender, positions, **kwargs):
+    """The same for an order placed from a checkout page opened before."""
+    if _has_voucher(sender, positions):
+        raise OrderError(NO_VOUCHERS)
 
 
 @receiver(order_expired, dispatch_uid='resale_order_expired')
