@@ -307,17 +307,43 @@ def test_periodic_run_deletes_the_alerts_of_an_ended_event(event, beats, plugins
     assert not ResaleAlert.objects.exists()
 
 
+def alerts_left():
+    periodic_task.send(sender=None)
+    return ResaleAlert.objects.count()
+
+
 @pytest.mark.django_db
-def test_an_event_without_an_end_keeps_its_alerts_for_its_day(event, beats):
+def test_alerts_stay_until_the_resale_window_has_ended(event, beats):
     alert(event, 'ann@example.org', [beats[1]])
-    event.date_from = now() - timedelta(hours=1)
+    event.date_from = now() - timedelta(days=3)
+    event.date_to = now() - timedelta(days=2)
     event.save()
-    periodic_task.send(sender=None)
-    assert ResaleAlert.objects.count() == 1
-    event.date_from = now() - timedelta(hours=25)
+    event.settings.resale_ends = now() + timedelta(minutes=5)
+    assert alerts_left() == 1
+    event.settings.resale_ends = now() - timedelta(minutes=5)
+    assert alerts_left() == 0
+
+
+@pytest.mark.django_db
+def test_alerts_stay_while_the_event_is_ahead_though_the_window_ended(event, beats):
+    alert(event, 'ann@example.org', [beats[1]])
+    event.settings.resale_ends = now() - timedelta(minutes=5)
+    assert alerts_left() == 1
+
+
+@pytest.mark.django_db
+def test_a_series_keeps_its_alerts_while_a_date_is_left(event, beats):
+    alert(event, 'ann@example.org', [beats[1]])
+    event.has_subevents = True
+    event.date_from = now() - timedelta(days=9)
     event.save()
-    periodic_task.send(sender=None)
-    assert not ResaleAlert.objects.exists()
+    event.subevents.create(name='Past', date_from=now() - timedelta(days=9), active=True)
+    last = event.subevents.create(name='Last', date_from=now() - timedelta(hours=1),
+                                  date_to=now() + timedelta(hours=1), active=True)
+    assert alerts_left() == 1
+    last.date_to = now() - timedelta(minutes=5)
+    last.save()
+    assert alerts_left() == 0
 
 
 @pytest.mark.django_db

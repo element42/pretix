@@ -62,7 +62,7 @@ from ..channels import IDENTIFIER as RESALE_CHANNEL
 from ..models import ResaleAlert, ResaleOffer
 from ..settings import (
     MAIL_ALERT, MAIL_OFFERED, MAIL_WITHDRAWN, resale_item_ids, resale_map,
-    window_open,
+    window, window_open,
 )
 
 logger = logging.getLogger(__name__)
@@ -452,13 +452,17 @@ def withdraw_unsellable(pks=None):
 
 
 def delete_ended_alerts(now_dt):
-    """Deletes the alerts of events that have ended: at their end, or, as
-    pretix reads one without an end, 24 hours after their start."""
+    """Deletes the alerts of each event whose resale window has ended (the
+    end the page uses) and that is over itself: a window that ended early may
+    be opened again. An event series is over when no date of it is left."""
     with scopes_disabled():
-        ResaleAlert.objects.filter(
-            Q(event__date_to__lt=now_dt) |
-            Q(event__date_to__isnull=True, event__date_from__lt=now_dt - timedelta(hours=24))
-        ).delete()
+        for event in Event.objects.filter(pk__in=ResaleAlert.objects.order_by().values('event_id')):
+            if now_dt < max(window(event)[1], event.date_to or event.date_from):
+                continue
+            if event.has_subevents and event.subevents.filter(
+                    Q(date_to__gte=now_dt) | Q(date_to__isnull=True, date_from__gte=now_dt)).exists():
+                continue
+            ResaleAlert.objects.filter(event=event).delete()
 
 
 def send_alert_mail(alert, mail_texts, items):
