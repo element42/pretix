@@ -845,7 +845,44 @@ def test_paid_order_outside_the_resale_channel_is_left_alone(event, ticket, resa
     assert not order.all_logentries().filter(action_type__startswith=PLUGIN).exists()
 
 
-# Every ticket of a resale order, whatever the map says now
+# The resale products of a resale order, whatever the map says now
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('retried', [False, True])
+def test_another_product_of_a_resale_order_is_left_alone(event, ticket, resale_item, retried,
+                                                         django_capture_on_commit_callbacks):
+    """A product added in the checkout (cross-selling) or by the organiser
+    has no offer to take: the resale ticket is handed over all the same."""
+    o = seller_ticket(event, ticket)
+    order = buyer_order(event, resale_item)
+    poster = event.items.create(name='Poster', default_price=Decimal('5.00'), admission=False)
+    quota = event.quotas.create(name='Posters', size=10)
+    quota.items.add(poster)
+    OrderPosition.objects.create(order=order, item=poster, price=Decimal('5.00'))
+    with django_capture_on_commit_callbacks(execute=True):
+        if retried:
+            Order.objects.filter(pk=order.pk).update(status=Order.STATUS_PAID)
+            assert reconcile(now()) == 1
+        else:
+            pay(order)
+        assert reconcile(now()) == 0
+    order = reload(order)
+    assert order.status == Order.STATUS_PAID
+    assert reload(o).buyer_position == order.positions.get(item=resale_item)
+    assert not logged(order, 'handover_failed').exists()
+    assert reload(quota).size == 10
+
+
+@pytest.mark.django_db
+def test_a_resale_order_without_resale_products_is_not_gone(event, ticket, resale_item,
+                                                            django_capture_on_commit_callbacks):
+    seller_ticket(event, ticket)
+    order = buyer_order(event, ticket)
+    with django_capture_on_commit_callbacks(execute=True):
+        pay(order)
+        assert reconcile(now()) == 0
+    assert reload(order).status == Order.STATUS_PAID
 
 
 @pytest.mark.django_db
@@ -855,8 +892,10 @@ def test_unmapped_product_of_an_unpaid_order_is_still_a_resale_ticket(event, tic
     """The organiser takes the product out of the map while a buyer's order
     holds it: the seller's ticket is handed over, or the buyer's order is
     gone. Never two valid tickets."""
-    o = seller_ticket(event, ticket) if offered else None
+    o = seller_ticket(event, ticket)
     order = buyer_order(event, resale_item)
+    if not offered:
+        offers.withdraw(o, forced=True)
     event.settings.resale_map = '{}'
     with django_capture_on_commit_callbacks(execute=True):
         pay(order)

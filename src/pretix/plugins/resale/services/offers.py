@@ -61,7 +61,8 @@ from pretix.multidomain.urlreverse import eventreverse_absolute
 from ..channels import IDENTIFIER as RESALE_CHANNEL
 from ..models import ResaleAlert, ResaleOffer
 from ..settings import (
-    MAIL_ALERT, MAIL_OFFERED, MAIL_WITHDRAWN, resale_map, window_open,
+    MAIL_ALERT, MAIL_OFFERED, MAIL_WITHDRAWN, resale_item_ids, resale_map,
+    window_open,
 )
 
 logger = logging.getLogger(__name__)
@@ -109,6 +110,15 @@ def resale_events():
             Q(pk__in=ResaleOffer.objects.filter(state__in=UNSETTLED).values('event_id')) |
             Q(pk__in=Order.objects.filter(sales_channel__identifier=RESALE_CHANNEL).values('event_id'))
         )
+
+
+def resale_product_ids(event):
+    """The products whose tickets a resale order takes an offer for: those in
+    the event's map and those any offer was ever made as, which the map may
+    have lost since a buyer took one into a cart."""
+    return resale_item_ids(event) | set(
+        ResaleOffer.objects.filter(event=event).order_by().values_list('resale_item_id', flat=True).distinct()
+    )
 
 
 def resale_open(event, now_dt=None):

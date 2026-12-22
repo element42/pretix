@@ -125,9 +125,11 @@ class _SaleChange(OrderChangeManager):
 
 def _resale_positions(order):
     """The resale tickets of an order of the resale channel, not cancelled:
-    all of its tickets, add-ons aside. Not asked of the event's map, which may
-    have lost a product since a buyer took it into a cart."""
-    return list(order.positions.filter(addon_to__isnull=True).select_related('item').order_by('positionid'))
+    those of a resale product (`resale_product_ids`), add-ons aside. Another
+    product of the order has no offer to take and is left alone."""
+    return list(order.positions.filter(
+        addon_to__isnull=True, item_id__in=offers.resale_product_ids(order.event),
+    ).select_related('item').order_by('positionid'))
 
 
 def _handed_over(positions):
@@ -498,6 +500,7 @@ def reconcile(now_dt):
                 OrderPosition.objects.filter(
                     order__event=event, order__status=Order.STATUS_PAID,
                     order__sales_channel__identifier=RESALE_CHANNEL, addon_to__isnull=True,
+                    item_id__in=offers.resale_product_ids(event),
                 ).exclude(pk__in=done).values_list('order_id', flat=True)
             )
             for order in Order.objects.filter(pk__in=order_ids).select_related('event').order_by('pk'):
