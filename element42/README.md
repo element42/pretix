@@ -252,35 +252,44 @@ late payments, the shop cart in another sales channel, the order page's
   product the ticket types it resells. A resale product is sold only in the
   resale sales channel, with a quota of its own. Resale cannot be turned on
   without a payment method in the resale channel and the event sold there.
-  The page warns, without refusing, about a payment term not in minutes or
-  without automatic expiry, a check-in list that has a ticket type but not
-  its resale product, and order emails without `{resale_note}`.
+  A product with open offers, or in an unpaid resale order or a live cart,
+  cannot be taken out of the settings. The page warns, without refusing,
+  about a payment term not in minutes, without automatic expiry or with an
+  expiration delay, a shop sale that ends before the resale window, a
+  check-in list that has a ticket type but not its resale product, and order
+  emails without `{resale_note}`.
 - **Offering** (the order page): each ticket that can be resold has
   "Resell", to a page that says what the seller gets back and when. An
   offered ticket stays valid; "Withdraw" takes it back, unless someone is
-  buying it, and checking it in withdraws it too. The order page's
-  "Resale" button leads to the resale page.
+  buying it, and whatever makes it unsellable withdraws it too: a check-in, a
+  cancellation, a block, a new price or an order that is no longer paid. A
+  ticket is offered only while the resale page is open and only by an order
+  of the event's own mode, test or real. The order page's "Resale" button
+  leads to the resale page.
 - **Buying** (`resale/`, the event page's "Resale" button): each resale
   product with its price and service fee and a stepper; the tickets go into
   a cart in the resale channel, through the shop's own checkout. When the
   order is paid, it takes over the oldest offer: the seller's ticket is
-  blocked ("Resold"), its price zeroed and the charge added as a fee.
+  blocked ("Resold"), its price zeroed and the charge added as a fee. With
+  no offer left the order is cancelled and refunded. Vouchers are refused.
   Payment after the order expired is refused; one that still arrives is
   refunded, or left to the organiser when the order has other payments.
 - **Refunds:** the periodic task refunds each seller the price less the
   charge once the days have passed, through pretix's automatic refunds. A
   refund that could not start is tried again; one that failed is reported
-  and left to the organiser.
+  and left to the organiser. The periodic steps go on for an event whose
+  plugin was unticked, until nothing is left to settle.
 - **Alerts:** a visitor leaves an email address for the tickets they want
-  and gets an email, at the same time as everyone else, when one is offered;
-  each email carries a link that stops them. A honeypot, a time stamp and a
+  and gets an email, at the same time as everyone else, when one is offered,
+  at most once in 24 hours for the same ticket; each email carries a link
+  that stops them. They are deleted once the event has ended. A honeypot, a time stamp and a
   rate limit guard the form. Plugins add fields to it (`alert_form_fields`)
   and receive each stored sign-up (`alert_stored`), as `README.rst`
   describes.
 - **For the organiser:** log entries for each step; a notification and a
   webhook when the hand-over or a refund fails, and notifications for a
-  failed step, a late payment left to the organiser and a seller's order
-  cancelled after its sale. pretix's data shredder removes the alerts;
+  failed step, a late payment left to the organiser and a seller's or a
+  buyer's order cancelled after the sale. pretix's data shredder removes the alerts;
   copying an event keeps the settings with resale off and without the
   window.
 - **Emails:** to the seller when a ticket is offered, withdrawn, sold and
