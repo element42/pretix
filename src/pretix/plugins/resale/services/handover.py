@@ -53,7 +53,7 @@ from django_scopes import scope, scopes_disabled
 
 from pretix.base.i18n import language
 from pretix.base.models import (
-    Event, LogEntry, Order, OrderFee, OrderPayment, OrderPosition,
+    LogEntry, Order, OrderFee, OrderPayment, OrderPosition,
 )
 from pretix.base.services.orders import (
     OrderChangeManager, OrderError, _cancel_order, _try_auto_refund,
@@ -477,13 +477,6 @@ def _retry_refund(order):
     return 1
 
 
-def _resale_events():
-    """The events that have the plugin enabled."""
-    for event in Event.objects.filter(plugins__contains=PLUGIN):
-        if PLUGIN in event.get_plugins():
-            yield event
-
-
 def reconcile(now_dt):
     """Retries the hand-over of every paid resale ticket that is no offer's
     buyer's ticket: a failed hand-over, one that met only tickets held by
@@ -493,7 +486,7 @@ def reconcile(now_dt):
     run's time. Returns the number of orders retried."""
     retried = 0
     with scopes_disabled():
-        for event in _resale_events():
+        for event in offers.resale_events():
             done = ResaleOffer.objects.filter(event=event, buyer_position__isnull=False).exclude(
                 state=ResaleOffer.STATE_WITHDRAWN,
             ).values('buyer_position_id')
@@ -628,7 +621,7 @@ def refund_late_payments(now_dt):
     are never locked. Returns the number of orders handled."""
     handled = 0
     with scopes_disabled():
-        for event in _resale_events():
+        for event in offers.resale_events():
             orders = Order.objects.filter(
                 event=event, status__in=(Order.STATUS_EXPIRED, Order.STATUS_CANCELED),
                 sales_channel__identifier=RESALE_CHANNEL,

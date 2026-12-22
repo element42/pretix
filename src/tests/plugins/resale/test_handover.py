@@ -37,6 +37,7 @@ from django_scopes import scope, scopes_disabled
 from pretix.base.models import (
     Event, Order, OrderPayment, OrderPosition, OrderRefund, Organizer,
 )
+from pretix.base.notifications import get_all_notification_types
 from pretix.base.services.checkin import CheckInError, perform_checkin
 from pretix.base.services.locking import LockTimeoutException
 from pretix.base.services.orders import (
@@ -879,6 +880,51 @@ def test_periodic_run_hands_over_an_unmapped_product_but_not_an_add_on(event, ti
     assert reload(o).buyer_position == order.positions.get(addon_to=None)
     assert reconcile(now()) == 0
     assert reload(order).status == Order.STATUS_PAID
+
+
+# The plugin unticked while something is left to settle
+
+
+def untick(event):
+    event.plugins = 'tests.testdummy'
+    event.save()
+
+
+@pytest.mark.django_db
+def test_periodic_run_hands_over_with_the_plugin_unticked(event, ticket, resale_item):
+    o = seller_ticket(event, ticket)
+    order = buyer_order(event, resale_item)
+    untick(event)
+    order = pay(order)
+    # Without the plugin no receiver hears the payment.
+    assert reload(o).state == ResaleOffer.STATE_OFFERED
+    periodic_task.send(sender=None)
+    assert reload(o).buyer_position == order.positions.get()
+    assert seller_position(o).blocked == [BLOCK_SOLD]
+
+
+@pytest.mark.django_db
+def test_a_failure_with_the_plugin_unticked_still_notifies(event, ticket, resale_item, monkeypatch):
+    seller_ticket(event, ticket)
+    order = buyer_order(event, resale_item)
+    untick(event)
+    order = pay(order)
+    fail_commit(monkeypatch)
+    reconcile(now())
+    entry = logged(order, 'handover_failed').get()
+    assert entry.action_type in get_all_notification_types(entry.event)
+
+
+@pytest.mark.django_db
+def test_nothing_new_starts_with_the_plugin_unticked(event, ticket, resale_item):
+    pos = make_order(event, [(ticket, Decimal('19.50'))], 'SELL1').positions.get()
+    assert offers.can_offer(pos)
+    ResaleAlert.objects.create(event=event, email='a@example.org', locale='en').items.add(resale_item)
+    untick(event)
+    assert not offers.can_offer(reload(pos))
+    djmail.outbox = []
+    offers.notify_alerts.apply(args=(event.pk, resale_item.pk, None))
+    assert djmail.outbox == []
 
 
 # Failures notify once

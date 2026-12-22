@@ -136,6 +136,16 @@ def test_periodic_task_cancels_and_refunds_it(event, item):
 
 
 @pytest.mark.django_db
+def test_periodic_task_refunds_a_late_payment_with_the_plugin_unticked(event, item):
+    order = pay_late(expired_order(event, item))
+    event.plugins = 'tests.testdummy'
+    event.save()
+    periodic_task.send(sender=None)
+    assert reload(order).status == Order.STATUS_CANCELED
+    assert order.refunds.get().amount == Decimal('19.50')
+
+
+@pytest.mark.django_db
 def test_web_order_late_payment_unchanged(event, item):
     order = expired_order(event, item, channel='web')
     order.payments.update(state=OrderPayment.PAYMENT_STATE_CONFIRMED)

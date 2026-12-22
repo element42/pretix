@@ -90,13 +90,20 @@ def register_channel_type(sender, **kwargs):
     return ResaleSalesChannelType()
 
 
+def _notifies(sender):
+    """Whether the plugin's notices apply: for an event, while it has the
+    plugin or something left to settle, whose failures still count."""
+    return not isinstance(sender, Event) or PLUGIN in sender.get_plugins() or \
+        offers.resale_events().filter(pk=sender.pk).exists()
+
+
 @receiver(register_notification_types, dispatch_uid='resale_notification_types')
 def register_notifications(sender, **kwargs):
     """The organiser's notices when a resale step fails, logged on the order
     concerned. pretix asks for all types (no sender) to know which log
     entries notify, and per event for its settings, which leave these out
-    where the plugin is off."""
-    if isinstance(sender, Event) and PLUGIN not in sender.get_plugins():
+    where they cannot apply (`_notifies`)."""
+    if not _notifies(sender):
         return []
     return (
         ParametrizedOrderNotificationType(
@@ -216,7 +223,7 @@ SELLER_CANCELLED_AFTER_SALE = 'pretix.plugins.resale.seller_cancelled_after_sale
 def register_offer_notifications(sender, **kwargs):
     """The organiser's notices from the offer receivers: a step that failed,
     and a seller's order cancelled after its ticket was sold."""
-    if isinstance(sender, Event) and PLUGIN not in sender.get_plugins():
+    if not _notifies(sender):
         return []
     return (
         ParametrizedOrderNotificationType(

@@ -40,14 +40,14 @@ from datetime import datetime, time
 from decimal import Decimal
 
 from django.db import connection, transaction
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.utils.formats import date_format
 from django.utils.timezone import make_aware, now
 from django.utils.translation import gettext_lazy as _
 from django_scopes import scopes_disabled
 
 from pretix.base.i18n import language
-from pretix.base.models import Order, OrderPosition
+from pretix.base.models import Event, Order, OrderPosition
 from pretix.base.reldate import RelativeDateWrapper
 from pretix.base.services.locking import lock_objects
 from pretix.base.services.mail import mail
@@ -58,6 +58,7 @@ from pretix.base.timemachine import time_machine_now
 from pretix.celery_app import app
 from pretix.multidomain.urlreverse import eventreverse_absolute
 
+from ..channels import IDENTIFIER as RESALE_CHANNEL
 from ..models import ResaleAlert, ResaleOffer
 from ..settings import (
     MAIL_ALERT, MAIL_OFFERED, MAIL_WITHDRAWN, resale_map, window_open,
@@ -65,7 +66,8 @@ from ..settings import (
 
 logger = logging.getLogger(__name__)
 
-OFFERED = 'pretix.plugins.resale.offered'
+PLUGIN = 'pretix.plugins.resale'
+OFFERED = PLUGIN + '.offered'
 
 # The block a sold ticket carries; its holder reads "Resold".
 BLOCK_SOLD = 'resale_sold'
@@ -77,6 +79,9 @@ HANDED_OVER = (
     ResaleOffer.STATE_SOLD, ResaleOffer.STATE_REFUNDING, ResaleOffer.STATE_REFUNDED,
     ResaleOffer.STATE_REFUND_FAILED,
 )
+
+# Offers the periodic steps still have work for.
+UNSETTLED = (ResaleOffer.STATE_OFFERED, ResaleOffer.STATE_SOLD, ResaleOffer.STATE_REFUNDING)
 
 CANNOT_OFFER = _('This ticket cannot be offered for resale.')
 NOT_OFFERED = _('This ticket is not offered for resale.')
@@ -92,9 +97,22 @@ def resale_item_for(position):
     return event.items.filter(pk=resale_id).first()
 
 
+def resale_events():
+    """The events the periodic steps work on: those with an offer not yet
+    settled or an order of the resale channel. Not asked of the event's
+    plugins, so unticking the plugin leaves no hand-over or refund undone."""
+    with scopes_disabled():
+        return Event.objects.filter(
+            Q(pk__in=ResaleOffer.objects.filter(state__in=UNSETTLED).values('event_id')) |
+            Q(pk__in=Order.objects.filter(sales_channel__identifier=RESALE_CHANNEL).values('event_id'))
+        )
+
+
 def resale_open(event, now_dt=None):
-    """Whether resale is on for the event and its window is open."""
-    return bool(event.settings.resale_enabled) and window_open(event, now_dt or now())
+    """Whether the event has the plugin, resale is on for it and its window
+    is open."""
+    return PLUGIN in event.get_plugins() and bool(event.settings.resale_enabled) and window_open(
+        event, now_dt or now())
 
 
 def shop_sale_open(event):

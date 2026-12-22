@@ -54,7 +54,7 @@ from django.db import transaction
 from django.utils.timezone import now
 from django_scopes import scopes_disabled
 
-from pretix.base.models import Event, Order, OrderPosition, OrderRefund
+from pretix.base.models import Order, OrderPosition, OrderRefund
 from pretix.base.payment import PaymentException
 from pretix.helpers.database import OF_SELF
 
@@ -301,9 +301,7 @@ def refund_due(now_dt):
     failed later. Raises RuntimeError inside a caller's transaction."""
     _outside_transactions()
     with scopes_disabled():
-        for event in Event.objects.filter(plugins__contains=PLUGIN):
-            if PLUGIN not in event.get_plugins():
-                continue
+        for event in offers.resale_events():
             _report_left_refunding(event, now_dt)
             _report_failed_later(event)
             due = ResaleOffer.objects.filter(

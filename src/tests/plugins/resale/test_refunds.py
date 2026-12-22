@@ -455,6 +455,17 @@ def test_periodic_task_refunds_due_offers(event, ticket, resale_item, provider):
 
 
 @pytest.mark.django_db
+def test_periodic_task_refunds_with_the_plugin_unticked(event, ticket, resale_item, provider):
+    o = sold(event, ticket, resale_item, 'SELL1')
+    ResaleOffer.objects.filter(pk=o.pk).update(refund_due=now() - timedelta(minutes=1))
+    event.plugins = 'tests.testdummy'
+    event.save()
+    cache.clear()
+    periodic_task.send(sender=None)
+    assert reload(o).state == ResaleOffer.STATE_REFUNDED
+
+
+@pytest.mark.django_db
 def test_periodic_task_never_raises(event, ticket, resale_item, provider, monkeypatch):
     def broken(now_dt):
         raise RuntimeError('boom')
