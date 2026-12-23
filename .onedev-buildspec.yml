@@ -49,8 +49,8 @@ jobs:
 - name: postgresql tests
   # Element42: the tests that need PostgreSQL, which the SQLite runs skip:
   # pretix's tests/concurrency_tests (the preregistration lock among them) and
-  # the preregistration plugin's tests, against a throwaway PostgreSQL 15
-  # (element42/test-postgres.sh, which fails if a concurrency test skips).
+  # the tests of the preregistration and resale plugins, against a throwaway PostgreSQL 15
+  # (element42/test-postgres.sh, which fails if a test that needs it skips).
   # The GitHub mirror's workflows trigger on master, so they never run there.
   jobExecutor: build01-nix
   executeInSandbox: false
