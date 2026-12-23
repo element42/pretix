@@ -1,10 +1,12 @@
 {% extends "pretixpresale/base.html" %}
 {% load i18n %}
+{% load versioned_static %}
 {% comment %}
-    What a shop page shows without scripts while its request is processed (a
-    basket being set, an order being placed): the page reloads itself every
-    ten seconds until the result is there, as pretix's did. With scripts,
-    asynctask.js waits on the page the request came from instead. The
+    What the shop shows while a request sent the ordinary way is processed (an
+    order being placed, and without scripts every form): waiting.js goes on as
+    soon as the result is there. Without scripts the page reloads itself every
+    ten seconds until then, as pretix's did. A data-asynctask form waits on its
+    own page instead (asynctask.js). The
     admin's requests keep pretix's page, pretixpresale/legacy/waiting.html
     (pretix.base.views.tasks).
 {% endcomment %}
@@ -12,6 +14,7 @@
 {% block custom_header %}
     <meta name="robots" content="noindex, nofollow">
     <meta http-equiv="refresh" content="10">
+    <script type="module" src="{% versioned_static "pretixpresale/shop/js/waiting.js" %}"></script>
 {% endblock %}
 {% block content %}
     <section class="panel flex flex-col gap-4" aria-live="polite">

@@ -214,6 +214,18 @@
         @apply mt-[0.2em] shrink-0;
     }
 
+    /* A form being sent (js/task.js): its button turns, and a sentence follows when it takes long. */
+    button[aria-busy="true"] {
+        @apply cursor-wait opacity-60;
+    }
+    .btn-main[aria-busy="true"]::before {
+        content: "";
+        @apply size-4 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent motion-reduce:animate-none;
+    }
+    .sending {
+        @apply text-center text-sm text-muted empty:hidden;
+    }
+
     /* Secondary actions: rounded chips with a chevron after the text. */
     .btn-chip {
         @apply inline-flex cursor-pointer items-center gap-2 rounded-xl border border-panel-border bg-panel px-4 py-2.5 text-sm text-white no-underline hover:bg-white/15 hover:no-underline;
@@ -369,6 +381,23 @@
     }
     .prose-shop h2 {
         @apply text-sm font-semibold text-muted;
+    }
+
+    /*
+     * The texts an organiser writes (rich_text, and the confirm texts): their
+     * links show as links, their paragraphs and lists as such.
+     */
+    :is(.prose-shop, .panel-text, .ticket-text, .shop-notice, .form-panel .checkbox) a:not([class]) {
+        @apply underline;
+    }
+    :is(.panel-text, .ticket-text, .shop-notice) > * + :is(p, ul, ol) {
+        @apply mt-2;
+    }
+    :is(.prose-shop, .panel-text, .ticket-text, .shop-notice) ul {
+        @apply list-disc pl-5;
+    }
+    :is(.prose-shop, .panel-text, .ticket-text, .shop-notice) ol {
+        @apply list-decimal pl-5;
     }
 
     /* The main button while nothing is chosen and the basket is empty (js/choose.js). */

@@ -2,11 +2,9 @@
  * Changes the basket in place. A basket line's –, + and bin are submit
  * buttons in a form that posts to the basket (cart.set or cart.remove) and
  * comes back to the page it is on. With this script the form is sent in the
- * background instead: pretix answers in JSON (ajax=1), with the page to go to
- * once its task is done, or with a check_url to ask again until it is. The
- * script then fetches that page and takes the new basket from it: the
- * header's basket link, the pop-up's contents or the basket page's column,
- * and the counts of the event page's steppers. The pop-up stays open, and
+ * background instead (task.js). The script then fetches that page and takes
+ * the new basket from it: the header's basket link, the pop-up's contents or
+ * the basket page's column, and the counts of the event page's steppers. The pop-up stays open, and
  * the focus stays on the button pressed, or on the line's other button. When
  * the basket is empty, the pop-up closes. pretix's message for a change that
  * failed is shown by going to the page instead, as is a basket that changed
@@ -23,42 +21,16 @@
  * but only once its row counts a ticket: an amount alone is no order, and
  * pretix would refuse it. A change made while one is being sent is sent
  * after it. A change pretix refuses goes to the event page, which shows its
- * message. The form's main button still sends it on to the checkout.
+ * message; one that could not be sent stays on the page, and the main button
+ * sends every count again. That button sends the form on to the checkout, once
+ * a reservation under way has finished: two at once could end in either order.
  *
  * A page shown again from the browser's history (the back button) takes the
  * basket as it is now: the header, the pop-up and the steppers.
  */
 
-const POLL_MS = 500;
 const SETTLE_MS = 300;
-const HEADERS = { "X-Requested-With": "XMLHttpRequest" };
-
-function wait(ms) {
-    return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function json(response) {
-    if (!response.ok) throw new Error("HTTP " + response.status);
-    return response.json();
-}
-
-// Posts the form with the button pressed and follows the task to its end.
-async function post(form, submitter, action = form.action) {
-    const body = new FormData(form);
-    if (submitter && submitter.name) body.append(submitter.name, submitter.value);
-    body.append("ajax", "1");
-    let data = await json(await fetch(action, {
-        method: "POST", body, credentials: "same-origin", headers: HEADERS,
-    }));
-    while (!data.redirect) {
-        if (!data.check_url) throw new Error("no redirect");
-        await wait(POLL_MS);
-        const url = new URL(data.check_url, location.href);
-        url.searchParams.set("ajax", "1");
-        data = await json(await fetch(url, { credentials: "same-origin", headers: HEADERS }));
-    }
-    return data;
-}
+const { run, sendPlainly, begin, end } = window.shopTask;
 
 async function page(address) {
     const response = await fetch(address, { credentials: "same-origin" });
@@ -173,25 +145,14 @@ function refocus(region, submitter) {
     target.focus();
 }
 
-function fallback(form, submitter) {
-    if (submitter && submitter.name) {
-        const carry = document.createElement("input");
-        carry.type = "hidden";
-        carry.name = submitter.name;
-        carry.value = submitter.value;
-        form.append(carry);
-    }
-    HTMLFormElement.prototype.submit.call(form);
-}
-
 async function change(form, submitter, region) {
     region.dataset.sending = "true";
     region.setAttribute("aria-busy", "true");
     let data;
     try {
-        data = await post(form, submitter);
+        data = await run(form, submitter);
     } catch {
-        fallback(form, submitter);
+        sendPlainly(form, submitter);
         return;
     }
     try {
@@ -208,7 +169,8 @@ async function change(form, submitter, region) {
 
 // The event page's form, sent in the background to set the basket and come
 // back to the event page.
-const live = { timer: null, sending: false, again: false };
+// onward: the main button was pressed meanwhile, with { submitter }.
+const live = { timer: null, sending: false, again: false, onward: null };
 
 function liveAction(form) {
     const url = new URL(form.action, location.href);
@@ -220,23 +182,53 @@ async function reserve(form) {
     live.sending = true;
     live.again = false;
     form.setAttribute("aria-busy", "true");
-    let data;
     try {
-        data = await post(form, null, liveAction(form));
-        if (data.success === false) throw new Error(data.message);
-        // A change made meanwhile is sent next; until then the steppers
-        // keep the buyer's counts.
-        const fetched = await page(data.redirect);
-        take(fetched, null, { steppers: !live.again && !live.timer });
-    } catch {
-        location.href = (data && data.redirect) || location.href;
-        return;
+        const data = await run(form, null, liveAction(form));
+        if (!live.onward) await show(data);
+    } catch (error) {
+        // Not sent, or the page is being left: the counts stay as they are.
+        if (!error.offline && !live.onward) location.reload();
     } finally {
         live.sending = false;
         form.removeAttribute("aria-busy");
     }
-    if (live.again) reserve(form);
+    if (live.onward) {
+        const { submitter } = live.onward;
+        live.onward = null;
+        end(form);
+        form.requestSubmit(submitter);
+    } else if (live.again) {
+        reserve(form);
+    }
 }
+
+// The basket as the reservation left it; the event page itself when pretix
+// refused, or when its basket cannot be taken from here.
+async function show(data) {
+    try {
+        if (data.success === false) throw new Error(data.message);
+        // A change made meanwhile is sent next; until then the steppers
+        // keep the buyer's counts.
+        const fetched = await page(data.redirect);
+        if (!live.onward) take(fetched, null, { steppers: !live.again && !live.timer });
+    } catch {
+        if (!live.onward) location.href = data.redirect;
+    }
+}
+
+// Before asynctask.js sends the form: a reservation under way goes first.
+document.addEventListener("submit", (event) => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement) || !form.hasAttribute("data-live-basket")) return;
+    clearTimeout(live.timer);
+    live.timer = null;
+    if (!live.sending) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (live.onward) return;
+    live.onward = { submitter: event.submitter };
+    begin(form, event.submitter);
+}, true);
 
 // A stepper's count reserves; a free price's amount only with a count.
 function reserves(input) {

@@ -6,7 +6,8 @@
  * disabled, and the new count is announced (aria-live). The buttons' labels
  * come from the stepper's data-decrease and data-increase. A count set from
  * outside (basket.js, after the basket changed) updates the buttons when an
- * input event follows it.
+ * input event follows it. A product sold from a minimum per order (data-least)
+ * goes from none to that minimum in one press, and back.
  *
  * On a voucher's page the form's data-voucher-uses are shared by its rows: a
  * row goes up to its own limit (data-own-max, empty for none) but no further
@@ -43,6 +44,7 @@ function enhance(stepper) {
     input.setAttribute("aria-live", "polite");
 
     const min = limit(input, "min") ?? 0;
+    const least = limit(input, "data-least") ?? 0;
     const shared = input.closest("[data-voucher-uses]");
 
     function count(field) {
@@ -76,6 +78,8 @@ function enhance(stepper) {
     function step(by) {
         const most = max();
         let n = current() + by;
+        // No count between none and the product's minimum per order.
+        if (n > 0 && n < least) n = by > 0 ? least : 0;
         if (n < min) n = min;
         if (most !== null && n > most) n = most;
         if (String(n) === input.value) return;
