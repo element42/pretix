@@ -25,7 +25,7 @@ Element42 maintains this fork and has modified pretix since 2026-12-09.
 
 ## Branches
 
-- `main`: the pretix release the fork is based on (v2026.9.3), with the
+- `main`: the pretix release the fork is based on (v2026.9.5-1), with the
   shop's redesign. Each update is pushed to the public mirror
   https://github.com/element42/pretix (the job "mirror to GitHub" in
   `.onedev-buildspec.yml`), a fork of pretix's GitHub repository.
@@ -91,13 +91,14 @@ written from `pretixpresale/`.
 | File | Change | Why |
 | --- | --- | --- |
 | `src/pretix/static/pretixpresale/shop/vendor/` | Font Awesome Free 7.1.0 (solid icons; from XYZA's copy, with the owner's permission) and 34 flags of flag-icons 7.6.0 (MIT), each with its licence | the new frame's icons and the language menu's flags, served as files |
-| `src/pretix/static/pretixpresale/shop/js/` | `forms.js` (a form's messages under the field instead of the browser's bubble), `menus.js` (Escape, a press outside and one open menu at a time), `stepper.js` (– and + around a quantity; on a voucher's page the rows share its uses), `choose.js` (greys the main button while nothing is chosen), `dialog.js` (opens a `<dialog>` from a link), `asynctask.js` (sends a pretix task form in the background and follows its JSON), `basket.js` (changes the basket in place), `countdown.js` (the basket's time left), `copy.js` (copy buttons), `payment.js` (the pay button names the chosen method's amount) and `questions.js` (shows a question only while it applies, as pretix's scripts do on the legacy frame) | the new frame's scripts, loaded as modules |
+| `src/pretix/static/pretixpresale/shop/js/` | `task.js` (how every form is sent: once, following its task, with a busy button; the other scripts use it), `waiting.js` (the waiting page goes on once the task is done), `forms.js` (a form's messages under the field instead of the browser's bubble), `menus.js` (Escape, a press outside and one open menu at a time), `stepper.js` (– and + around a quantity; on a voucher's page the rows share its uses), `choose.js` (greys the main button while nothing is chosen), `dialog.js` (opens a `<dialog>` from a link), `asynctask.js` (sends a pretix task form in the background, through `task.js`), `basket.js` (changes the basket in place), `countdown.js` (the basket's time left), `copy.js` (copy buttons), `payment.js` (the pay button names the chosen method's amount) and `questions.js` (shows a question only while it applies, as pretix's scripts do on the legacy frame) | the new frame's scripts, loaded as modules |
 
 ### Python
 
 | File | Change | Why |
 | --- | --- | --- |
 | `src/pretix/base/channels.py`, `base/models/orders.py` | `SalesChannelType.accept_late_payments` (`None` keeps the event's setting; `False` refuses, `True` accepts); `Order._can_be_paid` lets it replace `payment_term_accept_late` | a resale order that expired may have lost its ticket to someone else, so it must not be paid late |
+| `src/pretix/base/models/orders.py`, `base/services/orders.py`, `base/services/cart.py`, `presale/views/checkout.py`, `presale/checkoutflow.py` | the cart's `CheckoutSession` row is the cart's lock (`lock_cart`), taken first by whoever changes or orders the cart, and after the order the record of what it became (`record_order`; pretix deletes the row). `perform_order` gives a cart ordered again its order; the checkout sends a repeated post there (`ordered_from_cart`, `order_url`). `set_quantities` starts over when another task changed the cart meanwhile (`CartChanged`) | a second press on "Pay" led to "Your cart is empty", and two tasks that set the same count both added it |
 | `src/pretix/base/context.py` | `get_powered_by_parts`: the white-label name and link and the source code's address, for a frame that lays the credit out itself | the new footer keeps pretix's licence notices |
 | `src/pretix/base/forms/questions.py` | `NamePartsWidget` can give each part its own label, in a fieldset whose legend, for screen readers only, is the question's label | the shop's name fields |
 | `src/pretix/base/services/cart.py` | `CartManager.set_quantities` and the task `set_cart_quantities`; the free price's parsing moves into `CartManager._custom_price`, which adding uses as before; a voucher whose every use the buyer's own cart holds is refused with its own message (`voucher_in_own_cart`), not pretix's "locked in other carts" | the basket sets each product's quantity in one step, and says whose cart holds a voucher's uses |
@@ -107,7 +108,7 @@ written from `pretixpresale/`.
 | `src/pretix/base/templatetags/urlreplace.py` | a `return_path` tag: the page's path and query without the parameters a cart action adds (`require_cookie`, `voucher_invalid`, `cart_id`, `take_cart_id`), escaped as `get_full_path` escapes it | the basket's and the voucher page's forms come back to the page they are on, without collecting those parameters |
 | `src/pretix/base/templatetags/qr_svg.py` (new) | `qr_svg`: a QR code as inline SVG | payment QR codes without scripts |
 | `src/pretix/base/templatetags/versioned_static.py` (new) | `versioned_static`: a static file's address with a version from its contents | the shop's files keep their names between releases |
-| `src/pretix/base/views/tasks.py` | `waiting_template`: the shop's waiting page for the shop, pretix's for the rest | the page while a task runs without scripts |
+| `src/pretix/base/views/tasks.py` | `waiting_template`: the shop's waiting page for the shop, pretix's for the rest | the page while a form sent the ordinary way is processed |
 | `src/pretix/helpers/formats/{en,de}/formats.py`, `nl/` (new) | `EVENT_DAY_FORMAT` per language ("Sunday, 27th December 2026", "Sonntag, 27. Dezember 2026", "zondag 27 december 2026") | the event page's date |
 | `src/pretix/control/forms/event.py`, `organizer.py`, `control/templates/pretixcontrol/event/settings.html`, `event/tax.html`, `organizers/edit.html` | the background's fields on the design settings; `show_included_tax` on the tax settings | the admin sets them |
 | `src/pretix/control/views/event.py` | copying the organiser's design settings skips one the organiser has not set | an event without its own image follows the organiser's |
