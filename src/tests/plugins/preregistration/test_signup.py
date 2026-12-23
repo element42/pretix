@@ -175,9 +175,9 @@ class Limiter:
     def __init__(self):
         self.counts = Counter()
 
-    def __call__(self, key, *parameters, max_num, expire_time, increase=True):
+    def __call__(self, key, *parameters, max_num, expire_time):
         assert expire_time == 3600
-        self.counts[key, *parameters] += increase
+        self.counts[key, *parameters] += 1
         return self.counts[key, *parameters] > max_num
 
 
@@ -217,7 +217,7 @@ def test_above_the_limit_a_visitor_is_told_and_nothing_is_stored(client, open_ev
 
 @pytest.mark.django_db
 def test_above_the_limit_a_known_address_gets_the_same_answer(client, open_event, limiter):
-    # Else the answer would tell who has signed up.
+    # Else the answer would tell who has signed up. Nor does the count: every address adds to it.
     for email in ('ann@example.org', 'bob@example.org'):
         post_from(client, open_event, email)
     known, unknown = post_from(client, open_event, 'ann@example.org'), post_from(client, open_event, 'eve@example.org')
@@ -261,13 +261,11 @@ def test_an_address_pretix_cannot_tell_is_not_limited(client, open_event, monkey
 
 
 @pytest.mark.django_db
-def test_a_repeated_signup_does_not_count_towards_the_limit(client, open_event, limiter):
-    # Pressing the button again must not keep a housemate from signing up.
-    for _ in range(3):
-        r = client.post(url(open_event), {'email': 'Ann@example.org'}, REMOTE_ADDR=VISITOR)
-        assert_confirmed(client, r, open_event)
-    assert limiter.counts == {('preregistration', open_event.pk, VISITOR): 1}
-    assert len(signups(open_event)) == 1
+def test_a_known_address_counts_as_a_new_one_does(client, open_event, limiter):
+    # Else a third address would find the limit reached, or not, by whether the second was known.
+    for _ in range(2):
+        assert post_from(client, open_event, 'ann@example.org')[0] == CONFIRMED
+    assert post_from(client, open_event, 'eve@example.org')[1] == TOO_MANY
 
 
 @pytest.mark.django_db

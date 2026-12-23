@@ -57,7 +57,7 @@ from .settings import DELETED, RESENT, phase, setting
 
 CLOSED = _("Signing up has closed.")
 
-# New sign-ups per network and event in an hour. High, as a mobile provider,
+# Sign-ups per network and event in an hour. High, as a mobile provider,
 # an office or a venue puts many visitors behind one address: it stops a
 # script, not a crowd.
 SIGNUPS_PER_NETWORK = 100
@@ -117,8 +117,7 @@ class SignupView(View):
     and nothing is stored. Above the rate limit every visitor of the network is told
     so at the field, whether their address is known or not. Once signing up has closed, anyone gets pretix's message
     that it has, as the page then has no sign-up block. A refused address goes back
-    to the block, which shows it with its error at the field. Only a new address
-    counts towards the limit."""
+    to the block, which shows it with its error at the field."""
     http_method_names = ['post']
 
     def post(self, request, *args, **kwargs):
@@ -133,15 +132,15 @@ class SignupView(View):
         if not form.is_valid():
             return self.refuse(form)
         network = client_network(request)
-        # Before the look for the address, whose answer would else differ.
-        if network and self.limited(network, SIGNUPS_PER_NETWORK - 1, increase=False):
+        # Every address counts, known or not, before the look for it: else the count, or the
+        # answer above the limit, would tell whether it had signed up.
+        if network and rate_limit('preregistration', event.pk, network,
+                                  max_num=SIGNUPS_PER_NETWORK, expire_time=SIGNUP_WINDOW):
             return self.refuse(form, too_many=True)
         email = Preregistration.normalize_email(form.cleaned_data['email'])
         # Through lower(email), which the unique index is on.
         if Preregistration.objects.alias(lower_email=Lower('email')).filter(event=event, lower_email=email).exists():
             return confirm(request, event)
-        if network and self.limited(network, SIGNUPS_PER_NETWORK):
-            return self.refuse(form, too_many=True)
         try:
             with transaction.atomic():
                 Preregistration.objects.create(event=event, email=email, locale=get_language_without_region())
@@ -149,10 +148,6 @@ class SignupView(View):
             # The same address signed up at the same moment: it is signed up.
             pass
         return confirm(request, event)
-
-    def limited(self, network, max_num, increase=True):
-        return rate_limit('preregistration', self.request.event.pk, network,
-                          max_num=max_num, expire_time=SIGNUP_WINDOW, increase=increase)
 
     def refuse(self, form, too_many=False):
         """Back to the block, which shows the address with its error."""
