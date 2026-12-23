@@ -39,6 +39,7 @@ import logging
 from datetime import datetime, time, timedelta
 from decimal import Decimal
 
+from django.contrib.contenttypes.models import ContentType
 from django.db import connection, transaction
 from django.db.models import Count, Q
 from django.utils.formats import date_format
@@ -199,13 +200,8 @@ def can_offer(position, now_dt=None, *, latest_offer=_UNKNOWN):
     )
 
 
-def _entries(event_id, action_type, since=None, **ids):
-    """The data of the event's log entries of the type that hold the given
-    IDs. Not asked of one order: a ticket split off to a new order leaves its
-    entries on the old one."""
-    entries = LogEntry.objects.filter(event_id=event_id, action_type=action_type)
-    if since is not None:
-        entries = entries.filter(datetime__gt=since)
+def _holding(entries, **ids):
+    """The data of the log entries that hold the given IDs."""
     for key, pk in ids.items():
         # The data is JSON text, so this only narrows (1 also finds 12).
         entries = entries.filter(data__contains='"%s": %d' % (key, pk))
@@ -224,8 +220,14 @@ def _ticket_data(position):
 def ticket_changed(offer, position):
     """'product_changed' or 'price_changed' when `position`, the offer's
     ticket as it is now, differs from the one offered (`_ticket_data`), else
-    None. An entry without that data is not compared."""
-    for data in _entries(offer.event_id, OFFERED, offer=offer.pk):
+    None. An entry without that data is not compared.
+
+    An offer has one such entry, written with it (`offer`). It is read from
+    the ticket's order, whose log is indexed; a ticket split off to a new
+    order left it on the old one, so only then the event's log is searched."""
+    entries = LogEntry.objects.filter(event_id=offer.event_id, action_type=OFFERED)
+    on_order = entries.filter(content_type=ContentType.objects.get_for_model(Order), object_id=position.order_id)
+    for data in _holding(on_order, offer=offer.pk) or _holding(entries, offer=offer.pk):
         if 'item' in data and (data['item'], data['variation']) != (position.item_id, position.variation_id):
             return 'product_changed'
         if 'price' in data and Decimal(data['price']) != position.price:
@@ -503,7 +505,11 @@ def _mark_alerted(order_id, position_id, item_id):
     ids = {'position': position_id, 'resale_item': item_id}
     with transaction.atomic():
         order = Order.objects.select_for_update().get(pk=order_id)
-        if _entries(order.event_id, ALERTED, since=now() - ALERT_PAUSE, **ids):
+        # The event's log: a split leaves the ticket's entries on the old order.
+        recent = LogEntry.objects.filter(
+            event_id=order.event_id, action_type=ALERTED, datetime__gt=now() - ALERT_PAUSE,
+        )
+        if _holding(recent, **ids):
             return False
         order.log_action(ALERTED, data=ids)
         return True

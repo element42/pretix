@@ -32,6 +32,7 @@ from bs4 import BeautifulSoup
 from django.conf import settings as django_settings
 from django.core import mail as djmail
 from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.utils.timezone import now
 from django_scopes import scope, scopes_disabled
 
@@ -420,6 +421,25 @@ def test_a_change_that_leaves_the_ticket_unsellable_withdraws(event, ticket, res
     assert subjects == (['Your ticket for Dummy is no longer offered for resale'] if mailed else [])
 
 
+def offered_entry_searches(o):
+    """What checking the offer's ticket reads for its log entry: 'order' for a
+    search of one order's log, 'event' for one of the event's whole log."""
+    with CaptureQueriesContext(connection) as queries:
+        assert offers.unsellable_reason(reload(o)) is None
+    return [
+        'order' if '"object_id" = ' in q['sql'] else 'event' for q in queries
+        if 'FROM "pretixbase_logentry"' in q['sql'] and offers.OFFERED in q['sql']
+    ]
+
+
+@pytest.mark.django_db
+def test_a_ticket_on_its_own_order_is_checked_without_the_events_log(event, position, resale_item):
+    """The periodic run checks every open offer, and the event's log is long."""
+    withdraw(offer(position))
+    o = offer(position)
+    assert offered_entry_searches(o) == ['order']
+
+
 @pytest.mark.django_db
 @pytest.mark.parametrize('change,reason', [
     (lambda event, ocm, position: ocm.change_price(position, Decimal('10.00')), 'price_changed'),
@@ -441,6 +461,8 @@ def test_a_ticket_split_to_its_own_order_is_still_guarded(event, ticket, resale_
     assert reload(o).state == ResaleOffer.STATE_OFFERED
     offers.withdraw_unsellable()
     assert reload(o).state == ResaleOffer.STATE_OFFERED
+    # Not on the new order, so the event's log is searched after it.
+    assert offered_entry_searches(o) == ['order', 'event']
 
     ocm = OrderChangeManager(position.order, notify=False)
     change(event, ocm, position)
