@@ -52,6 +52,7 @@ from django.db.models.functions import Cast
 from django.http import HttpResponseNotAllowed, JsonResponse
 from django.shortcuts import redirect
 from django.utils import translation
+from django.utils.crypto import get_random_string
 from django.utils.functional import cached_property
 from django.utils.html import conditional_escape
 from django.utils.safestring import mark_safe
@@ -105,7 +106,7 @@ from pretix.presale.utils import customer_login
 from pretix.presale.views import CartMixin, get_cart, get_cart_is_free
 from pretix.presale.views.cart import (
     _items_from_post_data, cart_session, create_empty_cart_id,
-    get_or_create_cart_id,
+    get_or_create_cart_id, posted_placement, remember_placement,
 )
 from pretix.presale.views.questions import CartQuestionsViewMixin
 
@@ -1384,6 +1385,8 @@ class OrderPlacementMixin:
         for receiver, response in order_api_meta_from_request.send(sender=self.request.event, request=self.request):
             api_meta.update(response)
 
+        cart_id = get_or_create_cart_id(self.request)
+        remember_placement(self.request, cart_id)
         return self.do(
             self.request.event.id,
             payments=self.cart_session.get('payments', []),
@@ -1397,7 +1400,8 @@ class OrderPlacementMixin:
             customer=self.cart_session.get('customer'),
             override_now_dt=time_machine_now(default=None),
             api_meta=api_meta,
-            cart_id=get_or_create_cart_id(self.request),
+            cart_id=cart_id,
+            placement=posted_placement(self.request),
         )
 
     def get_success_message(self, value):
@@ -1612,6 +1616,7 @@ class PaymentStep(CartMixin, OrderPlacementMixin, AsyncAction, TemplateFlowStep)
             if response
         ))
         ctx['shown_total'] = str(self._total_order_value)
+        ctx['placement'] = get_random_string(32)
         ctx['current_payments'] = [
             p for p in self.current_selected_payments(
                 ctx['cart']['raw'], ctx['cart']['fees'], ctx['cart']['invoice_address'],
@@ -1778,6 +1783,7 @@ class ConfirmStep(CartMixin, OrderPlacementMixin, AsyncAction, TemplateFlowStep)
         ctx = super().get_context_data(**kwargs)
         ctx['cart'] = self.get_cart(answers=True)
         ctx['basket'] = shop_basket(self.request, ctx['cart'])
+        ctx['placement'] = get_random_string(32)
 
         selected_payments = self.current_selected_payments(
             ctx['cart']['raw'],

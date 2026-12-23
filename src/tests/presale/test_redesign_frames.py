@@ -367,6 +367,9 @@ class ShopFrameTest(EventTestMixin, TestCase):
         modules = [sc["src"] for sc in doc.select('script[type="module"][src]')]
         assert any("pretixpresale/shop/js/forms.js" in m for m in modules)
         assert any("pretixpresale/shop/js/menus.js" in m for m in modules)
+        # First: the scripts that send a form find it there.
+        assert "pretixpresale/shop/js/task.js" in modules[0]
+        assert doc.body["data-message-sending"] and doc.body["data-message-offline"]
         # No script runs inline: pretix's Content-Security-Policy forbids it.
         assert [sc for sc in doc.select("script:not([src])") if sc.get("type") != "text/plain"] == []
 

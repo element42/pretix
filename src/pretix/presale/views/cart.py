@@ -349,8 +349,7 @@ def create_empty_cart_id(request, replace_current=True):
     current cart session for this event is deleted as well.
 
     This is currently only invoked after an order has been created to make sure that all forms during
-    checkout will show empty again if the same browser starts buying tickets again. The new cart
-    remembers the one it replaces, for ``ordered_from_cart``.
+    checkout will show empty again if the same browser starts buying tickets again.
     """
     session_keyname = 'current_cart_event_{}'.format(request.event.pk)
     prefix = ''
@@ -369,25 +368,41 @@ def create_empty_cart_id(request, replace_current=True):
         if current_id and current_id in request.session.get('carts', {}):
             del request.session['carts'][current_id]
             del request.session[session_keyname]
-            request.session['carts'][new_id]['replaces'] = current_id
         request.session[session_keyname] = new_id
     return new_id
 
 
-def ordered_from_cart(request):
+# How many of a visitor's forms that placed an order are remembered.
+PLACEMENTS = 10
+
+
+def posted_placement(request):
+    """The number of the form that was sent to place an order (the pay or the confirm page's), if it has one."""
+    return request.POST.get('placement', '')[:64] or None
+
+
+def remember_placement(request, cart_id):
     """
-    The order that the visitor's cart became, or ``None``: the current cart's while the answer that
-    replaces it was never read, else that of the cart it replaced.
+    Notes in the visitor's session that this form orders this cart, before the order is placed, so that
+    a second press on its button finds the note.
     """
-    cart_id = get_or_create_cart_id(request, create=False)
-    if not cart_id:
-        return None
-    for candidate in (cart_id, request.session['carts'][cart_id].get('replaces')):
-        session = CheckoutSession.objects.filter(event=request.event, cart_id=candidate).first() if candidate else None
-        order = session.ordered_as() if session else None
-        if order:
-            return order
-    return None
+    placement = posted_placement(request)
+    if not placement:
+        return
+    earlier = [(k, v) for k, v in request.session.get('placements', {}).items() if k != placement]
+    request.session['placements'] = dict(earlier[-(PLACEMENTS - 1):] + [(placement, cart_id)])
+    request.session.save()
+
+
+def placed_order(request):
+    """
+    The order that the form sent now has placed already, or ``None``. Only the session that sent it
+    first is told, not whoever knows the form's or the cart's number.
+    """
+    placement = posted_placement(request)
+    cart_id = request.session.get('placements', {}).get(placement) if placement else None
+    session = CheckoutSession.objects.filter(event=request.event, cart_id=cart_id).first() if cart_id else None
+    return session.ordered_as(placement=placement) if session else None
 
 
 def get_or_create_cart_id(request, create=True):

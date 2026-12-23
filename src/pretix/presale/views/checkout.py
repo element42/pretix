@@ -43,7 +43,7 @@ from pretix.presale.views import (
     allow_frame_if_namespaced, cart_exists, get_cart,
     iframe_entry_view_wrapper, release_expired_cart,
 )
-from pretix.presale.views.cart import ordered_from_cart
+from pretix.presale.views.cart import placed_order
 
 
 @method_decorator(allow_frame_if_namespaced, 'dispatch')
@@ -59,6 +59,11 @@ class CheckoutView(View):
     def dispatch(self, request, *args, **kwargs):
         self.request = request
 
+        # The button that placed the order was pressed again: it leads to that order, whatever the cart holds now.
+        order = placed_order(request) if request.method == "POST" else None
+        if order:
+            return redirect_to_url(order_url(request.event, order))
+
         is_asyncaction_call = (
             request.method == "GET" and
             'async_id' in request.GET and
@@ -69,10 +74,6 @@ class CheckoutView(View):
         if request.method == "GET" and not is_asyncaction_call and release_expired_cart(request):
             return self.redirect(self.get_index_url(self.request))
         if not cart_exists(request) and not is_asyncaction_call:
-            # The button that placed the order was pressed again: its page leads to the order.
-            order = ordered_from_cart(request) if request.method == "POST" else None
-            if order:
-                return redirect_to_url(order_url(request.event, order))
             messages.error(request, _("Your cart is empty"))
             return self.redirect(self.get_index_url(self.request))
 

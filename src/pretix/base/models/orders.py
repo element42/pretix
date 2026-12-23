@@ -3212,18 +3212,21 @@ class CheckoutSession(models.Model):
         """
         return cls.objects.select_for_update(of=OF_SELF).filter(event=event, cart_id=cart_id).first()
 
-    def record_order(self, order, position_ids):
+    def record_order(self, order, position_ids, placement=None):
         """
-        The cart's positions became the order. The row stays, without the buyer's data, as the record
-        of that until the periodic clean-up deletes it.
+        The cart's positions became the order, placed by the form with the number ``placement``. The
+        row stays, without the buyer's data, as the record of that until the periodic clean-up deletes
+        it or the cart becomes another order.
         """
         self.customer = None
-        self.session_data = {'order': order.pk, 'positions': sorted(position_ids)}
+        self.session_data = {'order': order.pk, 'positions': sorted(position_ids), 'placement': placement}
         self.save(update_fields=['customer', 'session_data'])
 
-    def ordered_as(self, position_ids=()):
-        """The order that these positions, or whatever this cart held last, became, or ``None``."""
-        if not set(position_ids) <= set(self.session_data.get('positions', [])):
+    def ordered_as(self, position_ids=(), placement=None):
+        """The order that these positions became, or that this form placed, or ``None``."""
+        same_form = placement and placement == self.session_data.get('placement')
+        same_positions = position_ids and set(position_ids) <= set(self.session_data.get('positions', []))
+        if not same_form and not same_positions:
             return None
         return Order.objects.filter(event_id=self.event_id, pk=self.session_data.get('order')).first()
 

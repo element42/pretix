@@ -35,7 +35,7 @@ from i18nfield.strings import LazyI18nString
 
 from pretix.base.models import CartPosition, Order
 from pretix.base.models.orders import CheckoutSession
-from pretix.base.services.orders import perform_order
+from pretix.base.services.orders import OrderError, perform_order
 from pretix.base.settings import LazyI18nStringList
 
 from .test_checkout import BaseCheckoutTestCase
@@ -67,6 +67,7 @@ class PayAndPlaceTest(BaseCheckoutTestCase, TestCase):
             'confirm_confirm_text_0': 'yes',
             'place_order': '1',
             'shown_total': '23.00',
+            'placement': 'pay-form',
         }
         data.update(fields)
         return self.client.post(self.url, {k: v for k, v in data.items() if v is not None})
@@ -212,6 +213,16 @@ class PayAndPlaceTest(BaseCheckoutTestCase, TestCase):
         assert '/order/%s/%s/' % (order.code, order.secret) in response['Location']
 
     @override_settings(HAS_CELERY=True)
+    def test_the_waiting_page_goes_on_by_itself(self):
+        result = mock.Mock(id='abc-123', state='PENDING', info=None)
+        result.ready.return_value = False
+        with mock.patch('pretix.base.views.tasks.get_task_result', return_value=result):
+            doc = BeautifulSoup(self.client.get(self.url + '?async_id=abc-123').content, 'lxml')
+        scripts = [script['src'] for script in doc.select('script[type=module][src]')]
+        assert 'pretixpresale/shop/js/task.js' in scripts[0]
+        assert any('pretixpresale/shop/js/waiting.js' in src for src in scripts)
+
+    @override_settings(HAS_CELERY=True)
     def test_pay_result_as_json_after_the_basket_is_gone_leads_to_the_order(self):
         # The shop's script (asynctask.js) asks for the result as JSON.
         self.pay()
@@ -235,10 +246,20 @@ class PayAndPlaceTest(BaseCheckoutTestCase, TestCase):
 
     def test_confirming_again_leads_to_the_order_just_placed(self):
         self.pay(place_order=None)
-        self.client.post(self.confirm_url, {'confirm_confirm_text_0': 'yes'})
+        data = {'confirm_confirm_text_0': 'yes', 'placement': 'confirm-form'}
+        self.client.post(self.confirm_url, data)
         [order] = self.orders()
-        self.assert_leads_to(self.client.post(self.confirm_url, {'confirm_confirm_text_0': 'yes'}), order)
+        self.assert_leads_to(self.client.post(self.confirm_url, data), order)
         assert len(self.orders()) == 1
+
+    def test_each_form_that_places_an_order_has_its_own_number(self):
+        self.pay(place_order=None)
+        for url in (self.url, self.confirm_url):
+            numbers = {
+                BeautifulSoup(self.client.get(url).content, 'lxml').select_one('input[name=placement]')['value']
+                for _ in range(2)
+            }
+            assert len(numbers) == 2 and all(len(n) == 32 for n in numbers)
 
     def test_paying_again_before_the_first_answer_was_read_leads_to_the_order(self):
         # With Celery the first post only queued the task, and the browser
@@ -261,7 +282,8 @@ class PayAndPlaceTest(BaseCheckoutTestCase, TestCase):
         self.assert_leads_to(self.pay(), order)
         assert len(self.orders()) == 1
 
-    def test_a_repeated_order_mails_and_logs_once(self):
+    def queued_order(self):
+        """What the pay post hands to the task that places the order."""
         kwargs = {}
 
         def later(args, **options):
@@ -272,6 +294,20 @@ class PayAndPlaceTest(BaseCheckoutTestCase, TestCase):
 
         with mock.patch.object(perform_order, 'apply_async', side_effect=later):
             self.pay()
+        return kwargs
+
+    def test_a_repeated_order_is_not_refused_by_a_plugin_that_wants_positions(self):
+        kwargs = self.queued_order()
+        first = perform_order.apply(kwargs=dict(kwargs)).get()
+
+        def refuse(*args, positions, **kwargs):
+            if not positions.exists():
+                raise OrderError('No positions.')
+        with mock.patch('pretix.base.services.orders.validate_order.send', side_effect=refuse):
+            assert perform_order.apply(kwargs=dict(kwargs)).get() == first
+
+    def test_a_repeated_order_mails_and_logs_once(self):
+        kwargs = self.queued_order()
         perform_order.apply(kwargs=dict(kwargs)).get()
         [order] = self.orders()
         with scopes_disabled():
@@ -281,24 +317,103 @@ class PayAndPlaceTest(BaseCheckoutTestCase, TestCase):
             assert order.all_logentries().count() == logged
             assert order.payments.count() == 1
 
+    def set_quantity(self, count=1):
+        """Fills the current cart as the event page does. Returns its ID."""
+        self.client.post('/%s/%s/cart/set?next=/x' % (self.orga.slug, self.event.slug),
+                         {'item_%d' % self.ticket.pk: str(count)})
+        cart_id = self.client.session['current_cart_event_{}'.format(self.event.pk)]
+        with scopes_disabled():
+            assert CartPosition.objects.filter(cart_id=cart_id).count() == count
+        return cart_id
+
+    def back_to_the_ordered_cart(self):
+        """As if the answer that gave the visitor a new cart was never read."""
+        session = self.client.session
+        session['carts'] = {self.session_key: {}}
+        session['current_cart_event_{}'.format(self.event.pk)] = self.session_key
+        session.save()
+
+    def expire(self, cart_id):
+        with scopes_disabled():
+            CartPosition.objects.filter(cart_id=cart_id).update(expires=now() - timedelta(minutes=1))
+
+    def pay_past_the_questions(self, **fields):
+        with mock.patch('pretix.presale.checkoutflow.QuestionsStep.is_completed', return_value=True):
+            return self.pay(**fields)
+
     def test_new_tickets_in_an_ordered_basket_are_a_new_order(self):
         self.pay()
         [first] = self.orders()
-        with scopes_disabled():
-            CartPosition.objects.create(
-                event=self.event, cart_id=self.current_cart(), item=self.ticket,
-                price=23, expires=now() + timedelta(minutes=10)
-            )
-        with mock.patch('pretix.presale.checkoutflow.QuestionsStep.is_completed', return_value=True):
-            response = self.pay()
-        orders = self.orders()
-        assert len(orders) == 2
-        [second] = [o for o in orders if o.pk != first.pk]
+        self.back_to_the_ordered_cart()
+        assert self.set_quantity() == self.session_key
+        response = self.pay_past_the_questions(placement='second-form')
+        assert len(self.orders()) == 2
+        [second] = [o for o in self.orders() if o.pk != first.pk]
         self.assert_leads_to(response, second)
+
+    def test_a_second_purchase_that_sold_out_does_not_lead_to_the_first(self):
+        self.pay()
+        self.expire(self.set_quantity())
+        self.quota_tickets.size = 0
+        self.quota_tickets.save()
+        for _ in range(2):
+            response = self.pay_past_the_questions(placement='second-form')
+            assert response.status_code == 302 and '/order/' not in response['Location']
+        assert len(self.orders()) == 1
+
+    def test_a_second_purchase_released_in_another_tab_does_not_lead_to_the_first(self):
+        for same_cart in (False, True):
+            with self.subTest(same_cart=same_cart):
+                if not self.orders():
+                    self.pay()
+                if same_cart:
+                    self.back_to_the_ordered_cart()
+                self.expire(self.set_quantity())
+                self.client.get('/%s/%s/' % (self.orga.slug, self.event.slug))
+                response = self.pay(placement='second-form')
+                assert response.status_code == 302 and '/order/' not in response['Location']
+
+    def test_an_old_pay_page_leads_to_its_order_and_not_to_a_new_one(self):
+        # The browser's back button, after new tickets went into the basket.
+        self.pay()
+        [first] = self.orders()
+        cart_id = self.set_quantity()
+        self.assert_leads_to(self.pay_past_the_questions(), first)
+        assert len(self.orders()) == 1
+        with scopes_disabled():
+            assert CartPosition.objects.filter(cart_id=cart_id).count() == 1
+
+    def test_the_answer_asked_for_twice_keeps_the_way_to_the_order(self):
+        self.pay()
+        [order] = self.orders()
+        with override_settings(HAS_CELERY=True), self.finished({'order_id': order.pk}):
+            for _ in range(2):
+                self.client.get(self.url + '?async_id=abc-123&ajax=1')
+        self.assert_leads_to(self.pay(), order)
 
     def test_another_visitor_is_not_led_to_the_order(self):
         self.pay()
-        response = self.client_class().post(self.url, {'place_order': '1'})
+        for path in ('', 'w/abcdefghijklmnop/'):
+            url = '/%s/%s/%scheckout/payment/?take_cart_id=%s' % (self.orga.slug, self.event.slug, path, self.session_key)
+            response = self.client_class().post(url, {'place_order': '1', 'placement': 'pay-form'})
+            assert response.status_code == 302 and '/order/' not in response['Location']
+
+    def test_after_the_logout_the_browser_is_not_led_to_the_order(self):
+        self.orga.settings.customer_accounts = True
+        with scopes_disabled():
+            customer = self.orga.customers.create(email='john@example.org', is_verified=True, is_active=True)
+            customer.set_password('foo')
+            customer.save()
+        self.client.post('/%s/account/login' % self.orga.slug, {'email': 'john@example.org', 'password': 'foo'})
+        session = self.client.session
+        session['carts'][self.session_key].update(
+            {'customer': customer.pk, 'customer_cart_tied_to_login': True, 'customer_mode': 'login'})
+        session.save()
+        self.pay()
+        [order] = self.orders()
+        self.assert_leads_to(self.pay(), order)
+        self.client.get('/%s/account/logout' % self.orga.slug)
+        response = self.pay()
         assert response.status_code == 302 and '/order/' not in response['Location']
 
     def test_opening_the_checkout_after_the_order_says_the_basket_is_empty(self):
@@ -309,17 +424,19 @@ class PayAndPlaceTest(BaseCheckoutTestCase, TestCase):
     def test_a_deleted_order_is_not_led_to(self):
         self.pay()
         with scopes_disabled():
-            CheckoutSession.objects.update(session_data={'order': 0, 'positions': [self.position.pk]})
+            CheckoutSession.objects.update(session_data={'order': 0, 'positions': [self.position.pk], 'placement': 'pay-form'})
         response = self.pay()
         assert response.status_code == 302 and '/order/' not in response['Location']
 
     def test_an_ordered_basket_keeps_no_personal_data(self):
+        with scopes_disabled():
+            customer = self.orga.customers.create(email='john@example.org')
+            CheckoutSession.objects.update(customer=customer, session_data={'email': 'john@example.org'})
         self.pay()
         with scopes_disabled():
             session = CheckoutSession.objects.get(cart_id=self.session_key)
             [order] = Order.objects.all()
             assert session.customer is None
-            assert session.session_data == {'order': order.pk, 'positions': [self.position.pk]}
-
-    def current_cart(self):
-        return self.client.session['current_cart_event_{}'.format(self.event.pk)]
+            assert session.session_data == {
+                'order': order.pk, 'positions': [self.position.pk], 'placement': 'pay-form',
+            }
