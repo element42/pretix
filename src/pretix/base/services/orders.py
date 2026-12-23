@@ -1127,6 +1127,7 @@ def _create_order(event: Event, *, email: str, positions: List[CartPosition], no
                     process_initiated=False,
                 ))
 
+    position_ids = [p.pk for p in positions]  # gone once transformed
     orderpositions = OrderPosition.transform_cart_positions(positions, order)
     order.create_transactions(positions=orderpositions, fees=fees, is_new=True)
     order.log_action('pretix.event.order.placed')
@@ -1142,7 +1143,7 @@ def _create_order(event: Event, *, email: str, positions: List[CartPosition], no
             pass
         else:
             session.answers.update(order=order, checkoutsession=None)
-            session.delete()
+            session.record_order(order, position_ids)
 
     order_placed.send(event, order=order, bulk=False)
     return order, payments
@@ -1203,6 +1204,11 @@ def _perform_order(event: Event, payment_requests: List[dict], position_ids: Lis
         sales_channel = event.organizer.sales_channels.get(identifier=sales_channel)
     except SalesChannel.DoesNotExist:
         raise OrderError("Invalid sales channel.")
+
+    # Ordering a cart again, as a second press on the button does, gives the order it became.
+    cart_session = CheckoutSession.objects.filter(event=event, cart_id=cart_id).first() if cart_id else None
+    if cart_session and (order := cart_session.ordered_as(position_ids)):
+        return {'order_id': order.id, 'warnings': []}
 
     if email == settings.PRETIX_EMAIL_NONE_VALUE:
         email = None
@@ -1265,6 +1271,10 @@ def _perform_order(event: Event, payment_requests: List[dict], position_ids: Lis
     time_machine_now_dt = time_machine_now(real_now_dt)
     err_out = None
     with transaction.atomic(durable=True):
+        # Another task may have ordered the cart since the look above; from here on none can.
+        cart_session = CheckoutSession.lock_cart(event, cart_id) if cart_id else None
+        if cart_session and (order := cart_session.ordered_as(position_ids)):
+            return {'order_id': order.id, 'warnings': []}
         positions = list(
             positions.select_related('item', 'variation', 'subevent', 'seat', 'addon_to').prefetch_related('addons')
         )

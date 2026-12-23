@@ -1307,6 +1307,21 @@ class QuestionsStep(CartQuestionsViewMixin, CartMixin, TemplateFlowStep):
         caches['default'].set(key + ':valid', True, timeout=12 * 3600)  # but recalculate after 12 hours
 
 
+def order_url(event, order):
+    """Where the buyer goes once the order is placed: on to its payment, or to the order."""
+    payment = order.payments.filter(state=OrderPayment.PAYMENT_STATE_CREATED).first()
+    if not payment:
+        return eventreverse(event, 'presale:event.order', kwargs={
+            'order': order.code,
+            'secret': order.secret,
+        }) + '?thanks=1'
+    return eventreverse(event, 'presale:event.order.pay.complete', kwargs={
+        'order': order.code,
+        'secret': order.secret,
+        'payment': payment.pk
+    })
+
+
 class OrderPlacementMixin:
     """
     Placing the order from the cart session, as the confirmation step does.
@@ -1402,17 +1417,7 @@ class OrderPlacementMixin:
         return self.get_step_url(self.request)
 
     def get_order_url(self, order):
-        payment = order.payments.filter(state=OrderPayment.PAYMENT_STATE_CREATED).first()
-        if not payment:
-            return eventreverse(self.request.event, 'presale:event.order', kwargs={
-                'order': order.code,
-                'secret': order.secret,
-            }) + '?thanks=1'
-        return eventreverse(self.request.event, 'presale:event.order.pay.complete', kwargs={
-            'order': order.code,
-            'secret': order.secret,
-            'payment': payment.pk
-        })
+        return order_url(self.request.event, order)
 
 
 class PaymentStep(CartMixin, OrderPlacementMixin, AsyncAction, TemplateFlowStep):
