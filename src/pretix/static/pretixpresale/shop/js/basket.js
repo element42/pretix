@@ -30,7 +30,7 @@
  */
 
 const SETTLE_MS = 300;
-const { run, sendPlainly, begin, end } = window.shopTask;
+const { run, sendPlainly, begin, end, lost } = window.shopTask;
 
 async function page(address) {
     const response = await fetch(address, { credentials: "same-origin" });
@@ -151,8 +151,11 @@ async function change(form, submitter, region) {
     let data;
     try {
         data = await run(form, submitter);
-    } catch {
-        sendPlainly(form, submitter);
+    } catch (error) {
+        delete region.dataset.sending;
+        region.removeAttribute("aria-busy");
+        if (error.offline) lost(form, submitter);
+        else sendPlainly(form, submitter);
         return;
     }
     try {
@@ -196,7 +199,9 @@ async function reserve(form) {
         const { submitter } = live.onward;
         live.onward = null;
         end(form);
-        form.requestSubmit(submitter);
+        // A click where the browser has no requestSubmit (Safari before 16).
+        if (form.requestSubmit) form.requestSubmit(submitter);
+        else (submitter || form.querySelector(".btn-main")).click();
     } else if (live.again) {
         reserve(form);
     }
@@ -255,6 +260,8 @@ document.addEventListener("change", counted);
 
 // Back from another page, the browser may show this one as it was left.
 window.addEventListener("pageshow", async (event) => {
+    // Whatever was under way when the page was left is not coming back.
+    if (event.persisted) Object.assign(live, { timer: null, sending: false, again: false, onward: null });
     if (!event.persisted || typeof fetch !== "function" || typeof DOMParser !== "function") return;
     if (!document.querySelector(".shop-header")) return;
     try {

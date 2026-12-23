@@ -10,7 +10,11 @@ async function send(form, submitter) {
     let data;
     try {
         data = await window.shopTask.run(form, submitter);
-    } catch {
+    } catch (error) {
+        if (error.offline) {
+            window.shopTask.lost(form, submitter);
+            return;
+        }
         window.shopTask.end(form);
         window.shopTask.sendPlainly(form, submitter);
         return;

@@ -19,7 +19,7 @@ const done = (redirect) => json({ ready: true, success: true, redirect });
 const pending = (address) => json({ ready: false, async_id: "a", check_url: address });
 
 function html(body, scripts) {
-    return `<!doctype html><meta charset="utf-8"><body data-message-sending="Busy">
+    return `<!doctype html><meta charset="utf-8"><body data-message-sending="Busy" data-message-offline="No answer">
         <header class="shop-header"><div class="shop-header-main"></div></header><main id="content">${body}</main>
         ${["task", ...scripts].map((s) => `<script type="module" src="/js/${s}.js"></script>`).join("")}`;
 }
@@ -120,6 +120,54 @@ const checks = {
         assert.deepEqual(log, ["POST /do", "SUBMIT PLAINLY"]);
     },
 
+    async "a post without an answer is left to the visitor"(browser) {
+        const { page, log, press } = await open(browser, TASK_FORM(), ["asynctask"], () => null);
+        await press("button");
+        await until(async () => (await page.textContent(".sending")) === "No answer", "the sentence");
+        await pause(300);
+        assert.deepEqual(log, ["POST /do"]);
+        assert.equal(await page.getAttribute("button", "aria-busy"), null);
+        await press("button");
+        await until(() => log.length === 2, "the second post");
+    },
+
+    async "a basket change without an answer can be made again"(browser) {
+        const { page, log, press } = await open(browser,
+            '<div class="basket"><form method="post" action="/set?next=/page"><button name="item_1" value="1">-</button></form></div>',
+            ["basket"], () => null);
+        for (const n of [1, 2]) {
+            await press("button");
+            await until(() => log.length === n, "post " + n);
+            await until(async () => (await page.locator(".sending").count()) && (await page.textContent(".sending")) === "No answer", "the sentence");
+        }
+    },
+
+    async "back from the history, the checkout can be pressed again"(browser) {
+        const { page, log, press } = await open(browser, LIVE_FORM, ["stepper", "asynctask", "basket"], (request, address) => {
+            if (address === "/page") return { contentType: "text/html", body: "" };
+            if (address.includes("checkout")) return done("/checkout");
+            return request.method() === "POST" ? pending("/set?async_id=a") : { status: 403, body: "" };
+        });
+        await press(".plus");
+        await until(() => log.includes("GO /set?async_id=a"), "pretix's page");
+        await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+        await press(".btn-main");
+        await until(() => log.includes("GO /checkout"), "the checkout");
+    },
+
+    async "without requestSubmit the checkout still follows the reservation"(browser) {
+        let release;
+        const held = new Promise((r) => { release = r; });
+        const { page, log, press } = await open(browser, LIVE_FORM, ["stepper", "asynctask", "basket"],
+            async (request, address) => (address.includes("checkout") ? done("/checkout") : (await held, done("/event"))));
+        await page.evaluate(() => { HTMLFormElement.prototype.requestSubmit = undefined; });
+        await press(".plus");
+        await until(() => log.length === 1, "the reservation");
+        await press(".btn-main");
+        release();
+        await until(() => log.includes("GO /checkout"), "the checkout");
+    },
+
     async "a download can be asked for again"(browser) {
         const { log, press } = await open(browser, TASK_FORM("data-asynctask-download"), ["asynctask"], () => done("/ticket.pkpass"));
         for (const n of [1, 2]) {
@@ -178,6 +226,13 @@ const checks = {
             counts.push(await page.inputValue("input"));
         }
         assert.deepEqual(counts, ["2", "3", "2", "0"]);
+    },
+
+    async "a product's variations reach its minimum together"(browser) {
+        const row = (id) => `<div class="stepper" id="${id}"><input type="number" value="0" min="0" max="5" data-least="2" data-product="7"></div>`;
+        const { page, press } = await open(browser, `<form>${row("s")}${row("m")}</form>`, ["stepper"], () => null);
+        for (const button of ["#s .plus", "#m .plus", "#s .minus"]) await press(button);
+        assert.deepEqual([await page.inputValue("#s input"), await page.inputValue("#m input")], ["1", "1"]);
     },
 };
 

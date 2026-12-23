@@ -52,7 +52,8 @@
       data-message-required="{% trans "This field is required." %}"
       data-message-email="{% trans "Enter a valid email address." %}"
       data-message-invalid="{% trans "Enter a valid value." %}"
-      data-message-sending="{% trans "We are processing your request …" %}">
+      data-message-sending="{% trans "We are processing your request …" %}"
+      data-message-offline="{% trans "We got no answer. Check your connection and try again." %}">
 {% if shop_theme.background_image %}<div class="shop-backdrop" aria-hidden="true"></div>{% endif %}
 {% if html_page_header %}<div class="shop-layer">{{ html_page_header|safe }}</div>{% endif %}
 <a href="#content" class="skip-link">{% trans "Skip to main content" %}</a>

@@ -7,7 +7,8 @@
  * come from the stepper's data-decrease and data-increase. A count set from
  * outside (basket.js, after the basket changed) updates the buttons when an
  * input event follows it. A product sold from a minimum per order (data-least)
- * goes from none to that minimum in one press, and back.
+ * goes from none to that minimum in one press, and back; its variations
+ * (data-product) count together.
  *
  * On a voucher's page the form's data-voucher-uses are shared by its rows: a
  * row goes up to its own limit (data-own-max, empty for none) but no further
@@ -52,6 +53,14 @@ function enhance(stepper) {
         return Number.isNaN(n) ? 0 : n;
     }
 
+    // What the product's other variations count towards its minimum per order.
+    function otherRows() {
+        if (!least || !input.form) return 0;
+        return Array.from(input.form.querySelectorAll(".stepper input[data-product]"))
+            .filter((field) => field !== input && field.dataset.product === input.dataset.product)
+            .reduce((sum, field) => sum + count(field), 0);
+    }
+
     function current() {
         const n = parseInt(input.value, 10);
         return Number.isNaN(n) ? min : n;
@@ -78,8 +87,9 @@ function enhance(stepper) {
     function step(by) {
         const most = max();
         let n = current() + by;
-        // No count between none and the product's minimum per order.
-        if (n > 0 && n < least) n = by > 0 ? least : 0;
+        // No count between none and what the product still needs for its minimum.
+        const needed = Math.max(least - otherRows(), 0);
+        if (n > 0 && n < needed) n = by > 0 ? needed : 0;
         if (n < min) n = min;
         if (most !== null && n > most) n = most;
         if (String(n) === input.value) return;

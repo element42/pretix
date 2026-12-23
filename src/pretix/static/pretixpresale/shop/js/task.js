@@ -5,11 +5,12 @@
  * pretix runs the slow steps (setting the basket, placing or cancelling an
  * order) as a task: posted with ajax=1 they answer in JSON, with the page to go
  * to once the task is done, or with a check_url to ask again until it is.
- * run() posts the form once and follows its task. Once pretix has taken the
- * post, it is never sent again: a lost connection or a busy server is asked
- * again, ever more slowly, and any other answer leaves the task to pretix's
- * own page for it. Only a post that got no answer pretix gives a task is
- * reported (TaskNotTaken), for the caller to send the ordinary way.
+ * run() posts the form once and follows its task. While it follows, a lost
+ * connection or a busy server is asked again, ever more slowly, and any other
+ * answer leaves the task to pretix's own page for it. A post pretix did not
+ * take as a task is reported (TaskNotTaken): to send the ordinary way, or,
+ * when no answer came at all (offline), to leave to the visitor, as pretix may
+ * have taken it. lost() tells them so.
  *
  * begin() and end() mark a form as being sent: a second press does nothing,
  * its button shows that it is busy, and after a second a sentence says so. An
@@ -94,20 +95,24 @@ function sendPlainly(form, submitter) {
 
 const sending = new Map();
 
-function begin(form, submitter) {
-    if (sending.has(form)) return false;
+function noticeAfter(form, submitter, role) {
+    form.querySelectorAll(".sending").forEach((old) => old.remove());
     const button = submitter || form.querySelector(".btn-main");
     const notice = document.createElement("p");
     notice.className = "sending";
-    notice.setAttribute("role", "status");
-    if (button) {
-        button.setAttribute("aria-busy", "true");
-        button.after(notice);
-    }
+    notice.setAttribute("role", role);
+    if (button) button.after(notice);
+    return { button, notice };
+}
+
+function begin(form, submitter) {
+    if (sending.has(form)) return false;
+    const { button, notice } = noticeAfter(form, submitter, "status");
+    if (button) button.setAttribute("aria-busy", "true");
     const timer = setTimeout(() => {
         notice.textContent = document.body.dataset.messageSending || "";
     }, NOTICE_MS);
-    sending.set(form, { button, notice, timer });
+    sending.set(form, { button, notice, timers: [timer] });
     return true;
 }
 
@@ -115,9 +120,15 @@ function end(form) {
     const marks = sending.get(form);
     if (!marks) return;
     sending.delete(form);
-    clearTimeout(marks.timer);
+    marks.timers.forEach(clearTimeout);
     marks.notice.remove();
     if (marks.button) marks.button.removeAttribute("aria-busy");
+}
+
+// No answer came to the form's post: the visitor decides whether to send it again.
+function lost(form, submitter) {
+    end(form);
+    noticeAfter(form, submitter, "alert").notice.textContent = document.body.dataset.messageOffline || "";
 }
 
 // On the window, after the scripts that take a form over have prevented it.
@@ -129,11 +140,11 @@ window.addEventListener("submit", (event) => {
         event.preventDefault();
         return;
     }
-    setTimeout(() => end(form), STOPPED_MS);
+    sending.get(form).timers.push(setTimeout(() => end(form), STOPPED_MS));
 });
 
 window.addEventListener("pageshow", (event) => {
     if (event.persisted) [...sending.keys()].forEach(end);
 });
 
-window.shopTask = { run, follow, sendPlainly, begin, end };
+window.shopTask = { run, follow, sendPlainly, begin, end, lost };
