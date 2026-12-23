@@ -39907,6 +39907,10 @@ msgid "If you signed up, your personal link is in your email."
 msgstr "Heb je je ingeschreven, dan staat je persoonlijke link in je e-mail."
 
 #: pretix/plugins/preregistration/forms.py
+msgid "Many people on your network have just signed up. Try again in an hour, or use another network, for instance mobile data."
+msgstr "Vanaf jouw netwerk hebben zich zojuist veel mensen ingeschreven. Probeer het over een uur opnieuw, of gebruik een ander netwerk, bijvoorbeeld mobiele data."
+
+#: pretix/plugins/preregistration/forms.py
 msgid "You are signed up. We will email you a personal link before the public sale."
 msgstr "Je bent ingeschreven. Vóór de publieke verkoop sturen we je een persoonlijke link per e-mail."
 

@@ -40923,6 +40923,10 @@ msgid "If you signed up, your personal link is in your email."
 msgstr "Wenn Sie sich angemeldet haben, finden Sie Ihren persönlichen Link in Ihrer E-Mail."
 
 #: pretix/plugins/preregistration/forms.py
+msgid "Many people on your network have just signed up. Try again in an hour, or use another network, for instance mobile data."
+msgstr "Aus Ihrem Netzwerk haben sich gerade viele Personen angemeldet. Versuchen Sie es in einer Stunde erneut oder nutzen Sie ein anderes Netzwerk, zum Beispiel mobile Daten."
+
+#: pretix/plugins/preregistration/forms.py
 msgid "You are signed up. We will email you a personal link before the public sale."
 msgstr "Sie sind angemeldet. Vor dem öffentlichen Verkauf senden wir Ihnen einen persönlichen Link per E-Mail."
 

@@ -19,6 +19,7 @@
 # You should have received a copy of the GNU Affero General Public License along with this program.  If not, see
 # <https://www.gnu.org/licenses/>.
 #
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -39,6 +40,8 @@ from .conftest import SALE_START
 
 CONFIRMED = "You are signed up. We will email you a personal link before the public sale."
 CLOSED = "Signing up has closed."
+TOO_MANY = ("Many people on your network have just signed up. Try again in an hour, or use another network, "
+            "for instance mobile data.")
 # A public address (not a documentation range, which Python counts as private):
 # pretix does not rate-limit an address it cannot tell.
 VISITOR = '93.184.216.34'
@@ -167,42 +170,85 @@ def test_honeypot_filled_stores_nothing_and_confirms(client, open_event):
     assert signups(open_event) == []
 
 
+class Limiter:
+    """Counts as pretix's rate_limit does with Redis, which the tests do not have."""
+    def __init__(self):
+        self.counts = Counter()
+
+    def __call__(self, key, *parameters, max_num, expire_time, increase=True):
+        assert expire_time == 3600
+        self.counts[key, *parameters] += increase
+        return self.counts[key, *parameters] > max_num
+
+
+@pytest.fixture
+def limiter(monkeypatch):
+    limiter = Limiter()
+    monkeypatch.setattr(views, 'rate_limit', limiter)
+    monkeypatch.setattr(views, 'SIGNUPS_PER_NETWORK', 2)
+    return limiter
+
+
+def post_from(client, event, email, ip=VISITOR):
+    """Signs up from the address; what the block then shows: its confirmation and its error."""
+    r = client.post(url(event), {'email': email}, REMOTE_ADDR=ip)
+    page = BeautifulSoup(client.get(page_of(r)).content, 'html.parser')
+    error = page.select_one('#preregistration-signup .field-error')
+    return confirmation_on(str(page)), error and error.get_text(strip=True), page
+
+
 @pytest.mark.django_db
-def test_rate_limited_stores_nothing_and_confirms(client, open_event, monkeypatch):
-    calls = []
-
-    def limited(key, *parameters, **kwargs):
-        calls.append((key, parameters, kwargs))
-        return True
-
-    monkeypatch.setattr(views, 'rate_limit', limited)
-    r = client.post(url(open_event), {'email': 'ann@example.org'}, REMOTE_ADDR=VISITOR)
-    assert_confirmed(client, r, open_event)
-    assert signups(open_event) == []
-    [(key, parameters, kwargs)] = calls
-    assert key == 'preregistration'
-    assert parameters == (open_event.pk, VISITOR)
-    assert 'include_ip_from_request' not in kwargs
-    assert (kwargs['max_num'], kwargs['expire_time']) == (5, 3600)
+def test_above_the_limit_a_visitor_is_told_and_nothing_is_stored(client, open_event, limiter, caplog):
+    for email in ('ann@example.org', 'bob@example.org'):
+        assert post_from(client, open_event, email)[:2] == (CONFIRMED, None)
+    confirmation, error, page = post_from(client, open_event, 'eve@example.org')
+    assert confirmation is None
+    assert error == TOO_MANY
+    # The address stays in the field, to send it again later.
+    assert page.select_one('#preregistration-signup input[type=email]')['value'] == 'eve@example.org'
+    assert [s.email for s in signups(open_event)] == ['ann@example.org', 'bob@example.org']
+    [record] = [r for r in caplog.records if r.name == views.__name__]
+    assert open_event.slug in record.getMessage()
+    assert 'eve@' not in record.getMessage() and VISITOR not in record.getMessage()
+    # Shown once: opening the page again shows an empty block.
+    again = client.get('/{}/{}/'.format(open_event.organizer.slug, open_event.slug)).content.decode()
+    assert TOO_MANY not in again and 'eve@example.org' not in again
 
 
 @pytest.mark.django_db
-def test_not_rate_limited_asks_and_stores(client, open_event, monkeypatch):
-    calls = []
-    monkeypatch.setattr(views, 'rate_limit', lambda *a, **k: calls.append(a) or False)
+def test_above_the_limit_a_known_address_gets_the_same_answer(client, open_event, limiter):
+    # Else the answer would tell who has signed up.
+    for email in ('ann@example.org', 'bob@example.org'):
+        post_from(client, open_event, email)
+    known, unknown = post_from(client, open_event, 'ann@example.org'), post_from(client, open_event, 'eve@example.org')
+    assert known[:2] == unknown[:2] == (None, TOO_MANY)
+
+
+@pytest.mark.django_db
+def test_another_network_is_not_limited(client, open_event, limiter):
+    for email in ('ann@example.org', 'bob@example.org', 'eve@example.org'):
+        post_from(client, open_event, email)
+    assert post_from(client, open_event, 'eve@example.org', ip='9.9.9.9')[0] == CONFIRMED
+
+
+def test_the_limit_fits_a_shared_network():
+    # A mobile provider or an office puts many visitors behind one address.
+    assert (views.SIGNUPS_PER_NETWORK, views.SIGNUP_WINDOW) == (100, 3600)
+
+
+@pytest.mark.django_db
+def test_not_rate_limited_asks_and_stores(client, open_event, limiter):
     client.post(url(open_event), {'email': 'ann@example.org'}, REMOTE_ADDR=VISITOR)
-    assert len(calls) == 1
+    assert limiter.counts == {('preregistration', open_event.pk, VISITOR): 1}
     assert len(signups(open_event)) == 1
 
 
 @pytest.mark.django_db
-def test_an_ipv6_visitor_is_limited_per_64(client, open_event, monkeypatch):
+def test_an_ipv6_visitor_is_limited_per_64(client, open_event, limiter):
     # A visitor holds a whole /64 and could rotate through it.
-    calls = []
-    monkeypatch.setattr(views, 'rate_limit', lambda *a, **k: calls.append(a) or False)
     client.post(url(open_event), {'email': 'ann@example.org'}, REMOTE_ADDR='2a01:4f8:1:2::1')
     client.post(url(open_event), {'email': 'bob@example.org'}, REMOTE_ADDR='2a01:4f8:1:2:ffff::9')
-    assert calls == [('preregistration', open_event.pk, '2a01:4f8:1:2::/64')] * 2
+    assert limiter.counts == {('preregistration', open_event.pk, '2a01:4f8:1:2::/64'): 2}
 
 
 @pytest.mark.django_db
@@ -215,14 +261,12 @@ def test_an_address_pretix_cannot_tell_is_not_limited(client, open_event, monkey
 
 
 @pytest.mark.django_db
-def test_a_repeated_signup_does_not_count_towards_the_limit(client, open_event, monkeypatch):
+def test_a_repeated_signup_does_not_count_towards_the_limit(client, open_event, limiter):
     # Pressing the button again must not keep a housemate from signing up.
-    calls = []
-    monkeypatch.setattr(views, 'rate_limit', lambda *a, **k: calls.append(a) or False)
     for _ in range(3):
         r = client.post(url(open_event), {'email': 'Ann@example.org'}, REMOTE_ADDR=VISITOR)
         assert_confirmed(client, r, open_event)
-    assert len(calls) == 1
+    assert limiter.counts == {('preregistration', open_event.pk, VISITOR): 1}
     assert len(signups(open_event)) == 1
 
 
@@ -325,13 +369,11 @@ def test_signup_texts_are_translated(client, open_event, locale, confirmed, clos
 
 
 @pytest.mark.django_db
-def test_ipv4_visitors_behind_a_dual_stack_socket_are_kept_apart(client, open_event, monkeypatch):
+def test_ipv4_visitors_behind_a_dual_stack_socket_are_kept_apart(client, open_event, limiter):
     # An IPv4-mapped IPv6 address is its IPv4 address, not the shared ::/64.
-    calls = []
-    monkeypatch.setattr(views, 'rate_limit', lambda *a, **k: calls.append(a) or False)
     client.post(url(open_event), {'email': 'ann@example.org'}, REMOTE_ADDR='::ffff:93.184.216.34')
     client.post(url(open_event), {'email': 'bob@example.org'}, REMOTE_ADDR='::ffff:93.184.216.35')
-    assert [c[2] for c in calls] == ['93.184.216.34', '93.184.216.35']
+    assert limiter.counts == {('preregistration', open_event.pk, '93.184.216.%d' % n): 1 for n in (34, 35)}
 
 
 @pytest.mark.django_db
