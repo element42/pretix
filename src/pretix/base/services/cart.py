@@ -106,6 +106,10 @@ class CartChanged(Exception):
     """Another task changed the cart's lines after ``CartManager.set_quantities`` read them: set them again."""
 
 
+# How often one task sets a cart's quantities that other tasks keep changing.
+SET_ATTEMPTS = 5
+
+
 error_messages = {
     'busy': gettext_lazy(
         'We were not able to process your request completely as the '
@@ -1872,13 +1876,19 @@ def set_cart_quantities(self, event: int, items: List[dict], cart_id: str=None, 
 
         try:
             try:
-                cm = CartManager(event=event, cart_id=cart_id, invoice_address=ia, widget_data=widget_data,
-                                 sales_channel=sales_channel)
-                cm.set_quantities(items)
-                cm.commit()
-            except (LockTimeoutException, CartChanged):
+                for _attempt in range(SET_ATTEMPTS):
+                    cm = CartManager(event=event, cart_id=cart_id, invoice_address=ia, widget_data=widget_data,
+                                     sales_channel=sales_channel)
+                    cm.set_quantities(items)
+                    try:
+                        cm.commit()
+                    except CartChanged:
+                        continue
+                    return
+                raise CartError(error_messages['busy'])
+            except LockTimeoutException:
                 self.retry()
-        except (MaxRetriesExceededError, LockTimeoutException, CartChanged):
+        except (MaxRetriesExceededError, LockTimeoutException):
             raise CartError(error_messages['busy'])
 
 

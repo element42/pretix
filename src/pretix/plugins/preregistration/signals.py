@@ -35,9 +35,7 @@ from pretix.base.signals import event_copy_data, register_data_shredders
 from pretix.control.signals import nav_event, nav_event_settings
 from pretix.presale.signals import front_page_top
 
-from .forms import (
-    CONFIRMED, CONFIRMED_KEY, SESSION_KEY, TOO_MANY, SignupForm,
-)
+from .forms import CONFIRMED, CONFIRMED_KEY, SESSION_KEY, TOO_MANY, SignupForm
 from .models import Preregistration
 # The importing of settings also registers the plugin's settings defaults.
 from .settings import (
