@@ -108,6 +108,18 @@ const checks = {
         assert.deepEqual(log, [], "the page that placed the order is not renewed");
         await press("button");
         assert.deepEqual(log, ["SUBMIT"]);
+        // A form the page got since, with a number of its own, was not sent.
+        log.length = 0;
+        await page.evaluate(() => { document.querySelector("input[name=placement]").value = "another"; });
+        await back(page);
+        await until(() => log.includes("GET /page"), "the basket as it is now, for the new form");
+    },
+
+    async "a row keeps its buttons clear of the sentence"(browser) {
+        const { page, press } = await open(browser, `<div class="rows"><div class="row">${TASK_FORM()}</div></div>`, ["asynctask"], () => null);
+        await press("button");
+        await until(() => page.locator(".row + .sending").count(), "the sentence under the row");
+        assert.equal(await page.locator(".row .sending").count(), 0);
     },
 
     async "a lost connection asks again and never posts again"(browser) {
