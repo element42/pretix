@@ -558,7 +558,9 @@ def test_post_faster_than_three_seconds_stores_nothing(client, event, beats):
 
 @pytest.mark.django_db
 @pytest.mark.parametrize('started', [None, '', 'nonsense', 'alert:1abc:forged',
-                                     TimestampSigner(salt='other').sign('alert')])
+                                     TimestampSigner(salt='other').sign('alert')],
+                         # Fixed names: the last stamp holds the time, and every test worker must collect the same.
+                         ids=['missing', 'empty', 'nonsense', 'forged', 'other salt'])
 def test_post_with_a_missing_or_bad_stamp_asks_to_try_again(client, event, beats, started):
     data = {'email': 'ann@example.org', 'items': [beats[1].pk]}
     if started is not None:
