@@ -28,6 +28,7 @@ from datetime import timedelta
 from unittest import mock
 
 from bs4 import BeautifulSoup
+from django.contrib.sessions.backends.db import SessionStore
 from django.test import TestCase, override_settings
 from django.utils.timezone import now
 from django_scopes import scopes_disabled
@@ -268,6 +269,8 @@ class PayAndPlaceTest(BaseCheckoutTestCase, TestCase):
 
         def later(args=(), kwargs=None, **options):
             queued.append((args, kwargs))
+            # Stored by now, not at the end of this request: a second press may be on its way.
+            assert SessionStore(self.client.session.session_key)['placements'] == {'pay-form': self.session_key}
             result = mock.Mock(id='abc-123')
             result.ready.return_value = False
             return result

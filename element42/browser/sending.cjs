@@ -95,6 +95,21 @@ const checks = {
         assert.deepEqual(log, ["SUBMIT", "SUBMIT"]);
     },
 
+    async "back from the payment, the pay page stays as it was and leads there again"(browser) {
+        const back = (page) => page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+        const form = '<form method="post" action="/pay"><input type="hidden" name="placement" value="n"><button class="btn-main">Pay</button></form>';
+        const { page, log, press } = await open(browser, form, ["basket"], () => ({ contentType: "text/html", body: "" }));
+        await back(page);
+        await until(() => log.includes("GET /page"), "the basket as it is now, on a page not sent");
+        await press("button");
+        log.length = 0;
+        await back(page);
+        await pause(300);
+        assert.deepEqual(log, [], "the page that placed the order is not renewed");
+        await press("button");
+        assert.deepEqual(log, ["SUBMIT"]);
+    },
+
     async "a lost connection asks again and never posts again"(browser) {
         const answers = [null, { status: 503, body: "" }, pending("/do?async_id=a"), done("/order")];
         const { log, press } = await open(browser, TASK_FORM(), ["asynctask"],
@@ -133,12 +148,15 @@ const checks = {
 
     async "a basket change without an answer can be made again"(browser) {
         const { page, log, press } = await open(browser,
-            '<div class="basket"><form method="post" action="/set?next=/page"><button name="item_1" value="1">-</button></form></div>',
+            '<div class="basket"><div class="basket-line"><form method="post" action="/set?next=/page"><button name="item_1" value="1">-</button></form></div></div>',
             ["basket"], () => null);
         for (const n of [1, 2]) {
             await press("button");
             await until(() => log.length === n, "post " + n);
             await until(async () => (await page.locator(".sending").count()) && (await page.textContent(".sending")) === "No answer", "the sentence");
+            // Under the line, not in it: there it would push the buttons over the name.
+            assert.equal(await page.locator(".basket-line .sending").count(), 0);
+            assert.equal(await page.locator(".basket-line + .sending").count(), 1);
         }
     },
 
@@ -242,8 +260,9 @@ const checks = {
     for (const type of [chromium, firefox, webkit]) {
         let browser;
         try {
-            browser = await type.launch();
-            await (await browser.newPage()).close();
+            browser = await type.launch({ timeout: 20000 });
+            // A browser that starts but cannot open a page (WebKit without a display) hangs here.
+            await Promise.race([browser.newPage().then((page) => page.close()), pause(20000).then(() => { throw new Error("no page"); })]);
         } catch (e) {
             console.log(`${type.name()}: not available here (${String(e).split("\n")[0].slice(0, 80)})`);
             continue;
@@ -260,5 +279,5 @@ const checks = {
         }
         await browser.close();
     }
-    if (failed || !ran) process.exit(1);
+    process.exit(failed || !ran ? 1 : 0);
 })();

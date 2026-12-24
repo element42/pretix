@@ -211,6 +211,11 @@ class EventPageTest(EventTestMixin, TestCase):
         self.ticket.save()
         field = self.page().select_one('#item_%d' % self.ticket.pk)
         assert (field['data-least'], field['data-product']) == ('2', str(self.ticket.pk))
+        # On a voucher's page too, which a personal link opens.
+        with scopes_disabled():
+            self.event.vouchers.create(code='FRIEND', item=self.ticket, max_usages=4)
+        doc = BeautifulSoup(self.client.get(self.url + 'redeem?voucher=FRIEND').content, 'lxml')
+        assert doc.select_one('#item_%d' % self.ticket.pk)['data-least'] == '2'
 
     def test_sold_out_variation_links_its_waiting_list(self):
         with scopes_disabled():

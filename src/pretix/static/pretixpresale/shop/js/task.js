@@ -94,19 +94,27 @@ function sendPlainly(form, submitter) {
 }
 
 const sending = new Map();
+const notices = new WeakMap();
 
+// The form's sentence: under its button, or under the whole line when the
+// button stands in a basket line, which has no room for it.
 function noticeAfter(form, submitter, role) {
-    form.querySelectorAll(".sending").forEach((old) => old.remove());
+    notices.get(form)?.remove();
     const button = submitter || form.querySelector(".btn-main");
     const notice = document.createElement("p");
     notice.className = "sending";
     notice.setAttribute("role", role);
-    if (button) button.after(notice);
+    notices.set(form, notice);
+    if (button) (button.closest(".basket-line") || button).after(notice);
     return { button, notice };
 }
 
+// Whether this page's pay or confirm form was sent (its number is spent).
+let placed = false;
+
 function begin(form, submitter) {
     if (sending.has(form)) return false;
+    if (form.querySelector('input[name="placement"]')) placed = true;
     const { button, notice } = noticeAfter(form, submitter, "status");
     if (button) button.setAttribute("aria-busy", "true");
     const timer = setTimeout(() => {
@@ -144,7 +152,12 @@ window.addEventListener("submit", (event) => {
 });
 
 window.addEventListener("pageshow", (event) => {
-    if (event.persisted) [...sending.keys()].forEach(end);
+    if (!event.persisted) return;
+    [...sending.keys()].forEach(end);
+    // Back from the payment, on the page that placed the order: it stays as it
+    // was, its basket too (basket.js would renew it), and its button leads to
+    // the order's payment again.
+    if (placed) event.stopImmediatePropagation();
 });
 
 window.shopTask = { run, follow, sendPlainly, begin, end, lost };
