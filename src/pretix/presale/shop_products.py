@@ -291,6 +291,7 @@ def shop_rows_context(request, context, cart_namespace: str, positions, allow_wa
         # One use left for the page: its rows are a choice of one (shop/product.html), as
         # pretix's were. None left, held by the basket's lines this page does not show: say so.
         context['voucher_choice'] = context['voucher_uses'] == 1
+        context['voucher_only_row'] = len([row for row in rows if row.buyable]) == 1
         context['voucher_full'] = context['voucher_uses'] == 0 and not any(
             n for key, n in context['cart_quantities'].items() if key in on_page)
     context['shop_any_buyable'] = any(row.buyable for row in rows)

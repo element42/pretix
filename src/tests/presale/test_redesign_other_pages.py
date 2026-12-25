@@ -122,7 +122,8 @@ class VoucherPageTest(CartTestMixin, TestCase):
         doc = soup(self.client.get(self.base() + 'redeem?voucher=ONLYTICKET'))
         choices = doc.select('main form[method=post] input[name=_selected_item]')
         assert [c['value'] for c in choices] == ['item_%d' % self.ticket.pk]
-        assert choices[0].has_attr('checked')
+        # Nothing to choose, so no button that does nothing.
+        assert choices[0]['type'] == 'hidden'
 
     def test_single_use_voucher_choice_replaces_its_line(self):
         with scopes_disabled():

@@ -14,7 +14,8 @@
     price when it is free.
     With voucher_choice (a voucher with one use left) the rows are a choice of
     one instead: a radio named _selected_item, as pretix's page had, and a zero
-    for the row, so that setting the basket drops the rows not chosen.
+    for the row, so that setting the basket drops the rows not chosen. The only
+    row to buy (voucher_only_row) is chosen without a radio.
 {% endcomment %}
 <article class="ticket{% if row.out %} is-out{% endif %}" id="product-{{ row.field }}">
     <h3 class="ticket-name" id="product-{{ row.field }}-name">
@@ -73,10 +74,14 @@
             {% endif %}
             {% if voucher_choice %}
                 <input type="hidden" name="{{ row.field }}" value="0">
-                <input type="radio" class="choice" name="_selected_item" value="{{ row.field }}" id="{{ row.field }}"
-                       aria-labelledby="product-{{ row.field }}-name"
-                       {% if itemnum == 1 or row.count %}checked{% endif %}
-                       {% if not sale_open %}disabled{% endif %}>
+                {% if voucher_only_row %}
+                    <input type="hidden" name="_selected_item" value="{{ row.field }}">
+                {% else %}
+                    <input type="radio" class="choice" name="_selected_item" value="{{ row.field }}" id="{{ row.field }}"
+                           aria-labelledby="product-{{ row.field }}-name"
+                           {% if itemnum == 1 or row.count %}checked{% endif %}
+                           {% if not sale_open %}disabled{% endif %}>
+                {% endif %}
             {% else %}
                 <div class="stepper" role="group" aria-labelledby="product-{{ row.field }}-name"
                      data-decrease="{% trans "Decrease quantity" %}" data-increase="{% trans "Increase quantity" %}">
