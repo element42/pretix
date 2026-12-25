@@ -28,7 +28,8 @@ does, in three steps:
 
 1. One transaction: the offer is taken under its row lock (skipped while
    another run holds it), then the seller's ticket and order. Still `sold`,
-   due and owed (an organiser may have refunded by hand), it becomes
+   due and owed (an organiser may have refunded by hand), with no refund
+   made outside pretix waiting for the organiser on the order, it becomes
    `refunding` with the time, and the refunds are created from
    `propose_auto_refunds`. That commits before any money moves, so the
    record of each refund is there before the provider pays.
@@ -74,6 +75,7 @@ FAILED_LATER = (OrderRefund.REFUND_STATE_FAILED, OrderRefund.REFUND_STATE_CANCEL
 
 # Why a refund failed, in the log entry's data.
 NOT_OWED = 'not_owed'
+EXTERNAL_REFUND = 'external_refund'
 LEFT_REFUNDING = 'left_refunding'
 NO_FULL_PROPOSAL = 'no_full_proposal'
 PROVIDER_FAILED = 'provider_failed'
@@ -129,6 +131,11 @@ def _start(pk, now_dt):
         OrderPosition.all.select_for_update(of=OF_SELF).filter(pk=offer.position_id).first()
         order = Order.objects.select_for_update(of=OF_SELF).select_related('event').get(pk=offer.position.order_id)
         amount = offer.refund_amount
+        if order.refunds.filter(state=OrderRefund.REFUND_STATE_EXTERNAL).exists():
+            # Money the provider says has left already (a chargeback, a refund made in its dashboard). The
+            # order's sums leave it out until the organiser has decided on it, so what is owed is not known.
+            _fail(offer, EXTERNAL_REFUND)
+            return None
         if order.pending_sum > -amount:
             _fail(offer, NOT_OWED, pending_sum=str(order.pending_sum))
             return None

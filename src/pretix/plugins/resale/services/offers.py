@@ -23,7 +23,9 @@ resale product's quota.
 
 A resale product's quota holds as many places as there are tickets offered,
 plus the sold offers whose buyer's ticket the quota still counts (not
-cancelled, its order paid or pending). Every change is made under the
+cancelled, its order paid or pending). The size is a copy, as pretix's cart
+reads the quota, so it is compared with the offers whenever either may have
+changed (signals.py) and in each periodic run (`sync_quotas`). Every change is made under the
 quota's lock, the one the cart takes, and recomputes the size from the
 offers. A transaction makes one `lock_objects` call: a receiver that touches
 several resale products locks all their quotas at once (`lock_quotas`) and
@@ -37,18 +39,17 @@ offered; PostgreSQL then ends one with a deadlock error rather than hanging,
 and the admin or the seller tries again."""
 import logging
 from datetime import datetime, time, timedelta
-from decimal import Decimal
 
-from django.contrib.contenttypes.models import ContentType
 from django.db import connection, transaction
-from django.db.models import Count, Q
+from django.db.models import Count, F, Q
 from django.utils.formats import date_format
 from django.utils.timezone import make_aware, now
 from django.utils.translation import gettext_lazy as _
 from django_scopes import scopes_disabled
 
 from pretix.base.i18n import language
-from pretix.base.models import Event, LogEntry, Order, OrderPosition
+from pretix.base.models import Event, Order, OrderPosition
+from pretix.base.models.event import Event_SettingsStore
 from pretix.base.reldate import RelativeDateWrapper
 from pretix.base.services.locking import lock_objects
 from pretix.base.services.mail import mail
@@ -57,10 +58,11 @@ from pretix.base.services.tasks import EventTask
 from pretix.base.templatetags.money import money_filter
 from pretix.base.timemachine import time_machine_now
 from pretix.celery_app import app
+from pretix.helpers.database import OF_SELF
 from pretix.multidomain.urlreverse import eventreverse_absolute
 
 from ..channels import IDENTIFIER as RESALE_CHANNEL
-from ..models import ResaleAlert, ResaleOffer
+from ..models import ResaleAlert, ResaleAlertNotice, ResaleOffer
 from ..settings import (
     MAIL_ALERT, MAIL_OFFERED, MAIL_WITHDRAWN, resale_item_ids, resale_map,
     window, window_open,
@@ -71,6 +73,7 @@ logger = logging.getLogger(__name__)
 PLUGIN = 'pretix.plugins.resale'
 OFFERED = PLUGIN + '.offered'
 ALERTED = PLUGIN + '.alerted'
+FAILED = PLUGIN + '.failed'
 
 # The block a sold ticket carries; its holder reads "Resold".
 BLOCK_SOLD = 'resale_sold'
@@ -86,8 +89,8 @@ HANDED_OVER = (
 # Offers the periodic steps still have work for.
 UNSETTLED = (ResaleOffer.STATE_OFFERED, ResaleOffer.STATE_SOLD, ResaleOffer.STATE_REFUNDING)
 
-# A ticket whose offer mailed a resale product's alerts mails them no second
-# time within this time.
+# An alert mailed about a ticket is not mailed about the same ticket and
+# product again within this time.
 ALERT_PAUSE = timedelta(hours=24)
 
 CANNOT_OFFER = _('This ticket cannot be offered for resale.')
@@ -187,58 +190,29 @@ def can_offer(position, now_dt=None, *, latest_offer=_UNKNOWN):
     event = order.event
     return (
         page_open(event, now_dt) and
-        order.status == Order.STATUS_PAID and
         order.testmode == event.testmode and
-        not position.canceled and
         position.addon_to_id is None and
         position.item.admission and
-        not position.blocked and
-        not position.checkins.exists() and
+        ticket_refusal(position) is None and
         resale_item_for(position) is not None and
         position.price > event.settings.resale_charge and
         not offered
     )
 
 
-def _holding(entries, **ids):
-    """The data of the log entries that hold the given IDs."""
-    for key, pk in ids.items():
-        # The data is JSON text, so this only narrows (1 also finds 12).
-        entries = entries.filter(data__contains='"%s": %d' % (key, pk))
-    return [
-        data for data in (entry.parsed_data for entry in entries)
-        if all(data.get(key) == pk for key, pk in ids.items())
-    ]
-
-
-def _ticket_data(position):
-    """What an offer rests on, kept in its log entry: the refund is made from
-    the price, the resale product from the product."""
-    return {'price': str(position.price), 'item': position.item_id, 'variation': position.variation_id}
-
-
 def ticket_changed(offer, position):
     """'product_changed' or 'price_changed' when `position`, the offer's
-    ticket as it is now, differs from the one offered (`_ticket_data`), else
-    None. An entry without that data is not compared.
-
-    An offer has one such entry, written with it (`offer`). It is read from
-    the ticket's order, whose log is indexed; a ticket split off to a new
-    order left it on the old one, so only then the event's log is searched."""
-    entries = LogEntry.objects.filter(event_id=offer.event_id, action_type=OFFERED)
-    on_order = entries.filter(content_type=ContentType.objects.get_for_model(Order), object_id=position.order_id)
-    for data in _holding(on_order, offer=offer.pk) or _holding(entries, offer=offer.pk):
-        if 'item' in data and (data['item'], data['variation']) != (position.item_id, position.variation_id):
-            return 'product_changed'
-        if 'price' in data and Decimal(data['price']) != position.price:
-            return 'price_changed'
+    ticket as it is now, differs from the one offered, else None."""
+    if (offer.item_id, offer.variation_id) != (position.item_id, position.variation_id):
+        return 'product_changed'
+    if offer.price != position.price:
+        return 'price_changed'
     return None
 
 
-def unsellable_reason(offer):
-    """Why the open offer's ticket can no longer be sold, or None while it
-    can. It reads the ticket and its order as `offer` holds them."""
-    position = offer.position
+def ticket_refusal(position):
+    """Why no buyer can be given the ticket now, whatever its offer, or None:
+    what holds both for offering it and for selling it."""
     if position.canceled or position.order.status == Order.STATUS_CANCELED:
         return 'cancelled'
     if position.order.status != Order.STATUS_PAID:
@@ -247,7 +221,14 @@ def unsellable_reason(offer):
         return 'blocked'
     if position.checkins.exists():
         return 'checked_in'
-    return ticket_changed(offer, position)
+    return None
+
+
+def unsellable_reason(offer):
+    """Why the open offer's ticket can no longer be sold, or None while it
+    can: the one rule for the periodic run, the receivers and the hand-over.
+    It reads the ticket and its order as `offer` holds them."""
+    return ticket_refusal(offer.position) or ticket_changed(offer, offer.position)
 
 
 def _keeps_valid_ticket(offer, reason):
@@ -276,11 +257,21 @@ def lock_quota(resale_item):
     return _quotas(resale_item)
 
 
+def is_own_quota(quota, product):
+    """Whether the quota counts the product alone. A quota lists a product's
+    variations apart from the product."""
+    return not quota.items.exclude(pk=product.pk).exists() and \
+        not quota.variations.exclude(item=product).exists()
+
+
 def quota_size(resale_item):
     """The size the resale product's quota should have (calls made, "The
-    quota's size")."""
+    quota's size"). Only offers of the event's mode, test or real, are for
+    sale: the others keep their state and count again when the mode is back."""
     offers = ResaleOffer.objects.filter(resale_item=resale_item)
-    offered = offers.filter(state=ResaleOffer.STATE_OFFERED).count()
+    offered = offers.filter(
+        state=ResaleOffer.STATE_OFFERED, position__order__testmode=F('event__testmode'),
+    ).count()
     held = offers.filter(
         state__in=HANDED_OVER,
         buyer_position__isnull=False,
@@ -295,9 +286,15 @@ def _resize(resale_item, quotas):
     size = quota_size(resale_item)
     for quota in quotas:
         quota.refresh_from_db(fields=['size'])
-        if quota.size != size:
-            quota.size = size
-            quota.save(update_fields=['size'])
+        if quota.size == size:
+            continue
+        if not is_own_quota(quota, resale_item):
+            # The settings refuse such a quota, so it was shared later. Its size is other products' too.
+            logger.error('Quota %s of resale product %s counts other products too and is not resized',
+                         quota.pk, resale_item.pk)
+            continue
+        quota.size = size
+        quota.save(update_fields=['size'])
 
 
 def sync_quota(resale_item, *, lock=True):
@@ -307,6 +304,60 @@ def sync_quota(resale_item, *, lock=True):
     with transaction.atomic():
         quotas = lock_quota(resale_item) if lock else _quotas(resale_item)
         _resize(resale_item, quotas)
+
+
+def quota_products(event):
+    """The resale products whose quotas follow their offers: those a ticket
+    is offered as and, while the event has the plugin, those in its map. A
+    product the organiser uses otherwise after unticking the plugin is left
+    alone."""
+    mapped = resale_item_ids(event) if PLUGIN in event.get_plugins() else set()
+    return list(event.items.filter(
+        Q(pk__in=mapped) |
+        Q(pk__in=ResaleOffer.objects.filter(event=event, state=ResaleOffer.STATE_OFFERED).values('resale_item_id'))
+    ))
+
+
+def sync_quotas(event):
+    """Sizes the quotas of all the event's resale products by their offers,
+    taking the locks only when a size is off."""
+    off = []
+    for item in quota_products(event):
+        size = quota_size(item)
+        if any(quota.size != size and is_own_quota(quota, item) for quota in _quotas(item)):
+            off.append(item)
+    if off:
+        with transaction.atomic():
+            lock_quotas(off, event)
+            for item in off:
+                sync_quota(item, lock=False)
+
+
+def sync_event_quotas(event_id):
+    """`sync_quotas` for the event with this ID, when it exists and has
+    resale products. A failure is left to the next periodic run."""
+    try:
+        with scopes_disabled():
+            event = _quota_events().filter(pk=event_id).first()
+            if event is not None:
+                sync_quotas(event)
+    except Exception:
+        logger.exception('Could not size the resale quotas of event %s', event_id)
+
+
+def _quota_events():
+    return Event.objects.filter(
+        Q(pk__in=Event_SettingsStore.objects.filter(key='resale_map').values('object_id')) |
+        Q(pk__in=ResaleOffer.objects.filter(state=ResaleOffer.STATE_OFFERED).values('event_id'))
+    )
+
+
+def sync_all_quotas():
+    """`sync_quotas` for every event with resale products: what no signal
+    told the plugin."""
+    with scopes_disabled():
+        for event_id in list(_quota_events().values_list('pk', flat=True)):
+            sync_event_quotas(event_id)
 
 
 def _free_places(quotas):
@@ -395,10 +446,11 @@ def offer(position, *, user=None, auth=None):
         event = position.order.event
         new = ResaleOffer.objects.create(
             event=event, position=position, resale_item=resale_item,
+            item=position.item, variation=position.variation, price=position.price,
             refund_amount=position.price - event.settings.resale_charge,
         )
         _resize(resale_item, quotas)
-        position.order.log_action(OFFERED, data=_log_data(new, **_ticket_data(position)), user=user, auth=auth)
+        position.order.log_action(OFFERED, data=_log_data(new), user=user, auth=auth)
         _send(new, MAIL_OFFERED)
         event_id, item_id, order_id, position_id = event.pk, resale_item.pk, position.order_id, position.pk
         transaction.on_commit(lambda: notify_alerts.apply_async(
@@ -426,7 +478,9 @@ def withdraw(offer, *, forced=False, lock=True, user=None, auth=None):
             if forced:
                 return
             raise OrderError(NOT_OFFERED)
-        if not forced:
+        # An offer of the other mode, test or real, has no place in the quota, so nobody can be buying it.
+        order = offer.position.order
+        if not forced and order.testmode == order.event.testmode:
             free = _free_places(quotas)
             if free is not None and free < 1:
                 raise OrderError(BUSY)
@@ -498,42 +552,66 @@ def send_alert_mail(alert, mail_texts, items):
     return mail(alert.email, subject, text, context, event=event, locale=alert.locale, sensitive=True)
 
 
-def _mark_alerted(order_id, position_id, item_id):
-    """Logs that the ticket's offer mails the resale product's alerts now.
-    False, and nothing logged, when one did within `ALERT_PAUSE`. Under the
-    order's lock, so of tasks queued up for one ticket only the first mails."""
-    ids = {'position': position_id, 'resale_item': item_id}
+def _mail_alert(alert_pk, item, position):
+    """Emails one alert about the ticket, unless it was within `ALERT_PAUSE`
+    or was stopped meanwhile. The notice is stored with the email, under the
+    alert's lock, so both are kept or neither. Returns whether it mailed."""
     with transaction.atomic():
-        order = Order.objects.select_for_update().get(pk=order_id)
-        # The event's log: a split leaves the ticket's entries on the old order.
-        recent = LogEntry.objects.filter(
-            event_id=order.event_id, action_type=ALERTED, datetime__gt=now() - ALERT_PAUSE,
-        )
-        if _holding(recent, **ids):
+        alert = ResaleAlert.objects.select_for_update(of=OF_SELF).select_related('event').filter(pk=alert_pk).first()
+        if alert is None or not alert.items.filter(pk=item.pk).exists():
             return False
-        order.log_action(ALERTED, data=ids)
-        return True
+        if position is not None:
+            sent = now()
+            notice, created = ResaleAlertNotice.objects.get_or_create(
+                alert=alert, position=position, resale_item=item, defaults={'sent': sent},
+            )
+            if not created:
+                if notice.sent > sent - ALERT_PAUSE:
+                    return False
+                notice.sent = sent
+                notice.save(update_fields=['sent'])
+        send_alert_mail(alert, MAIL_ALERT, [item])
+    return True
 
 
-@app.task(base=EventTask)
-def notify_alerts(event, item_id, order_id, position_id=None):
+@app.task(base=EventTask, bind=True, acks_late=True, max_retries=5, default_retry_delay=60)
+def notify_alerts(self, event, item_id, order_id, position_id=None):
     """Emails the alerts that cover the resale product just offered, in each
     alert's language, but not the address of the order that offered it. Alerts
     left with no products (a deleted resale product) are deleted. Sends nothing
-    outside the resale page's window, nor for a ticket that mailed the
-    product's alerts within `ALERT_PAUSE`: offering and withdrawing in turns must not mail them
-    each time."""
+    outside the resale page's window, nor to an alert mailed about the same
+    ticket and product within `ALERT_PAUSE`: offering and withdrawing in turns
+    must not mail it each time.
+
+    Each alert is mailed on its own (`_mail_alert`): a failure leaves the
+    others alone, and the task runs again for those left. After the last try
+    the order logs the failure, which notifies the organiser."""
     ResaleAlert.objects.filter(event=event).annotate(n=Count('items')).filter(n=0).delete()
     if not page_open(event):
         return
-    seller = Order.objects.filter(pk=order_id).values_list('email', flat=True).first()
-    seller = ResaleAlert.normalize_email(seller or '')
+    order = Order.objects.filter(pk=order_id).first()
     item = event.items.filter(pk=item_id).first()
-    alerts = [
-        alert for alert in ResaleAlert.objects.filter(event=event, items__pk=item_id).select_related('event')
-        if alert.email != seller
-    ]
-    if not alerts or (position_id is not None and not _mark_alerted(order_id, position_id, item_id)):
+    position = OrderPosition.all.filter(pk=position_id).first() if position_id is not None else None
+    if item is None or (position_id is not None and position is None):
         return
-    for alert in alerts:
-        send_alert_mail(alert, MAIL_ALERT, [item])
+    seller = ResaleAlert.normalize_email((order.email if order else None) or '')
+    mailed, failed, error = 0, 0, None
+    for pk in list(ResaleAlert.objects.filter(event=event, items__pk=item_id).exclude(
+            email=seller).values_list('pk', flat=True)):
+        try:
+            mailed += _mail_alert(pk, item, position)
+        except Exception as e:
+            logger.exception('Could not email resale alert %s', pk)
+            failed, error = failed + 1, e
+    if mailed and position is not None and order is not None:
+        order.log_action(ALERTED, data={'position': position.pk, 'resale_item': item.pk})
+    if not failed:
+        return
+    if self.request.retries < self.max_retries:
+        # The IDs again: EventTask has replaced the event's ID by the event in the task's own arguments.
+        raise self.retry(args=(event.pk, item_id, order_id, position_id), kwargs={}, exc=error)
+    if order is not None:
+        order.log_action(FAILED, data={
+            # Not the error's text, which may hold an address.
+            'step': 'alerts', 'failed': failed, 'error': type(error).__name__,
+        })

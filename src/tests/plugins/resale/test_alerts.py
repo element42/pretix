@@ -29,6 +29,7 @@ import pytest
 from bs4 import BeautifulSoup
 from django.core import mail as djmail
 from django.core.signing import TimestampSigner
+from django.db import DatabaseError
 from django.utils.timezone import now
 from django_scopes import scopes_disabled
 
@@ -38,7 +39,8 @@ from pretix.plugins.resale import (
     forms as resale_forms, signals as resale_signals, views,
 )
 from pretix.plugins.resale.channels import ensure_channel
-from pretix.plugins.resale.models import ResaleAlert
+from pretix.plugins.resale.models import ResaleAlert, ResaleAlertNotice
+from pretix.plugins.resale.services import offers
 from pretix.plugins.resale.services.offers import (
     notify_alerts, offer, withdraw,
 )
@@ -250,7 +252,7 @@ def test_offering_a_ticket_again_within_a_day_alerts_nobody(event, beats, django
     with django_capture_on_commit_callbacks(execute=True):
         offer(make_offer(event, ticket, code='SELL2'))
     assert len(mails_to('ann@example.org')) == 2
-    position.order.all_logentries().filter(action_type=ALERTED).update(datetime=now() - timedelta(hours=25))
+    ResaleAlertNotice.objects.filter(position=position).update(sent=now() - timedelta(hours=25))
     with django_capture_on_commit_callbacks(execute=True):
         offer(position)
     assert len(mails_to('ann@example.org')) == 3
@@ -424,9 +426,12 @@ def test_no_alert_form_outside_the_window(client, event, beats, django_capture_o
 def test_an_address_pretix_cannot_tell_is_not_limited(client, event, beats, monkeypatch):
     calls = []
     monkeypatch.setattr(views, 'rate_limit', lambda *a, **k: calls.append(a) or True)
+    djmail.outbox = []
     monkeypatch.setattr(views, 'client_network', lambda request: None)
     client.post(PAGE, {'started': stamp(), 'email': 'ann@example.org', 'items': [beats[1].pk]}, REMOTE_ADDR=VISITOR)
-    assert calls == []
+    # Only the limit on the emails to one address, which holds without the network.
+    assert calls == [('resale_alert_mail', event.pk, 'ann@example.org')]
+    assert djmail.outbox == []
     assert ResaleAlert.objects.count() == 1
 
 
@@ -939,3 +944,97 @@ def test_a_failing_alert_stored_receiver_does_not_fail_the_sign_up(client, event
     assert len(mails_to('ann@example.org')) == 1
     assert len(received) == 1
     assert 'newsletter down' in caplog.text
+
+
+@pytest.mark.django_db
+def test_one_address_gets_one_confirmation_a_day(client, event, two, monkeypatch):
+    """Anyone can post anyone's address; the page answers the same each time."""
+    (t1, i1), (t2, i2) = two
+    counts = {}
+
+    def limiter(key, *parameters, max_num, expire_time):
+        if key != 'resale_alert_mail':
+            return False
+        assert (max_num, expire_time) == (1, 86400)
+        counts[parameters] = counts.get(parameters, 0) + 1
+        return counts[parameters] > max_num
+
+    monkeypatch.setattr(views, 'rate_limit', limiter)
+    djmail.outbox = []
+    for email, item in (('Ann@example.org', i1), ('ann@example.org', i1), ('ann@example.org', i2)):
+        r = client.post(PAGE, {'started': stamp(), 'email': email, 'items': [item.pk]}, REMOTE_ADDR=VISITOR)
+        assert r.status_code == 302
+        # Stopped, and posted again by someone else: still no second email.
+        if item == i1:
+            ResaleAlert.objects.all().delete()
+    assert len(mails_to('ann@example.org')) == 1
+    assert list(ResaleAlert.objects.get().items.all()) == [i2]
+    client.post(PAGE, {'started': stamp(), 'email': 'bob@example.org', 'items': [i1.pk]}, REMOTE_ADDR=VISITOR)
+    assert len(mails_to('bob@example.org')) == 1
+
+
+def failing_for(monkeypatch, address, times):
+    """Makes the alert email to the address fail the first `times` times."""
+    real, left = offers.send_alert_mail, [times]
+
+    def send(alert, mail_texts, items):
+        if alert.email == address and left[0]:
+            left[0] -= 1
+            # After the notice was stored: it has to go with the email.
+            raise DatabaseError('no connection')
+        return real(alert, mail_texts, items)
+
+    monkeypatch.setattr(offers, 'send_alert_mail', send)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('times', [1, 3])
+def test_a_failed_alert_email_is_tried_again_and_holds_up_no_other(event, beats, monkeypatch, times,
+                                                                   django_capture_on_commit_callbacks):
+    ticket, item = beats
+    for name in ('ann', 'bob', 'cas'):
+        alert(event, name + '@example.org', [item])
+    failing_for(monkeypatch, 'bob@example.org', times)
+    run_offer(event, ticket, django_capture_on_commit_callbacks)
+    for name in ('ann', 'bob', 'cas'):
+        assert len(mails_to(name + '@example.org')) == 1, name
+    order = Order.objects.get(code='SELL1')
+    assert not order.all_logentries().filter(action_type=offers.FAILED).exists()
+
+
+@pytest.mark.django_db
+def test_an_alert_email_that_keeps_failing_is_reported_and_starts_no_pause(event, beats, monkeypatch,
+                                                                           django_capture_on_commit_callbacks):
+    ticket, item = beats
+    for name in ('ann', 'bob', 'cas'):
+        alert(event, name + '@example.org', [item])
+    failing_for(monkeypatch, 'bob@example.org', 6)
+    run_offer(event, ticket, django_capture_on_commit_callbacks)
+    assert [len(mails_to(n + '@example.org')) for n in ('ann', 'bob', 'cas')] == [1, 0, 1]
+    order = Order.objects.get(code='SELL1')
+    entry = order.all_logentries().get(action_type=offers.FAILED)
+    assert (entry.parsed_data['step'], entry.parsed_data['failed']) == ('alerts', 1)
+    assert entry.notification_type is not None
+    assert 'example.org' not in entry.data
+    # The ticket offered again reaches only the one who has not heard.
+    position = order.positions.get()
+    withdraw(position.resale_offers.get())
+    with django_capture_on_commit_callbacks(execute=True):
+        offer(position)
+    assert [len(mails_to(n + '@example.org')) for n in ('ann', 'bob', 'cas')] == [1, 1, 1]
+
+
+@pytest.mark.django_db
+def test_an_alert_stopped_meanwhile_is_not_mailed(event, beats, monkeypatch, django_capture_on_commit_callbacks):
+    ticket, item = beats
+    alert(event, 'ann@example.org', [item])
+    alert(event, 'bob@example.org', [item])
+    real = offers.send_alert_mail
+
+    def stop_the_other(a, mail_texts, items):
+        ResaleAlert.objects.exclude(pk=a.pk).delete()
+        return real(a, mail_texts, items)
+
+    monkeypatch.setattr(offers, 'send_alert_mail', stop_the_other)
+    run_offer(event, ticket, django_capture_on_commit_callbacks)
+    assert len(mails_to('ann@example.org')) + len(mails_to('bob@example.org')) == 1

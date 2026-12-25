@@ -22,15 +22,17 @@ import json
 import logging
 
 from django.db import transaction
+from django.db.models.signals import post_delete, post_save
 from django.dispatch import receiver
 from django.template.loader import get_template
 from django.urls import resolve, reverse
 from django.utils.timezone import now
 from django.utils.translation import gettext_lazy as _
+from django_scopes import scopes_disabled
 
 from pretix.api.signals import register_webhook_events
 from pretix.base.logentrytypes import OrderLogEntryType, log_entry_types
-from pretix.base.models import Checkin, Event, Order
+from pretix.base.models import Checkin, Event, Order, Quota
 from pretix.base.notifications import ParametrizedOrderNotificationType
 from pretix.base.services.cart import CartError
 from pretix.base.services.orders import OrderError
@@ -212,6 +214,37 @@ def copy_settings(sender, other, item_map, tax_map, **kwargs):
     else:
         sender.settings.delete('resale_charge_tax_rule')
     sender.settings.resale_enabled = False
+    # The quotas were copied with their sizes, the offers they count were not.
+    with scopes_disabled():
+        products = resale_item_ids(other) | {item.pk for item in offers.quota_products(other)}
+        copied = [item_map[pk] for pk in sorted(products) if pk in item_map]
+    for item in copied:
+        offers.sync_quota(item, lock=False)
+
+
+def _sync_after_commit(event_id):
+    transaction.on_commit(lambda: offers.sync_event_quotas(event_id), robust=True)
+
+
+@receiver(post_delete, sender=ResaleOffer, dispatch_uid='resale_offer_deleted')
+def on_offer_deleted(sender, instance, **kwargs):
+    """A deleted test order takes its offers along."""
+    _sync_after_commit(instance.event_id)
+
+
+@receiver(post_save, sender=Event, dispatch_uid='resale_event_saved')
+def on_event_saved(sender, instance, created, raw=False, **kwargs):
+    """Turning test mode on or off changes which offers are for sale."""
+    if not created and not raw:
+        _sync_after_commit(instance.pk)
+
+
+@receiver(post_save, sender=Quota, dispatch_uid='resale_quota_saved')
+def on_quota_saved(sender, instance, raw=False, update_fields=None, **kwargs):
+    """A resale product's quota made or resized by the organiser. Not the
+    plugin's own resize, which saves the size alone."""
+    if not raw and set(update_fields or ()) != {'size'}:
+        _sync_after_commit(instance.event_id)
 
 
 # Offering and withdrawing (services/offers.py): the order page, the sold
@@ -220,7 +253,7 @@ def copy_settings(sender, other, item_map, tax_map, **kwargs):
 
 logger = logging.getLogger(__name__)
 
-FAILED = 'pretix.plugins.resale.failed'
+FAILED = offers.FAILED
 SELLER_CANCELLED_AFTER_SALE = 'pretix.plugins.resale.seller_cancelled_after_sale'
 BUYER_CANCELLED_AFTER_SALE = 'pretix.plugins.resale.buyer_cancelled_after_sale'
 
@@ -431,6 +464,10 @@ def on_periodic_task(sender, **kwargs):
         offers.withdraw_unsellable()
     except Exception:
         logger.exception('Resale step withdraw unsellable failed')
+    try:
+        offers.sync_all_quotas()
+    except Exception:
+        logger.exception('Resale step size the quotas failed')
     try:
         handover.reconcile(now())
     except Exception:

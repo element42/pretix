@@ -251,7 +251,10 @@ late payments, the shop cart in another sales channel, the order page's
   start to the event's end), the resale charge (default 2.00) and its tax
   rule, the days until the seller's refund (default 7), and per resale
   product the ticket types it resells. A resale product is sold only in the
-  resale sales channel, with a quota of its own. Resale cannot be turned on
+  resale sales channel, with a quota of its own. The plugin keeps that
+  quota's size at the number of tickets for sale, whatever is filled in: on
+  every offer and sale, when the settings, the quota or the event's test mode
+  change, and in the periodic task. Resale cannot be turned on
   without a payment method in the resale channel and the event sold there.
   A product with open offers, or in an unpaid resale order or a live cart,
   cannot be taken out of the settings. The page warns, without refusing,
@@ -266,7 +269,8 @@ late payments, the shop cart in another sales channel, the order page's
   cancellation, a block, a new price or product, or an order that is no
   longer paid; the seller gets an email when they keep a valid ticket. A
   ticket is offered only while the resale page is open and only by an order
-  of the event's own mode, test or real. The order page's "Resale" button
+  of the event's own mode, test or real; an open offer of the other mode is
+  not for sale until the mode is back. The order page's "Resale" button
   leads to the resale page.
 - **Buying** (`resale/`, the event page's "Resale" button): each resale
   product with its price and service fee and a stepper; the tickets go into
@@ -280,22 +284,27 @@ late payments, the shop cart in another sales channel, the order page's
 - **Refunds:** the periodic task refunds each seller the price less the
   charge once the days have passed, through pretix's automatic refunds. A
   refund that could not start is tried again; one that failed is reported
-  and left to the organiser. The periodic steps go on for an event whose
+  and left to the organiser. So is one of an order with a refund made outside
+  pretix (a chargeback, or a refund in the provider's dashboard) that the
+  organiser has not dealt with, as the seller may have the money already. The
+  periodic steps go on for an event whose
   plugin was unticked, until nothing is left to settle.
 - **Alerts:** a visitor leaves an email address for the tickets they want
   and gets an email, at the same time as everyone else, when one is offered,
   at most once in 24 hours for one ticket and product; each email has a link
   that stops them. They are deleted once the resale window and the event have
-  ended. A honeypot, a time stamp and a
-  rate limit guard the form. Plugins add fields to it (`alert_form_fields`)
+  ended. An email that fails is tried again without holding up the others; the
+  order logs one that keeps failing. A honeypot, a time stamp and a rate
+  limit guard the form, and an address gets at most one confirmation a day.
+  Plugins add fields to it (`alert_form_fields`)
   and receive each stored sign-up (`alert_stored`), as `README.rst`
   describes.
 - **For the organiser:** log entries for each step; a notification and a
   webhook when the hand-over or a refund fails, and notifications for a
   failed step, a late payment left to the organiser and a seller's or a
   buyer's order cancelled after the sale. pretix's data shredder removes the alerts;
-  copying an event keeps the settings with resale off and without the
-  window.
+  copying an event keeps the settings with resale off, without the
+  window and with no places for sale.
 - **Emails:** to the seller when a ticket is offered, withdrawn, sold and
   refunded; to a visitor for an alert set and a ticket offered; to a buyer
   whose ticket was gone. They are fixed texts in the shop's languages, not

@@ -826,7 +826,7 @@ def handed_over(event, ticket, resale_item, state, code):
     )
     position = OrderPosition.objects.create(order=order, item=ticket, price=Decimal('19.50'))
     return ResaleOffer.objects.create(event=event, position=position, resale_item=resale_item, state=state,
-                                      refund_amount=Decimal('17.50'))
+                                      item=ticket, price=position.price, refund_amount=Decimal('17.50'))
 
 
 def wanting(event, email, items):

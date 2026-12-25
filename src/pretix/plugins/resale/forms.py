@@ -35,6 +35,7 @@ from pretix.control.forms import SplitDateTimeField, SplitDateTimePickerWidget
 
 from .channels import IDENTIFIER
 from .models import ResaleOffer
+from .services import offers
 from .settings import resale_item_ids, resale_map, turn_on
 from .signals import alert_form_fields
 
@@ -185,12 +186,7 @@ class ResaleSettingsForm(forms.Form):
                     code='channels',
                 ))
             quotas = list(event.quotas.filter(items=product).distinct())
-            # A quota lists a product's variations apart from the product.
-            alone = quotas and all(
-                not q.items.exclude(pk=product.pk).exists() and not q.variations.exclude(item=product).exists()
-                for q in quotas
-            )
-            if not alone:
+            if not quotas or not all(offers.is_own_quota(q, product) for q in quotas):
                 errors.append(ValidationError(
                     gettext("{product} needs a quota of its own, used by no other product.").format(
                         product=product.name),
@@ -236,6 +232,7 @@ class ResaleSettingsForm(forms.Form):
         data = self.cleaned_data
         mapping, _taken = self._mapping()
         s.resale_map = json.dumps({str(t): r for t, r in sorted(mapping.items())})
+        offers.sync_quotas(event)
         for name, key in (('starts', 'resale_starts'), ('ends', 'resale_ends'),
                           ('charge_tax_rule', 'resale_charge_tax_rule')):
             if data[name] is None:

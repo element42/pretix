@@ -613,3 +613,21 @@ def test_race_error_before_any_refund_is_reported_once(event, ticket, resale_ite
     with scopes_disabled():
         assert reload(o).state == ResaleOffer.STATE_SOLD
         assert failures(o).count() == 1
+
+
+@pytest.mark.django_db
+def test_a_refund_made_outside_pretix_stops_the_payout(event, ticket, resale_item, provider):
+    """The provider reports the seller's payment charged back: paying the
+    seller too would pay twice."""
+    o = sold(event, ticket, resale_item, 'SELL1')
+    other = sold(event, ticket, resale_item, 'SELL2')
+    seller_order(o).payments.get().create_external_refund()
+    assert seller_order(o).refunds.get().state == OrderRefund.REFUND_STATE_EXTERNAL
+    refund_due(LATER())
+    refund_due(LATER())
+    assert provider.calls == ['SELL2']
+    assert reload(o).state == ResaleOffer.STATE_REFUND_FAILED
+    assert reload(other).state == ResaleOffer.STATE_REFUNDED
+    entry = seller_order(o).all_logentries().get(action_type=REFUND_FAILED)
+    assert entry.parsed_data['reason'] == 'external_refund'
+    assert entry.notification_type is not None

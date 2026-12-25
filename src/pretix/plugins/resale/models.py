@@ -18,13 +18,15 @@
 # You should have received a copy of the GNU Affero General Public License along with this program.  If not, see
 # <https://www.gnu.org/licenses/>.
 #
-from django.db import models
+from django.db import models, transaction
 from django.db.models import Q
 from django.utils.crypto import get_random_string
 from django.utils.translation import gettext_lazy as _
 from django_scopes import ScopedManager
 
-from pretix.base.models import Event, Item, OrderPosition, OrderRefund
+from pretix.base.models import (
+    Event, Item, ItemVariation, OrderPosition, OrderRefund,
+)
 
 
 class ResaleOffer(models.Model):
@@ -52,6 +54,12 @@ class ResaleOffer(models.Model):
     # The resale product the ticket is sold as; PROTECT, as an order
     # position's product is.
     resale_item = models.ForeignKey(Item, on_delete=models.PROTECT, related_name='+')
+    # The ticket as it was offered. The refund is made from the price and the
+    # resale product from the product, so a ticket that differs from these
+    # can no longer be sold on this offer.
+    item = models.ForeignKey(Item, on_delete=models.PROTECT, related_name='+')
+    variation = models.ForeignKey(ItemVariation, null=True, on_delete=models.PROTECT, related_name='+')
+    price = models.DecimalField(max_digits=13, decimal_places=2)
     state = models.CharField(max_length=20, choices=STATE_CHOICES, default=STATE_OFFERED)
     created = models.DateTimeField(auto_now_add=True)
     # What the seller gets back: the ticket's price minus the resale charge,
@@ -109,3 +117,32 @@ class ResaleAlert(models.Model):
     def save(self, *args, **kwargs):
         self.email = self.normalize_email(self.email)
         super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        """Under the alert's lock, so that the notice of a mail on its way is
+        there to be deleted with it."""
+        with transaction.atomic():
+            type(self).objects.select_for_update().filter(pk=self.pk).first()
+            return super().delete(*args, **kwargs)
+
+
+class ResaleAlertNotice(models.Model):
+    """That an alert was emailed about a ticket offered as a resale product,
+    and when. Written with the email, so each address is mailed once however
+    often the task runs, and one failed email holds up no other."""
+    alert = models.ForeignKey(ResaleAlert, on_delete=models.CASCADE, related_name='notices')
+    # Without a constraint in the database: checking it would lock the ticket
+    # for a moment with each alert mailed, and a hand-over passes over a locked
+    # ticket.
+    position = models.ForeignKey(OrderPosition, on_delete=models.CASCADE, related_name='+', db_constraint=False)
+    resale_item = models.ForeignKey(Item, on_delete=models.CASCADE, related_name='+')
+    sent = models.DateTimeField()
+
+    objects = ScopedManager(organizer='alert__event__organizer')
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['alert', 'position', 'resale_item'], name='resale_one_notice_per_alert_and_ticket',
+            ),
+        ]

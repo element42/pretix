@@ -228,6 +228,7 @@ NOTHING_FREE = _('There are not enough of these tickets free any more. Please ch
 # Alerts set per IP address and event in an hour, as preregistration's sign-ups.
 ALERTS_PER_IP = 5
 ALERT_WINDOW = 3600
+ALERT_MAIL_WINDOW = 86400
 
 
 def _listed_items(event):
@@ -406,7 +407,9 @@ class ResalePageView(_ResaleMixin, TemplateView):
             return self._done(email)
         chosen = {int(pk) for pk in form.cleaned_data['items']}
         alert, products = store_alert(event, form.cleaned_data['email'], [i for i in items if i.pk in chosen])
-        offers.send_alert_mail(alert, MAIL_ALERT_SET, products)
+        # Anyone can post any address, so an address gets this email once a day at most; the page says the same.
+        if not rate_limit('resale_alert_mail', event.pk, alert.email, max_num=1, expire_time=ALERT_MAIL_WINDOW):
+            offers.send_alert_mail(alert, MAIL_ALERT_SET, products)
         locale = get_language_without_region()
         data = form.extra_data()
         transaction.on_commit(lambda: _send_alert_stored(event, alert.email, locale, data))

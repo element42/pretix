@@ -149,12 +149,6 @@ def _charge_tax_rule(event):
     return rule or event.cached_default_tax_rule
 
 
-def _sellable(seller):
-    """Whether the seller's ticket, locked, can still be sold: not
-    cancelled, not blocked and not checked in."""
-    return not seller.canceled and not seller.blocked and not seller.checkins.exists()
-
-
 def _candidates(position, buyer):
     """The offers of the ticket's resale product, oldest first, leaving out
     those of the buyer's own order and, for a real buyer, of test orders, or
@@ -168,6 +162,11 @@ def _candidates(position, buyer):
         .order_by('created', 'pk')
         .values_list('pk', 'position__order_id')
     )
+
+
+def _lock_ticket(pk):
+    """The seller's ticket, locked, or None while another change holds it."""
+    return OrderPosition.all.select_for_update(of=OF_SELF, skip_locked=True).filter(pk=pk).first()
 
 
 def _lock_offer(pk):
@@ -187,13 +186,14 @@ def _lock_offer(pk):
     offer = ResaleOffer.objects.select_for_update().filter(pk=pk, state=ResaleOffer.STATE_OFFERED).first()
     if offer is None:
         return None
-    seller = OrderPosition.all.select_for_update(of=OF_SELF, skip_locked=True).filter(pk=offer.position_id).first()
+    seller = _lock_ticket(offer.position_id)
     if seller is None:
         return _TICKET_HELD
-    if not _sellable(seller):
-        return _UNSELLABLE
     seller_order = Order.objects.select_for_update(of=OF_SELF).select_related('event').get(pk=seller.order_id)
-    if seller_order.status != Order.STATUS_PAID or offers.ticket_changed(offer, seller):
+    # The offer's rule, on the rows as they are locked.
+    seller.order = seller_order
+    offer.position = seller
+    if offers.unsellable_reason(offer) is not None:
         return _UNSELLABLE
     return offer, seller_order, seller
 
@@ -238,14 +238,17 @@ def _sell(offer, seller_order, seller, position, buyer):
 
 def _drop_from_alert(buyer, items):
     """Takes the bought products off the buyer's alert; an alert left with
-    none is deleted."""
+    none is deleted. Run after the commit: the alert is locked while it is
+    mailed (`offers.notify_alerts`), and that mail waits for the event and the
+    ticket the hand-over holds."""
     email = ResaleAlert.normalize_email(buyer.email or '')
     if not email:
         return
-    for alert in ResaleAlert.objects.filter(event=buyer.event, email=email):
-        alert.items.remove(*items)
-        if not alert.items.exists():
-            alert.delete()
+    with scopes_disabled():
+        for alert in ResaleAlert.objects.filter(event=buyer.event, email=email):
+            alert.items.remove(*items)
+            if not alert.items.exists():
+                alert.delete()
 
 
 def _hand_over_ticket(position, buyer, passed_over, unsellable):
@@ -299,7 +302,7 @@ def _take_offers(order, passed_over, unsellable):
     sold = {p.item_id: p.item for p in todo}
     for item in sold.values():
         offers.sync_quota(item, lock=False)
-    _drop_from_alert(buyer, sold.values())
+    transaction.on_commit(lambda: _drop_from_alert(buyer, sold.values()), robust=True)
 
 
 def _waiting(order):

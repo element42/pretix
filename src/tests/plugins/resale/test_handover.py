@@ -47,7 +47,9 @@ from pretix.base.services.orders import (
 from pretix.base.signals import periodic_task
 from pretix.plugins.resale import signals as resale_signals
 from pretix.plugins.resale.channels import ensure_channel
-from pretix.plugins.resale.models import ResaleAlert, ResaleOffer
+from pretix.plugins.resale.models import (
+    ResaleAlert, ResaleAlertNotice, ResaleOffer,
+)
 from pretix.plugins.resale.services import handover, offers
 from pretix.plugins.resale.services.handover import hand_over, reconcile
 from pretix.plugins.resale.services.offers import BLOCK_SOLD, offer
@@ -319,23 +321,26 @@ def test_gone_without_an_automatic_refund_asks_the_organiser(event, resale_item,
 
 
 @pytest.mark.django_db
-def test_buying_removes_that_product_from_the_buyers_alert(event, ticket, resale_item):
+def test_buying_removes_that_product_from_the_buyers_alert(event, ticket, resale_item,
+                                                           django_capture_on_commit_callbacks):
     other_resale = event.items.create(name='Weekend (resale)', default_price=Decimal('39.00'), admission=True)
     alert = ResaleAlert.objects.create(event=event, email=' Buyer@Example.org ', locale='en')
     alert.items.add(resale_item, other_resale)
     seller_ticket(event, ticket)
-    pay(buyer_order(event, resale_item, email='BUYER@example.org '))
+    with django_capture_on_commit_callbacks(execute=True):
+        pay(buyer_order(event, resale_item, email='BUYER@example.org '))
     assert list(reload(alert).items.all()) == [other_resale]
 
 
 @pytest.mark.django_db
-def test_alert_without_products_left_is_deleted(event, ticket, resale_item):
+def test_alert_without_products_left_is_deleted(event, ticket, resale_item, django_capture_on_commit_callbacks):
     alert = ResaleAlert.objects.create(event=event, email='buyer@example.org', locale='en')
     alert.items.add(resale_item)
     kept = ResaleAlert.objects.create(event=event, email='other@example.org', locale='en')
     kept.items.add(resale_item)
     seller_ticket(event, ticket)
-    pay(buyer_order(event, resale_item))
+    with django_capture_on_commit_callbacks(execute=True):
+        pay(buyer_order(event, resale_item))
     assert not ResaleAlert.objects.filter(pk=alert.pk).exists()
     assert list(reload(kept).items.all()) == [resale_item]
 
@@ -728,19 +733,19 @@ def test_seller_order_cancelled_during_the_hand_over_is_not_sold(event, ticket, 
                                                                  django_capture_on_commit_callbacks, other_offer):
     """pretix's cancel commits the seller's order before its receiver waits
     on the resale quota the hand-over holds. A cancel that commits after the
-    ticket's checks is read on the seller's locked order row, and the offer
+    ticket was locked is read on the seller's locked order row, and the offer
     is passed over."""
     o = seller_ticket(event, ticket, 'SELL1')
     newer = seller_ticket(event, ticket, 'SELL2') if other_offer else None
-    real = handover._sellable
+    real = handover._lock_ticket
 
-    def cancel_meanwhile(seller):
-        result = real(seller)
-        if seller.pk == o.position_id:
+    def cancel_meanwhile(pk):
+        seller = real(pk)
+        if pk == o.position_id:
             Order.objects.filter(pk=seller.order_id).update(status=Order.STATUS_CANCELED)
-        return result
+        return seller
 
-    monkeypatch.setattr(handover, '_sellable', cancel_meanwhile)
+    monkeypatch.setattr(handover, '_lock_ticket', cancel_meanwhile)
     order = buyer_order(event, resale_item)
     with django_capture_on_commit_callbacks(execute=True):
         pay(order)
@@ -1329,7 +1334,7 @@ def test_race_seller_cancel_during_hand_over_never_sells_a_cancelled_order(event
     seller_order_pk = seller_position(o).order_id
 
     holding = threading.Event()
-    real = handover._sellable
+    real = handover._lock_ticket
 
     def slow(*args, **kwargs):
         result = real(*args, **kwargs)
@@ -1337,7 +1342,7 @@ def test_race_seller_cancel_during_hand_over_never_sells_a_cancelled_order(event
         time.sleep(HOLD)
         return result
 
-    monkeypatch.setattr(handover, '_sellable', slow)
+    monkeypatch.setattr(handover, '_lock_ticket', slow)
     errors = run_threads(
         (lambda: pay(Order.objects.get(pk=buyer.pk)), None),
         (lambda: cancel_order(seller_order_pk, send_mail=False), holding),
@@ -1361,3 +1366,48 @@ def test_race_seller_cancel_during_hand_over_never_sells_a_cancelled_order(event
             assert seller_order.status == Order.STATUS_CANCELED
             assert buyer.status == Order.STATUS_CANCELED
             assert buyer.refunds.get().amount == Decimal('19.50')
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize('meanwhile', ['sold', 'stopped'])
+def test_race_a_ticket_sells_or_an_alert_stops_while_it_is_mailed(event, ticket, resale_item, monkeypatch,
+                                                                  meanwhile):
+    """Mailing the alerts holds up no sale, not even to an address that has
+    an alert itself, and an alert is stopped while its mail is on its way."""
+    needs_postgres()
+    o = seller_ticket(event, ticket)
+    buyer = buyer_order(event, resale_item)
+    alert = ResaleAlert.objects.create(event=event, email=buyer.email, locale='en')
+    alert.items.add(resale_item)
+    holding = threading.Event()
+    real, mail_alert, mailed = offers.send_alert_mail, offers._mail_alert, []
+
+    def slow(*args, **kwargs):
+        # The notice is stored, its transaction open.
+        holding.set()
+        time.sleep(HOLD)
+        return real(*args, **kwargs)
+
+    def outcome(*args):
+        try:
+            mailed.append(mail_alert(*args))
+        except Exception as e:
+            # A deadlock, which the task's next try would hide.
+            mailed.append(e)
+            raise
+        return mailed[-1]
+
+    monkeypatch.setattr(offers, 'send_alert_mail', slow)
+    monkeypatch.setattr(offers, '_mail_alert', outcome)
+    errors = run_threads(
+        (lambda: offers.notify_alerts.apply(
+            args=(event.pk, resale_item.pk, seller_position(o).order_id, o.position_id)), None),
+        (lambda: pay(Order.objects.get(pk=buyer.pk)) if meanwhile == 'sold' else
+         ResaleAlert.objects.get(pk=alert.pk).delete(), holding),
+    )
+    assert errors == []
+    assert mailed == [True]
+    assert not ResaleAlert.objects.exists() and not ResaleAlertNotice.objects.exists()
+    if meanwhile == 'sold':
+        assert reload(o).state == ResaleOffer.STATE_SOLD
+        assert not logged(buyer, 'handover_failed').exists()

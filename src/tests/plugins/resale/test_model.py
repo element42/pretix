@@ -92,7 +92,8 @@ def position(event, ticket):
 
 def _offer(event, position, resale_item, **kwargs):
     return ResaleOffer.objects.create(
-        event=event, position=position, resale_item=resale_item, refund_amount=Decimal('23.00'), **kwargs
+        event=event, position=position, resale_item=resale_item, item=position.item, price=position.price,
+        refund_amount=Decimal('23.00'), **kwargs
     )
 
 

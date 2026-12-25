@@ -421,23 +421,14 @@ def test_a_change_that_leaves_the_ticket_unsellable_withdraws(event, ticket, res
     assert subjects == (['Your ticket for Dummy is no longer offered for resale'] if mailed else [])
 
 
-def offered_entry_searches(o):
-    """What checking the offer's ticket reads for its log entry: 'order' for a
-    search of one order's log, 'event' for one of the event's whole log."""
-    with CaptureQueriesContext(connection) as queries:
-        assert offers.unsellable_reason(reload(o)) is None
-    return [
-        'order' if '"object_id" = ' in q['sql'] else 'event' for q in queries
-        if 'FROM "pretixbase_logentry"' in q['sql'] and offers.OFFERED in q['sql']
-    ]
-
-
 @pytest.mark.django_db
-def test_a_ticket_on_its_own_order_is_checked_without_the_events_log(event, position, resale_item):
-    """The periodic run checks every open offer, and the event's log is long."""
-    withdraw(offer(position))
-    o = offer(position)
-    assert offered_entry_searches(o) == ['order']
+def test_an_offer_keeps_the_ticket_as_it_was_offered(event, position, resale_item):
+    o = reload(offer(position))
+    assert (o.item, o.variation, o.price) == (position.item, None, Decimal('19.50'))
+    # Checking it reads the ticket, never the event's log.
+    with CaptureQueriesContext(connection) as queries:
+        assert offers.unsellable_reason(o) is None
+    assert not [q for q in queries if 'pretixbase_logentry' in q['sql']]
 
 
 @pytest.mark.django_db
@@ -446,7 +437,6 @@ def test_a_ticket_on_its_own_order_is_checked_without_the_events_log(event, posi
     (to_another_product, 'product_changed'),
 ])
 def test_a_ticket_split_to_its_own_order_is_still_guarded(event, ticket, resale_item, change, reason):
-    """The offer's log entry stays on the order the ticket was offered from."""
     order = make_order(event, ticket, prices=(Decimal('19.50'), Decimal('19.50')))
     order.payments.create(provider='manual', amount=order.total, state='confirmed')
     # An earlier offer of the ticket has an entry of its own.
@@ -461,8 +451,6 @@ def test_a_ticket_split_to_its_own_order_is_still_guarded(event, ticket, resale_
     assert reload(o).state == ResaleOffer.STATE_OFFERED
     offers.withdraw_unsellable()
     assert reload(o).state == ResaleOffer.STATE_OFFERED
-    # Not on the new order, so the event's log is searched after it.
-    assert offered_entry_searches(o) == ['order', 'event']
 
     ocm = OrderChangeManager(position.order, notify=False)
     change(event, ocm, position)
@@ -564,7 +552,8 @@ def test_a_resold_ticket_is_not_reported_as_the_buyers(event, sold, resale_item)
     applies, as the seat has its next buyer."""
     bought = sold.buyer_position
     next_buyer = make_order(event, resale_item, code='BUY2').positions.get()
-    ResaleOffer.objects.create(event=event, position=bought, resale_item=resale_item, refund_amount=Decimal('17.50'),
+    ResaleOffer.objects.create(event=event, position=bought, resale_item=resale_item, item=resale_item,
+                               price=bought.price, refund_amount=Decimal('17.50'),
                                state=ResaleOffer.STATE_SOLD, buyer_position=next_buyer)
     cancel_order(bought.order.pk, send_mail=False)
     actions = list(bought.order.all_logentries().values_list('action_type', flat=True))

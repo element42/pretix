@@ -137,7 +137,8 @@ def test_shredder_deletes_alerts_only(event, ticket, order):
     kept = ResaleAlert.objects.create(event=other, email='fan@example.org', locale='nl')
     position = OrderPosition.objects.create(order=order, item=ticket, price=Decimal('25.00'))
     offer = ResaleOffer.objects.create(
-        event=event, position=position, resale_item=ticket, refund_amount=Decimal('23.00'))
+        event=event, position=position, resale_item=ticket, item=ticket, price=position.price,
+        refund_amount=Decimal('23.00'))
     shredder = event.get_data_shredders()['resale_alerts']
     assert str(shredder.verbose_name) == 'Resale alerts'
     shredder.shred_data()

@@ -286,7 +286,7 @@ def _in_use(event, items, use):
 
     if use == 'offer':
         ResaleOffer.objects.create(event=event, position=order('p', items['Early'], 'web'), resale_item=product,
-                                   refund_amount=Decimal('23.00'))
+                                   item=items['Early'], price=Decimal('25.00'), refund_amount=Decimal('23.00'))
     elif use == 'order':
         order('n', product, 'resale')
     else:
