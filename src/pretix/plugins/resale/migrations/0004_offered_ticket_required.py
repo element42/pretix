@@ -22,6 +22,14 @@ import django.db.models.deletion
 from django.db import migrations, models
 
 
+def _item_null(rule):
+    def run(apps, schema_editor):
+        # SQLite, for development and tests, keeps the column nullable.
+        if schema_editor.connection.vendor == 'postgresql':
+            schema_editor.execute('ALTER TABLE resale_resaleoffer ALTER COLUMN item_id %s NOT NULL' % rule)
+    return run
+
+
 class Migration(migrations.Migration):
     # Apart from 0003: PostgreSQL refuses to change a table in the transaction that filled its foreign keys.
 
@@ -30,11 +38,18 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.AlterField(
-            model_name='resaleoffer',
-            name='item',
-            field=models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='+',
-                                    to='pretixbase.item'),
+        # Not Django's AlterField on the foreign key: it drops and makes the constraint again, for which PostgreSQL
+        # locks the shop's product table against every read until the longest open transaction is done.
+        migrations.SeparateDatabaseAndState(
+            database_operations=[migrations.RunPython(_item_null('SET'), _item_null('DROP'))],
+            state_operations=[
+                migrations.AlterField(
+                    model_name='resaleoffer',
+                    name='item',
+                    field=models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='+',
+                                            to='pretixbase.item'),
+                ),
+            ],
         ),
         migrations.AlterField(
             model_name='resaleoffer',

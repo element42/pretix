@@ -163,10 +163,14 @@ class ResaleLogEntryType(OrderLogEntryType):
 
 @log_entry_types.new(REFUND_FAILED, _('Resale: the refund failed.'))
 class RefundFailedLogEntryType(OrderLogEntryType):
-    """A failed refund; one that could not start is retried, and says so."""
+    """A failed refund; one that could not start is retried, and says so, as
+    does one held back because the seller may have the money already."""
     def display(self, logentry, data):
         if data.get('reason') == refunds.ERROR_RETRYING:
             return _('Resale: the refund could not start and will be retried.')
+        if data.get('reason') == refunds.EXTERNAL_REFUND:
+            return _('Resale: the seller was not refunded, as this order has a refund made outside pretix. Check what '
+                     'they received before you refund anything.')
         return super().display(logentry, data)
 
 
@@ -226,9 +230,9 @@ def _sync_after_commit(event_id):
     transaction.on_commit(lambda: offers.sync_event_quotas(event_id), robust=True)
 
 
-@receiver(post_delete, sender=ResaleOffer, dispatch_uid='resale_offer_deleted')
-def on_offer_deleted(sender, instance, **kwargs):
-    """A deleted test order takes its offers along."""
+@receiver(post_delete, sender=Order, dispatch_uid='resale_order_deleted')
+def on_order_deleted(sender, instance, **kwargs):
+    """A deleted test order takes its offers, or its place as a buyer, along."""
     _sync_after_commit(instance.event_id)
 
 

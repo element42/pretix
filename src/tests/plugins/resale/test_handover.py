@@ -707,16 +707,14 @@ def test_race_two_offers_of_one_ticket_mail_the_alerts_once(event, ticket, resal
     ResaleAlert.objects.create(event=event, email='a@example.org', locale='en').items.add(resale_item)
     djmail.outbox = []
     holding = threading.Event()
-    real = Order.log_action
+    real = offers.send_alert_mail
 
-    def slow(self, action, *args, **kwargs):
-        entry = real(self, action, *args, **kwargs)
-        if action == offers.ALERTED:
-            holding.set()
-            time.sleep(HOLD)
-        return entry
+    def slow(*args, **kwargs):
+        holding.set()
+        time.sleep(HOLD)
+        return real(*args, **kwargs)
 
-    monkeypatch.setattr(Order, 'log_action', slow)
+    monkeypatch.setattr(offers, 'send_alert_mail', slow)
 
     def notify():
         offers.notify_alerts.apply(args=(event.pk, resale_item.pk, order_pk, o.position_id), throw=True)
@@ -996,10 +994,11 @@ def test_nothing_new_starts_with_the_plugin_unticked(event, ticket, resale_item)
     pos = make_order(event, [(ticket, Decimal('19.50'))], 'SELL1').positions.get()
     assert offers.can_offer(pos)
     ResaleAlert.objects.create(event=event, email='a@example.org', locale='en').items.add(resale_item)
+    o = seller_ticket(event, ticket, 'SELL2')
     untick(event)
     assert not offers.can_offer(reload(pos))
     djmail.outbox = []
-    offers.notify_alerts.apply(args=(event.pk, resale_item.pk, None))
+    offers.notify_alerts.apply(args=(event.pk, resale_item.pk, seller_position(o).order_id, o.position_id), throw=True)
     assert djmail.outbox == []
 
 
@@ -1321,13 +1320,13 @@ def test_hand_over_reissues_the_sellers_invoice(event, ticket, resale_item):
 @pytest.mark.django_db(transaction=True)
 def test_race_seller_cancel_during_hand_over_never_sells_a_cancelled_order(event, ticket, resale_item,
                                                                            monkeypatch):
-    """The seller cancels while the hand-over checks their ticket. The
-    cancel holds the seller's order and waits on the ticket the hand-over
-    holds; the hand-over waits on the order. PostgreSQL ends one of them:
-    either the cancel fails and the ticket is sold on a paid order, or the
-    hand-over fails, is logged, and the next periodic run, finding the offer
-    withdrawn, cancels and refunds the buyer. Never a sale on a cancelled
-    order."""
+    """The seller cancels while the hand-over checks their ticket. When the
+    cancel commits first, the hand-over reads the order cancelled, and the
+    buyer is cancelled and refunded at once. When each waits on what the
+    other holds, PostgreSQL ends one of them: either the cancel fails and the
+    ticket is sold on a paid order, or the hand-over fails, is logged, and
+    the next periodic run cancels and refunds the buyer. Never a sale on a
+    cancelled order."""
     needs_postgres()
     o = seller_ticket(event, ticket)
     buyer = buyer_order(event, resale_item)
@@ -1358,8 +1357,12 @@ def test_race_seller_cancel_during_hand_over_never_sells_a_cancelled_order(event
             assert not logged(buyer, 'handover_failed').exists()
         else:
             assert errors == []
-            assert 'deadlock' in logged(buyer, 'handover_failed').get().parsed_data['error']
-            assert buyer.status == Order.STATUS_PAID
+            failed = logged(buyer, 'handover_failed').first()
+            if failed is None:
+                assert logged(buyer, 'gone').count() == 1
+            else:
+                assert 'deadlock' in failed.parsed_data['error']
+                assert buyer.status == Order.STATUS_PAID
             reconcile(now())
             buyer = Order.objects.get(pk=buyer.pk)
             assert ResaleOffer.objects.get(pk=o.pk).state == ResaleOffer.STATE_WITHDRAWN
@@ -1403,7 +1406,7 @@ def test_race_a_ticket_sells_or_an_alert_stops_while_it_is_mailed(event, ticket,
         (lambda: offers.notify_alerts.apply(
             args=(event.pk, resale_item.pk, seller_position(o).order_id, o.position_id)), None),
         (lambda: pay(Order.objects.get(pk=buyer.pk)) if meanwhile == 'sold' else
-         ResaleAlert.objects.get(pk=alert.pk).delete(), holding),
+         ResaleAlert.delete_all(ResaleAlert.objects.filter(pk=alert.pk)), holding),
     )
     assert errors == []
     assert mailed == [True]
@@ -1411,3 +1414,43 @@ def test_race_a_ticket_sells_or_an_alert_stops_while_it_is_mailed(event, ticket,
     if meanwhile == 'sold':
         assert reload(o).state == ResaleOffer.STATE_SOLD
         assert not logged(buyer, 'handover_failed').exists()
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize('step', ['hand_over', 'withdraw', 'stop_alert'])
+def test_a_resale_step_holds_up_no_other_order(event, ticket, resale_item, monkeypatch, organizer, step):
+    """Each locks its own rows. Locking the event would make every order of
+    the shop wait, as each points at it."""
+    needs_postgres()
+    o = seller_ticket(event, ticket)
+    alert = ResaleAlert.objects.create(event=event, email='a@example.org', locale='en')
+    # Straight at the rows: the quota's lock has a part of its own on the event, which orders share.
+    monkeypatch.setattr(offers, 'lock_objects', lambda *args, **kwargs: None)
+    held, done = threading.Event(), threading.Event()
+    waited = []
+
+    def hold():
+        with scope(organizer=organizer), transaction.atomic():
+            if step == 'hand_over':
+                assert handover._lock_offer(o.pk)
+            elif step == 'withdraw':
+                offers.withdraw(o)
+            else:
+                ResaleAlert.delete_all(ResaleAlert.objects.filter(pk=alert.pk))
+            held.set()
+            done.wait(5)
+
+    def shop():
+        try:
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute("SET LOCAL lock_timeout = '1s'")
+                Event.objects.select_for_update(no_key=True, of=('self',)).get(pk=event.pk)
+            waited.append(False)
+        except Exception as e:
+            waited.append(str(e))
+        finally:
+            done.set()
+
+    assert run_threads((hold, None), (shop, held)) == []
+    assert waited == [False]

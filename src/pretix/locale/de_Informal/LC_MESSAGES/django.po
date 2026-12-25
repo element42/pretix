@@ -41691,6 +41691,13 @@ msgstr ""
 "Weiterverkauf: Eine verspätete Zahlung für Bestellung {order.code} muss von Hand erstattet werden"
 
 #: pretix/plugins/resale/signals.py
+msgid ""
+"Resale: the seller was not refunded, as this order has a refund made outside pretix. "
+"Check what they received before you refund anything."
+msgstr ""
+"Weiterverkauf: Der Verkäufer hat keine Erstattung erhalten, da diese Bestellung eine Erstattung außerhalb von pretix hat. Prüfe, was bereits ausgezahlt wurde, bevor du etwas erstattest."
+
+#: pretix/plugins/resale/signals.py
 msgid "Resale: the refund could not start and will be retried."
 msgstr ""
 "Weiterverkauf: Die Erstattung konnte nicht gestartet werden und wird erneut versucht."
@@ -41814,9 +41821,9 @@ msgstr ""
 
 #: pretix/plugins/resale/templates/pretixplugins/resale/page.html
 msgid ""
-"You will also get a confirmation by email, with a link to stop the alert."
+"You will also get a confirmation by email, at most once a day, with a link to stop the alert."
 msgstr ""
-"Du bekommst außerdem eine Bestätigung per E-Mail, mit einem Link, um die Benachrichtigung zu beenden."
+"Du bekommst außerdem eine Bestätigung per E-Mail, höchstens eine am Tag, mit einem Link, um die Benachrichtigung zu beenden."
 
 #: pretix/plugins/resale/templates/pretixplugins/resale/page.html
 msgid "Create alert"

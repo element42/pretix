@@ -630,4 +630,5 @@ def test_a_refund_made_outside_pretix_stops_the_payout(event, ticket, resale_ite
     assert reload(other).state == ResaleOffer.STATE_REFUNDED
     entry = seller_order(o).all_logentries().get(action_type=REFUND_FAILED)
     assert entry.parsed_data['reason'] == 'external_refund'
+    assert 'made outside pretix' in str(entry.display())
     assert entry.notification_type is not None

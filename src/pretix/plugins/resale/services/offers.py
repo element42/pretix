@@ -41,7 +41,7 @@ import logging
 from datetime import datetime, time, timedelta
 
 from django.db import connection, transaction
-from django.db.models import Count, F, Q
+from django.db.models import Q
 from django.utils.formats import date_format
 from django.utils.timezone import make_aware, now
 from django.utils.translation import gettext_lazy as _
@@ -264,14 +264,34 @@ def is_own_quota(quota, product):
         not quota.variations.exclude(item=product).exists()
 
 
+def _open_offers(resale_item, testmode):
+    """How many tickets of orders of the mode are offered as the product."""
+    return ResaleOffer.objects.filter(
+        resale_item=resale_item, state=ResaleOffer.STATE_OFFERED, position__order__testmode=testmode,
+    ).count()
+
+
+def _waiting_for_ticket(resale_item, testmode):
+    """How many places orders of the mode hold that no offer was sold to yet:
+    unpaid, or paid and not handed over."""
+    return OrderPosition.objects.filter(
+        item=resale_item, order__testmode=testmode, order__status__in=(Order.STATUS_PAID, Order.STATUS_PENDING),
+    ).exclude(
+        pk__in=ResaleOffer.objects.filter(
+            state__in=HANDED_OVER, buyer_position__isnull=False,
+        ).values('buyer_position_id'),
+    ).count()
+
+
 def quota_size(resale_item):
     """The size the resale product's quota should have (calls made, "The
     quota's size"). Only offers of the event's mode, test or real, are for
-    sale: the others keep their state and count again when the mode is back."""
+    sale: the others keep their state and count again when the mode is back.
+    pretix counts the orders of both modes, so those of the other mode still
+    waiting for a ticket get a place, and take none from this mode's offers."""
+    testmode = Event.objects.values_list('testmode', flat=True).get(pk=resale_item.event_id)
     offers = ResaleOffer.objects.filter(resale_item=resale_item)
-    offered = offers.filter(
-        state=ResaleOffer.STATE_OFFERED, position__order__testmode=F('event__testmode'),
-    ).count()
+    offered = _open_offers(resale_item, testmode) + _waiting_for_ticket(resale_item, not testmode)
     held = offers.filter(
         state__in=HANDED_OVER,
         buyer_position__isnull=False,
@@ -308,12 +328,15 @@ def sync_quota(resale_item, *, lock=True):
 
 def quota_products(event):
     """The resale products whose quotas follow their offers: those a ticket
-    is offered as and, while the event has the plugin, those in its map. A
-    product the organiser uses otherwise after unticking the plugin is left
-    alone."""
-    mapped = resale_item_ids(event) if PLUGIN in event.get_plugins() else set()
+    is offered as and, while the event has the plugin, those in its map that
+    are sold in the resale channel alone. A product the organiser took back
+    into the shop is left alone."""
+    mapped = event.items.none()
+    if PLUGIN in event.get_plugins():
+        mapped = event.items.filter(pk__in=resale_item_ids(event), all_sales_channels=False).exclude(
+            limit_sales_channels__in=event.organizer.sales_channels.exclude(identifier=RESALE_CHANNEL))
     return list(event.items.filter(
-        Q(pk__in=mapped) |
+        Q(pk__in=mapped.values('pk')) |
         Q(pk__in=ResaleOffer.objects.filter(event=event, state=ResaleOffer.STATE_OFFERED).values('resale_item_id'))
     ))
 
@@ -374,8 +397,11 @@ def _free_places(quotas):
 def free_count(resale_item):
     """How many places of the resale product no cart or order holds: its
     quota's availability (calls made, "The quota's size"), none without a
-    quota."""
-    free = _free_places(_quotas(resale_item))
+    quota of its own, as the places of a shared one are not offers."""
+    quotas = _quotas(resale_item)
+    if not any(is_own_quota(q, resale_item) for q in quotas):
+        return 0
+    free = _free_places(quotas)
     return 0 if free is None else max(free, 0)
 
 
@@ -471,17 +497,22 @@ def withdraw(offer, *, forced=False, lock=True, user=None, auth=None):
     (`lock_quotas`)."""
     with transaction.atomic():
         quotas = lock_quota(offer.resale_item) if lock else _quotas(offer.resale_item)
-        offer = ResaleOffer.objects.select_for_update().select_related(
+        # The offer alone: its order's event is every other order's too, which would wait for this one.
+        offer = ResaleOffer.objects.select_for_update(of=OF_SELF).select_related(
             'position', 'position__order', 'position__order__event', 'resale_item',
         ).get(pk=offer.pk)
         if offer.state != ResaleOffer.STATE_OFFERED:
             if forced:
                 return
             raise OrderError(NOT_OFFERED)
-        # An offer of the other mode, test or real, has no place in the quota, so nobody can be buying it.
-        order = offer.position.order
-        if not forced and order.testmode == order.event.testmode:
-            free = _free_places(quotas)
+        if not forced:
+            order = offer.position.order
+            if order.testmode == order.event.testmode:
+                free = _free_places(quotas)
+            else:
+                # The quota has no place for an offer of the other mode, but an order of that mode may wait for it.
+                free = _open_offers(offer.resale_item, order.testmode) - \
+                    _waiting_for_ticket(offer.resale_item, order.testmode)
             if free is not None and free < 1:
                 raise OrderError(BUSY)
         offer.state = ResaleOffer.STATE_WITHDRAWN
@@ -532,7 +563,7 @@ def delete_ended_alerts(now_dt):
             if event.has_subevents and event.subevents.filter(
                     Q(date_to__gte=now_dt) | Q(date_to__isnull=True, date_from__gte=now_dt)).exists():
                 continue
-            ResaleAlert.objects.filter(event=event).delete()
+            ResaleAlert.delete_all(ResaleAlert.objects.filter(event=event))
 
 
 def send_alert_mail(alert, mail_texts, items):
@@ -560,51 +591,53 @@ def _mail_alert(alert_pk, item, position):
         alert = ResaleAlert.objects.select_for_update(of=OF_SELF).select_related('event').filter(pk=alert_pk).first()
         if alert is None or not alert.items.filter(pk=item.pk).exists():
             return False
-        if position is not None:
-            sent = now()
-            notice, created = ResaleAlertNotice.objects.get_or_create(
-                alert=alert, position=position, resale_item=item, defaults={'sent': sent},
-            )
-            if not created:
-                if notice.sent > sent - ALERT_PAUSE:
-                    return False
-                notice.sent = sent
-                notice.save(update_fields=['sent'])
+        sent = now()
+        notice, created = ResaleAlertNotice.objects.get_or_create(
+            alert=alert, position=position, resale_item=item, defaults={'sent': sent},
+        )
+        if not created:
+            if notice.sent > sent - ALERT_PAUSE:
+                return False
+            notice.sent = sent
+            notice.save(update_fields=['sent'])
         send_alert_mail(alert, MAIL_ALERT, [item])
     return True
 
 
 @app.task(base=EventTask, bind=True, acks_late=True, max_retries=5, default_retry_delay=60)
-def notify_alerts(self, event, item_id, order_id, position_id=None):
+def notify_alerts(self, event, item_id, order_id, position_id):
     """Emails the alerts that cover the resale product just offered, in each
     alert's language, but not the address of the order that offered it. Alerts
     left with no products (a deleted resale product) are deleted. Sends nothing
-    outside the resale page's window, nor to an alert mailed about the same
+    outside the resale page's window or for a ticket no longer offered as the
+    product (withdrawn or sold before a try), nor to an alert mailed about the same
     ticket and product within `ALERT_PAUSE`: offering and withdrawing in turns
     must not mail it each time.
 
     Each alert is mailed on its own (`_mail_alert`): a failure leaves the
     others alone, and the task runs again for those left. After the last try
     the order logs the failure, which notifies the organiser."""
-    ResaleAlert.objects.filter(event=event).annotate(n=Count('items')).filter(n=0).delete()
+    ResaleAlert.delete_all(ResaleAlert.objects.filter(event=event, items__isnull=True))
     if not page_open(event):
         return
     order = Order.objects.filter(pk=order_id).first()
     item = event.items.filter(pk=item_id).first()
-    position = OrderPosition.all.filter(pk=position_id).first() if position_id is not None else None
-    if item is None or (position_id is not None and position is None):
+    offered = ResaleOffer.objects.filter(
+        position_id=position_id, resale_item_id=item_id, state=ResaleOffer.STATE_OFFERED,
+    ).select_related('position').first()
+    if item is None or offered is None:
         return
     seller = ResaleAlert.normalize_email((order.email if order else None) or '')
     mailed, failed, error = 0, 0, None
     for pk in list(ResaleAlert.objects.filter(event=event, items__pk=item_id).exclude(
             email=seller).values_list('pk', flat=True)):
         try:
-            mailed += _mail_alert(pk, item, position)
+            mailed += _mail_alert(pk, item, offered.position)
         except Exception as e:
             logger.exception('Could not email resale alert %s', pk)
             failed, error = failed + 1, e
-    if mailed and position is not None and order is not None:
-        order.log_action(ALERTED, data={'position': position.pk, 'resale_item': item.pk})
+    if mailed and order is not None:
+        order.log_action(ALERTED, data={'position': position_id, 'resale_item': item_id})
     if not failed:
         return
     if self.request.retries < self.max_retries:

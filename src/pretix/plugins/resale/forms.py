@@ -232,7 +232,6 @@ class ResaleSettingsForm(forms.Form):
         data = self.cleaned_data
         mapping, _taken = self._mapping()
         s.resale_map = json.dumps({str(t): r for t, r in sorted(mapping.items())})
-        offers.sync_quotas(event)
         for name, key in (('starts', 'resale_starts'), ('ends', 'resale_ends'),
                           ('charge_tax_rule', 'resale_charge_tax_rule')):
             if data[name] is None:
@@ -246,6 +245,8 @@ class ResaleSettingsForm(forms.Form):
                 turn_on(event)
         else:
             s.resale_enabled = False
+        # Last, and without failing the save: a busy quota is left to the periodic run.
+        offers.sync_event_quotas(event.pk)
 
 
 # The alert form's time stamp: a post sooner than this after the form was

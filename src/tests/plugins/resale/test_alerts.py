@@ -260,7 +260,8 @@ def test_offering_a_ticket_again_within_a_day_alerts_nobody(event, beats, django
 
 
 @pytest.mark.django_db
-def test_offers_withdrawn_before_the_worker_ran_mail_once(event, beats, django_capture_on_commit_callbacks):
+def test_only_an_offer_still_open_when_the_worker_runs_is_mailed_once(event, beats,
+                                                                      django_capture_on_commit_callbacks):
     """Queued up behind a busy worker, each offer's task looks for itself."""
     ticket, item = beats
     alert(event, 'ann@example.org', [item])
@@ -268,6 +269,11 @@ def test_offers_withdrawn_before_the_worker_ran_mail_once(event, beats, django_c
     with django_capture_on_commit_callbacks(execute=True):
         for _n in range(3):
             withdraw(offer(position))
+    assert mails_to('ann@example.org') == []
+    with django_capture_on_commit_callbacks(execute=True):
+        for _n in range(3):
+            withdraw(offer(position))
+        offer(position)
     assert len(mails_to('ann@example.org')) == 1
 
 
@@ -281,7 +287,8 @@ def test_a_ticket_offered_as_another_product_alerts_those_waiting_for_it(event, 
     for ticket in (beats_ticket, bass_ticket, beats_ticket, bass_ticket):
         OrderPosition.objects.filter(pk=position.pk).update(item=ticket)
         with django_capture_on_commit_callbacks(execute=True):
-            withdraw(offer(OrderPosition.objects.get(pk=position.pk)))
+            o = offer(OrderPosition.objects.get(pk=position.pk))
+        withdraw(o)
     # Each product's alerts once: the pause holds per product.
     assert len(mails_to('beats@example.org')) == 1
     assert len(mails_to('bass@example.org')) == 1
@@ -293,7 +300,8 @@ def test_an_offer_nobody_waited_for_starts_no_pause(event, beats, django_capture
     alert(event, 'seller@example.org', [item])
     position = make_offer(event, ticket)
     with django_capture_on_commit_callbacks(execute=True):
-        withdraw(offer(position))
+        o = offer(position)
+    withdraw(o)
     assert not position.order.all_logentries().filter(action_type=ALERTED).exists()
     alert(event, 'ann@example.org', [item])
     with django_capture_on_commit_callbacks(execute=True):
@@ -305,7 +313,9 @@ def test_an_offer_nobody_waited_for_starts_no_pause(event, beats, django_capture
 def test_notify_deletes_alerts_without_products(event, beats):
     ticket, item = beats
     alert(event, 'gone@example.org', [])
-    notify_alerts.apply(args=(event.pk, item.pk, None))
+    position = make_offer(event, ticket)
+    offer(position)
+    notify_alerts.apply(args=(event.pk, item.pk, position.order_id, position.pk), throw=True)
     assert not ResaleAlert.objects.exists()
 
 
@@ -409,6 +419,8 @@ def test_honeypot_and_the_rate_limit_asked_for_five_per_hour(client, event, beat
 def test_no_alert_form_outside_the_window(client, event, beats, django_capture_on_commit_callbacks):
     ticket, item = beats
     a = alert(event, 'ann@example.org', [item])
+    position = make_offer(event, ticket)
+    offer(position)
     event.settings.resale_ends = now() - timedelta(hours=1)
     event.settings.resale_starts = now() - timedelta(days=2)
     r = client.get(PAGE)
@@ -417,7 +429,7 @@ def test_no_alert_form_outside_the_window(client, event, beats, django_capture_o
     r = client.post(PAGE, {'started': stamp(), 'email': 'bob@example.org', 'items': [item.pk]}, REMOTE_ADDR=VISITOR)
     assert ResaleAlert.objects.filter(email='bob@example.org').count() == 0
     djmail.outbox = []
-    notify_alerts.apply(args=(event.pk, item.pk, None))
+    notify_alerts.apply(args=(event.pk, item.pk, position.order_id, position.pk), throw=True)
     assert djmail.outbox == []
     assert ResaleAlert.objects.filter(pk=a.pk).exists()
 
@@ -603,7 +615,7 @@ def test_signed_up_page_shows_the_done_state_with_the_address(client, event, bea
     assert ('We will email you at Ann@Example.org as soon as a ticket is offered. Everyone with an alert gets '
             'that email at the same time: whoever puts the ticket in their cart first and then checks out '
             'gets it.') in text
-    assert 'You will also get a confirmation by email, with a link to stop the alert.' in text
+    assert 'You will also get a confirmation by email, at most once a day, with a link to stop the alert.' in text
     # The form is there, hidden: closing the done state shows it (alert.js),
     # so "Create alert" opens the form, not the done state again.
     dialog = dialog_of(r)

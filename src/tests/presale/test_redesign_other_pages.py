@@ -125,6 +125,13 @@ class VoucherPageTest(CartTestMixin, TestCase):
         # Nothing to choose, so no button that does nothing.
         assert choices[0]['type'] == 'hidden'
 
+        # Nor beside products that are sold out.
+        with scopes_disabled():
+            Quota.objects.filter(pk=self.quota_shirts.pk).update(size=0)
+        doc = soup(self.client.get(self.base() + 'redeem?voucher=SOLO'))
+        choices = doc.select('main form[method=post] input[name=_selected_item]')
+        assert [(c['value'], c['type']) for c in choices] == [('item_%d' % self.ticket.pk, 'hidden')]
+
     def test_single_use_voucher_choice_replaces_its_line(self):
         with scopes_disabled():
             voucher = self.event.vouchers.create(code='SOLO', max_usages=1)

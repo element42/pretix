@@ -26,15 +26,18 @@ from django.db import migrations, models
 
 def fill(apps, schema_editor):
     """An offer made before this kept the ticket as it was offered in its log
-    entry; one without that data takes the ticket as it is."""
+    entry; one without that data, or of a product since deleted, takes the
+    ticket as it is."""
     ResaleOffer = apps.get_model('resale', 'ResaleOffer')
     LogEntry = apps.get_model('pretixbase', 'LogEntry')
     if not ResaleOffer.objects.exists():
         return
+    items = set(apps.get_model('pretixbase', 'Item').objects.values_list('pk', flat=True))
+    variations = set(apps.get_model('pretixbase', 'ItemVariation').objects.values_list('pk', flat=True)) | {None}
     offered = {}
     for entry in LogEntry.objects.filter(action_type='pretix.plugins.resale.offered').order_by('pk').iterator():
         data = json.loads(entry.data)
-        if 'price' in data and 'item' in data:
+        if 'price' in data and data.get('item') in items and data.get('variation') in variations:
             offered[data.get('offer')] = data
     for offer in ResaleOffer.objects.select_related('position').iterator():
         data = offered.get(offer.pk)

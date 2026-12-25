@@ -41019,6 +41019,13 @@ msgstr ""
 "Doorverkoop: een te late betaling voor bestelling {order.code} moet met de hand worden terugbetaald"
 
 #: pretix/plugins/resale/signals.py
+msgid ""
+"Resale: the seller was not refunded, as this order has a refund made outside pretix. "
+"Check what they received before you refund anything."
+msgstr ""
+"Doorverkoop: de verkoper is niet terugbetaald, omdat deze bestelling een terugbetaling buiten pretix heeft. Controleer wat de verkoper al heeft ontvangen voordat je iets terugbetaalt."
+
+#: pretix/plugins/resale/signals.py
 msgid "Resale: the refund could not start and will be retried."
 msgstr ""
 "Doorverkoop: de terugbetaling kon niet starten en wordt opnieuw geprobeerd."
@@ -41141,9 +41148,9 @@ msgstr ""
 
 #: pretix/plugins/resale/templates/pretixplugins/resale/page.html
 msgid ""
-"You will also get a confirmation by email, with a link to stop the alert."
+"You will also get a confirmation by email, at most once a day, with a link to stop the alert."
 msgstr ""
-"Je krijgt ook een bevestiging per mail, met een link om de melding te stoppen."
+"Je krijgt ook een bevestiging per mail, hooguit één per dag, met een link om de melding te stoppen."
 
 #: pretix/plugins/resale/templates/pretixplugins/resale/page.html
 msgid "Create alert"

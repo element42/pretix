@@ -71,8 +71,8 @@ DUTCH = {
          'the same time: whoever puts the ticket in their cart first and then checks out gets it.'):
         'We mailen je op %(email)s zodra er een ticket wordt aangeboden. Iedereen met een melding krijgt die mail '
         'tegelijk: wie het ticket als eerste in de winkelwagen legt en vervolgens afrekent, krijgt het.',
-    Text('You will also get a confirmation by email, with a link to stop the alert.'):
-        'Je krijgt ook een bevestiging per mail, met een link om de melding te stoppen.',
+    Text('You will also get a confirmation by email, at most once a day, with a link to stop the alert.'):
+        'Je krijgt ook een bevestiging per mail, hooguit één per dag, met een link om de melding te stoppen.',
     Text('This page has expired. Please try again.'): 'Deze pagina is verlopen. Probeer het opnieuw.',
 }
 
@@ -189,7 +189,7 @@ HOOK_AND_PAGE_TEXTS = [
     Text('Create alert'),
     Text('Alert created'),
     Text('Choose which tickets you want an email about as soon as someone offers them.'),
-    Text('You will also get a confirmation by email, with a link to stop the alert.'),
+    Text('You will also get a confirmation by email, at most once a day, with a link to stop the alert.'),
     Text('We will email you at %(email)s as soon as a ticket is offered. Everyone with an alert gets that '
          'email at the same time: whoever puts the ticket in their cart first and then checks out gets it.'),
     Text('These tickets are offered by visitors who cannot come themselves. Your cart holds them for you '

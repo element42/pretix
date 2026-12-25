@@ -5,6 +5,8 @@
 // Run through element42/browser-check.sh against a running preview, with a
 // single-use voucher valid for every product of the event:
 // CHECK=choice VOUCHER=<code> element42/browser-check.sh <event URL>.
+// The same with the products taken down to one: nothing to pick, so the button
+// is ready from the start.
 //
 // The page never submits a form or navigates (PROCESS-6): every submit is
 // cancelled and counted, a navigation after the first load fails the check,
@@ -52,6 +54,27 @@ const voucher = process.env.VOUCHER || "DEMOONCE";
 
         assert.equal(await page.evaluate(() => window.__submits), 0);
         assert.deepEqual(navigations, [], "the page never navigates");
+        await page.close();
+
+        // The server's page for one product: a hidden field in place of its radio.
+        const single = await context.newPage();
+        await single.route("**/*", async (route) => {
+            if (route.request().method() !== "GET") return route.abort();
+            if (route.request().url() !== address) return route.continue();
+            const response = await route.fetch();
+            let first = true;
+            const body = (await response.text()).replace(/<input type="radio" class="choice"[^>]*>/g, (radio) => {
+                if (!first) return "";
+                first = false;
+                return `<input type="hidden" name="_selected_item" value="${/value="([^"]*)"/.exec(radio)[1]}">`;
+            });
+            return route.fulfill({ response, body });
+        });
+        await single.goto(address, { waitUntil: "load" });
+        const only = single.locator("form[data-cart-empty]");
+        assert.equal(await only.locator('input[type="hidden"][name="_selected_item"]').count(), 1);
+        assert.equal(await only.getAttribute("data-empty"), null, "one product: the form is not empty");
+        assert.equal(await only.locator(".btn-main").getAttribute("aria-disabled"), null, "one product: the button is ready");
         await context.close();
         console.log("choice: all checks passed");
     } finally {

@@ -183,7 +183,7 @@ def _lock_offer(pk):
     this wait. PostgreSQL ends one of the two. If it ends the hand-over, the
     offer's savepoint passes on to the next offer. With none left, the
     failure is logged and retried, not taken for "gone"."""
-    offer = ResaleOffer.objects.select_for_update().filter(pk=pk, state=ResaleOffer.STATE_OFFERED).first()
+    offer = ResaleOffer.objects.select_for_update(of=OF_SELF).filter(pk=pk, state=ResaleOffer.STATE_OFFERED).first()
     if offer is None:
         return None
     seller = _lock_ticket(offer.position_id)
@@ -245,10 +245,10 @@ def _drop_from_alert(buyer, items):
     if not email:
         return
     with scopes_disabled():
-        for alert in ResaleAlert.objects.filter(event=buyer.event, email=email):
+        alerts = ResaleAlert.objects.filter(event=buyer.event, email=email)
+        for alert in alerts:
             alert.items.remove(*items)
-            if not alert.items.exists():
-                alert.delete()
+        ResaleAlert.delete_all(alerts.filter(items__isnull=True))
 
 
 def _hand_over_ticket(position, buyer, passed_over, unsellable):

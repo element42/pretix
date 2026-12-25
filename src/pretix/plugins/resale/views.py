@@ -109,6 +109,11 @@ def warnings(event):
         if ticket != resale:
             tickets.setdefault(resale, set()).add(ticket)
     names = {i.pk: i.name for i in event.items.filter(pk__in=set(tickets) | {t for ts in tickets.values() for t in ts})}
+    for product in event.items.filter(pk__in=set(tickets)):
+        # Shared since the settings were saved, which refuse it: the page then sells none.
+        if not any(offers.is_own_quota(q, product) for q in product.quotas.all()):
+            result.append(gettext("{product} needs a quota of its own, used by no other product.").format(
+                product=product.name))
     for checkin_list in event.checkin_lists.filter(all_products=False).order_by('name', 'pk'):
         included = {i.pk for i in checkin_list.limit_products.all()}
         for resale, ts in sorted(tickets.items()):
@@ -444,10 +449,12 @@ def store_alert(event, email, items):
             alert, _created = ResaleAlert.objects.get_or_create(
                 event=event, email=email, defaults={'locale': get_language_without_region()},
             )
+            # With it: an alert without products is deleted (offers.notify_alerts).
+            alert.items.add(*items)
     except IntegrityError:
         # The same address set an alert at the same moment.
         alert = ResaleAlert.objects.get(event=event, email=email)
-    alert.items.add(*items)
+        alert.items.add(*items)
     return alert, list(alert.items.order_by('position', 'pk'))
 
 
@@ -472,7 +479,7 @@ class AlertStopView(NoSearchIndexViewMixin, EventViewMixin, TemplateView):
         return super().get(request, *args, **kwargs)
 
     def post(self, request, *args, **kwargs):
-        self.alert().delete()
+        ResaleAlert.delete_all(ResaleAlert.objects.filter(pk=self.alert().pk))
         ctx = self.get_context_data(**kwargs)
         ctx['stopped'] = True
         return self.render_to_response(ctx)

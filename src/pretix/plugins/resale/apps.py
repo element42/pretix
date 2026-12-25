@@ -42,7 +42,13 @@ class ResaleApp(AppConfig):
 
     def installed(self, event):
         """Enabling the plugin for an event gives its organiser the resale
-        sales channel, once."""
+        sales channel, once. Settings that name another event's products are
+        dropped: a copy made without the plugin has those of its source."""
         from .channels import ensure_channel
+        from .settings import resale_map
 
         ensure_channel(event.organizer)
+        mapped = resale_map(event)
+        if mapped and event.items.filter(pk__in=mapped).count() != len(mapped):
+            for key in ('resale_map', 'resale_enabled', 'resale_starts', 'resale_ends', 'resale_charge_tax_rule'):
+                event.settings.delete(key)

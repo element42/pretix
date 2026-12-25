@@ -36,4 +36,4 @@ class ResaleAlertShredder(BaseDataShredder):
         return []
 
     def shred_data(self, progress_callback=None):
-        ResaleAlert.objects.filter(event=self.event).delete()
+        ResaleAlert.delete_all(ResaleAlert.objects.filter(event=self.event))

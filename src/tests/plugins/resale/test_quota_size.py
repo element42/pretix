@@ -27,16 +27,21 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
+from django.db import transaction
 from django.utils.timezone import now
 
 from pretix.base.models import (
-    CartPosition, Event, Order, OrderPosition, Quota, Team, User,
+    CartPosition, Event, Order, OrderPosition, Organizer, Quota, Team, User,
 )
+from pretix.base.services.locking import LockTimeoutException
+from pretix.base.services.orders import OrderError
 from pretix.base.signals import periodic_task
 from pretix.plugins.resale.forms import ResaleSettingsForm
 from pretix.plugins.resale.models import ResaleOffer
 from pretix.plugins.resale.services import offers
 from pretix.plugins.resale.services.offers import offer, withdraw
+from pretix.plugins.resale.settings import resale_map
+from pretix.plugins.resale.views import warnings
 
 from . import test_page
 
@@ -146,7 +151,7 @@ def test_real_offers_wait_out_test_mode(event, ticket, resale_item, django_captu
 
 
 @pytest.mark.django_db
-def test_a_quota_shared_with_the_shop_keeps_its_size(event, ticket, resale_item):
+def test_a_quota_shared_with_the_shop_keeps_its_size(client, event, ticket, resale_item):
     """The settings refuse it, but the organiser can share it afterwards."""
     quota = resale_item.quotas.get()
     quota.items.add(ticket)
@@ -154,6 +159,10 @@ def test_a_quota_shared_with_the_shop_keeps_its_size(event, ticket, resale_item)
     offer(order_of(event, ticket, 'REAL1', testmode=False))
     periodic_task.send(None)
     assert size(resale_item) == 300
+    # Its places are the shop's, not offers: the page sells none, and the settings say why.
+    assert not in_cart(client, resale_item)
+    event.settings.resale_enabled = True
+    assert 'Beats only (resale) needs a quota of its own, used by no other product.' in warnings(event)
 
 
 @pytest.mark.django_db
@@ -192,3 +201,116 @@ def test_a_real_offer_can_be_withdrawn_in_test_mode(event, ticket, resale_item):
     offers.sync_quotas(event)
     withdraw(o)
     assert ResaleOffer.objects.get(pk=o.pk).state == ResaleOffer.STATE_WITHDRAWN
+
+
+def waiting_buyer(event, item, testmode):
+    position = order_of(event, item, 'BUY1', testmode)
+    Order.objects.filter(pk=position.order_id).update(
+        status=Order.STATUS_PENDING, sales_channel=event.organizer.sales_channels.get(identifier='resale'))
+    return position
+
+
+@pytest.mark.django_db
+def test_an_unpaid_test_order_takes_no_place_from_a_real_offer(client, event, ticket, resale_item):
+    waiting_buyer(event, resale_item, testmode=True)
+    o = offer(order_of(event, ticket, 'REAL1', testmode=False))
+    assert offers.free_count(resale_item) == 1
+    withdraw(o)
+    assert offers.free_count(resale_item) == 0
+    offer(OrderPosition.objects.get(pk=o.position_id))
+    assert in_cart(client, resale_item)
+
+
+@pytest.mark.django_db
+def test_a_real_offer_a_buyer_waits_for_stays_in_test_mode(event, ticket, resale_item):
+    o = offer(order_of(event, ticket, 'REAL1', testmode=False))
+    waiting_buyer(event, resale_item, testmode=False)
+    event.testmode = True
+    event.save()
+    offers.sync_quotas(event)
+    with pytest.raises(OrderError):
+        withdraw(o)
+    Order.objects.filter(code='BUY1').update(status=Order.STATUS_EXPIRED)
+    withdraw(o)
+
+
+@pytest.mark.django_db
+def test_deleting_one_test_order_takes_its_place(event, ticket, resale_item, django_capture_on_commit_callbacks):
+    event.testmode = True
+    event.save()
+    position = order_of(event, ticket, 'TEST1', testmode=True)
+    offer(position)
+    offer(order_of(event, ticket, 'TEST2', testmode=True))
+    with django_capture_on_commit_callbacks(execute=True), transaction.atomic():
+        position.order.gracefully_delete()
+    assert size(resale_item) == 1
+
+
+@pytest.mark.django_db
+def test_a_busy_quota_does_not_fail_the_settings(event, ticket, resale_item, monkeypatch):
+    def busy(*args, **kwargs):
+        raise LockTimeoutException()
+
+    resale_item.quotas.update(size=5)
+    form = ResaleSettingsForm(obj=event, data={
+        'enabled': 'on', 'charge': '3.00', 'grace_days': '9', 'tickets_%d' % resale_item.pk: [ticket.pk]})
+    assert form.is_valid(), form.errors
+    monkeypatch.setattr(offers, 'lock_objects', busy)
+    form.save()
+    assert (event.settings.resale_charge, event.settings.resale_grace_days) == (Decimal('3.00'), 9)
+
+
+@pytest.mark.django_db
+def test_a_copy_to_another_organiser_starts_without_places(event, ticket, resale_item):
+    test_page.make_offers(event, ticket, 3)
+    other = Organizer.objects.create(name='Other', slug='other')
+    copy = Event.objects.create(organizer=other, name='Copy', slug='copy', plugins=event.plugins,
+                                date_from=now() + timedelta(days=60))
+    copy.copy_data_from(event)
+    assert Quota.objects.get(event=copy, name='Resale').size == 0
+    assert size(resale_item) == 3
+
+
+@pytest.mark.django_db
+def test_a_copy_made_without_the_plugin_starts_afresh_with_it(event, ticket, resale_item):
+    """The settings were copied as they are, with the source's products."""
+    event.plugins = 'pretix.plugins.banktransfer'
+    event.save()
+    copy = Event.objects.create(organizer=event.organizer, name='Copy', slug='copy', plugins=event.plugins,
+                                date_from=now() + timedelta(days=60))
+    copy.copy_data_from(event)
+    assert copy.settings.resale_enabled
+    copy.enable_plugin('pretix.plugins.resale')
+    copy.save()
+    copy = Event.objects.get(pk=copy.pk)
+    assert not copy.settings.resale_enabled and resale_map(copy) == {}
+    # The source, ticked again, keeps its settings.
+    event.enable_plugin('pretix.plugins.resale')
+    event.save()
+    assert event.settings.resale_enabled and resale_map(event)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('channels', ['all', 'web too'])
+def test_a_product_taken_back_into_the_shop_keeps_its_size(event, ticket, resale_item, channels):
+    """The map is still saved, and the plugin on."""
+    if channels == 'all':
+        resale_item.all_sales_channels = True
+        resale_item.save()
+    else:
+        resale_item.limit_sales_channels.add(event.organizer.sales_channels.get(identifier='web'))
+    resale_item.quotas.update(size=50)
+    periodic_task.send(None)
+    assert size(resale_item) == 50
+
+
+@pytest.mark.django_db
+def test_deleting_a_test_buyer_takes_their_place(event, ticket, resale_item, django_capture_on_commit_callbacks):
+    event.testmode = True
+    event.save()
+    o = offer(order_of(event, ticket, 'TEST1', testmode=True))
+    buyer = order_of(event, resale_item, 'BUY1', testmode=True)
+    ResaleOffer.objects.filter(pk=o.pk).update(state=ResaleOffer.STATE_SOLD, buyer_position=buyer)
+    with django_capture_on_commit_callbacks(execute=True), transaction.atomic():
+        buyer.order.gracefully_delete()
+    assert size(resale_item) == 0

@@ -27,6 +27,7 @@ from django_scopes import ScopedManager
 from pretix.base.models import (
     Event, Item, ItemVariation, OrderPosition, OrderRefund,
 )
+from pretix.helpers.database import OF_SELF
 
 
 class ResaleOffer(models.Model):
@@ -118,12 +119,14 @@ class ResaleAlert(models.Model):
         self.email = self.normalize_email(self.email)
         super().save(*args, **kwargs)
 
-    def delete(self, *args, **kwargs):
-        """Under the alert's lock, so that the notice of a mail on its way is
-        there to be deleted with it."""
+    @classmethod
+    def delete_all(cls, alerts):
+        """Deletes the alerts of the queryset under their locks, so that the
+        notice of a mail on its way is there to be deleted with its alert."""
         with transaction.atomic():
-            type(self).objects.select_for_update().filter(pk=self.pk).first()
-            return super().delete(*args, **kwargs)
+            # The alerts alone: a lock on their event holds up every order.
+            locked = [alert.pk for alert in alerts.select_for_update(of=OF_SELF).order_by('pk')]
+            cls.objects.filter(pk__in=locked).delete()
 
 
 class ResaleAlertNotice(models.Model):
