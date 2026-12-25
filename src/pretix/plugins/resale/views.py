@@ -26,7 +26,7 @@ import sys
 from decimal import Decimal
 
 from django.contrib import messages
-from django.db import IntegrityError, transaction
+from django.db import transaction
 from django.http import Http404
 from django.shortcuts import redirect
 from django.urls import reverse
@@ -50,6 +50,7 @@ from pretix.base.settings import DEFAULTS
 from pretix.base.signals import order_fee_calculation
 from pretix.control.permissions import EventPermissionRequiredMixin
 from pretix.control.views.event import EventSettingsViewMixin
+from pretix.helpers.database import OF_SELF
 from pretix.helpers.ratelimit import rate_limit
 from pretix.multidomain.urlreverse import eventreverse
 from pretix.plugins.preregistration.views import client_network
@@ -110,7 +111,9 @@ def warnings(event):
             tickets.setdefault(resale, set()).add(ticket)
     names = {i.pk: i.name for i in event.items.filter(pk__in=set(tickets) | {t for ts in tickets.values() for t in ts})}
     for product in event.items.filter(pk__in=set(tickets)):
-        # Shared since the settings were saved, which refuse it: the page then sells none.
+        # Changed since the settings were saved, which refuse both: the page then sells none.
+        if not offers.resale_only(product):
+            result.append(gettext("{product} must be sold only in the resale channel.").format(product=product.name))
         if not any(offers.is_own_quota(q, product) for q in product.quotas.all()):
             result.append(gettext("{product} needs a quota of its own, used by no other product.").format(
                 product=product.name))
@@ -442,20 +445,19 @@ def _send_alert_stored(event, email, locale, data):
 
 def store_alert(event, email, items):
     """Adds the products to the address's alert, creating it: one alert per
-    address. Returns the alert and every product it covers now."""
+    address. Returns the alert and every product it covers now. Under the
+    alert's lock, so one being deleted (stopped, or left without products by
+    a purchase) is made anew rather than lost."""
     email = ResaleAlert.normalize_email(email)
-    try:
+    while True:
         with transaction.atomic():
             alert, _created = ResaleAlert.objects.get_or_create(
                 event=event, email=email, defaults={'locale': get_language_without_region()},
             )
-            # With it: an alert without products is deleted (offers.notify_alerts).
-            alert.items.add(*items)
-    except IntegrityError:
-        # The same address set an alert at the same moment.
-        alert = ResaleAlert.objects.get(event=event, email=email)
-        alert.items.add(*items)
-    return alert, list(alert.items.order_by('position', 'pk'))
+            alert = ResaleAlert.objects.select_for_update(of=OF_SELF).filter(pk=alert.pk).first()
+            if alert is not None:
+                alert.items.add(*items)
+                return alert, list(alert.items.order_by('position', 'pk'))
 
 
 class AlertStopView(NoSearchIndexViewMixin, EventViewMixin, TemplateView):

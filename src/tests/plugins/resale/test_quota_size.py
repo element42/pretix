@@ -23,10 +23,12 @@ changed it or them."""
 
 # The fixtures of test_page.
 # flake8: noqa: F811
+import json
 from datetime import timedelta
 from decimal import Decimal
 
 import pytest
+from django.core import mail as djmail
 from django.db import transaction
 from django.utils.timezone import now
 
@@ -34,10 +36,10 @@ from pretix.base.models import (
     CartPosition, Event, Order, OrderPosition, Organizer, Quota, Team, User,
 )
 from pretix.base.services.locking import LockTimeoutException
-from pretix.base.services.orders import OrderError
+from pretix.base.services.orders import OrderError, cancel_order
 from pretix.base.signals import periodic_task
 from pretix.plugins.resale.forms import ResaleSettingsForm
-from pretix.plugins.resale.models import ResaleOffer
+from pretix.plugins.resale.models import ResaleAlert, ResaleOffer
 from pretix.plugins.resale.services import offers
 from pretix.plugins.resale.services.offers import offer, withdraw
 from pretix.plugins.resale.settings import resale_map
@@ -292,7 +294,7 @@ def test_a_copy_made_without_the_plugin_starts_afresh_with_it(event, ticket, res
 
 @pytest.mark.django_db
 @pytest.mark.parametrize('channels', ['all', 'web too'])
-def test_a_product_taken_back_into_the_shop_keeps_its_size(event, ticket, resale_item, channels):
+def test_a_product_taken_back_into_the_shop_keeps_its_size(client, event, ticket, resale_item, channels):
     """The map is still saved, and the plugin on."""
     if channels == 'all':
         resale_item.all_sales_channels = True
@@ -302,6 +304,14 @@ def test_a_product_taken_back_into_the_shop_keeps_its_size(event, ticket, resale
     resale_item.quotas.update(size=50)
     periodic_task.send(None)
     assert size(resale_item) == 50
+    order = order_of(event, resale_item, 'SHOP1', testmode=False).order
+    cancel_order(order.pk, send_mail=False)
+    assert size(resale_item) == 50
+    # Nor does the resale page sell the shop's places, and the settings say why.
+    assert offers.free_count(resale_item) == 0
+    assert not in_cart(client, resale_item)
+    event.settings.resale_enabled = True
+    assert 'Beats only (resale) must be sold only in the resale channel.' in warnings(event)
 
 
 @pytest.mark.django_db
@@ -314,3 +324,43 @@ def test_deleting_a_test_buyer_takes_their_place(event, ticket, resale_item, dja
     with django_capture_on_commit_callbacks(execute=True), transaction.atomic():
         buyer.order.gracefully_delete()
     assert size(resale_item) == 0
+
+
+@pytest.mark.django_db
+def test_ticking_the_plugin_again_keeps_the_settings_after_a_product_is_deleted(event, ticket, resale_item):
+    gone = event.items.create(name='Gone', default_price=Decimal('19.50'))
+    event.settings.resale_map = json.dumps({str(ticket.pk): resale_item.pk, str(gone.pk): resale_item.pk})
+    gone.delete()
+    event.plugins = 'pretix.plugins.banktransfer'
+    event.enable_plugin('pretix.plugins.resale')
+    event.save()
+    assert event.settings.resale_enabled
+    assert resale_map(event)[ticket.pk] == resale_item.pk
+
+
+@pytest.mark.django_db
+def test_an_offer_can_be_withdrawn_while_a_shared_quota_is_sold_out(event, ticket, resale_item):
+    o = offer(order_of(event, ticket, 'REAL1', testmode=False))
+    quota = resale_item.quotas.get()
+    quota.items.add(ticket)
+    Quota.objects.filter(pk=quota.pk).update(size=0)
+    buyer = waiting_buyer(event, resale_item, testmode=False)
+    with pytest.raises(OrderError):
+        withdraw(o)
+    Order.objects.filter(pk=buyer.order_id).update(status=Order.STATUS_EXPIRED)
+    withdraw(o)
+    assert ResaleOffer.objects.get(pk=o.pk).state == ResaleOffer.STATE_WITHDRAWN
+
+
+@pytest.mark.django_db
+def test_no_alert_for_a_ticket_the_page_does_not_sell(event, ticket, resale_item):
+    ResaleAlert.objects.create(event=event, email='ann@example.org', locale='en').items.add(resale_item)
+    o = offer(order_of(event, ticket, 'REAL1', testmode=False))
+    args = (event.pk, resale_item.pk, o.position.order_id, o.position_id)
+    resale_item.quotas.get().items.add(ticket)
+    djmail.outbox = []
+    offers.notify_alerts.apply(args=args, throw=True)
+    assert djmail.outbox == []
+    resale_item.quotas.get().items.remove(ticket)
+    offers.notify_alerts.apply(args=args, throw=True)
+    assert [m.to for m in djmail.outbox] == [['ann@example.org']]

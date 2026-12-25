@@ -255,8 +255,8 @@ late payments, the shop cart in another sales channel, the order page's
   quota's size at the number of tickets for sale, whatever is filled in: on
   every offer and sale, when the settings, the quota or the event's test mode
   change, and in the periodic task. A quota shared with another product
-  afterwards is left alone: the page then sells none, and the settings page
-  says so. Resale cannot be turned on
+  afterwards, or a product taken back into the shop, is left alone: the page
+  then sells none, and the settings page says so. Resale cannot be turned on
   without a payment method in the resale channel and the event sold there.
   A product with open offers, or in an unpaid resale order or a live cart,
   cannot be taken out of the settings. The page warns, without refusing,

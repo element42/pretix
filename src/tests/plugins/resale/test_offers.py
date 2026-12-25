@@ -45,6 +45,7 @@ from pretix.base.services.locking import LockTimeoutException
 from pretix.base.services.orders import (
     OrderChangeManager, OrderError, cancel_order, reactivate_order,
 )
+from pretix.plugins.resale.channels import ensure_channel
 from pretix.plugins.resale.models import ResaleOffer
 from pretix.plugins.resale.services import offers
 from pretix.plugins.resale.services.offers import (
@@ -85,7 +86,9 @@ def ticket(event):
 
 @pytest.fixture
 def resale_item(event, ticket):
-    item = event.items.create(name='Beats only (resale)', default_price=Decimal('19.50'), admission=True)
+    item = event.items.create(name='Beats only (resale)', default_price=Decimal('19.50'), admission=True,
+                              all_sales_channels=False)
+    item.limit_sales_channels.add(ensure_channel(event.organizer))
     event.quotas.create(name='Resale', size=0).items.add(item)
     event.settings.resale_map = json.dumps({str(ticket.pk): item.pk})
     return item
@@ -873,7 +876,9 @@ def test_a_receiver_takes_one_lock_for_two_resale_products(event, ticket, resale
     """One `lock_objects` call per transaction: a cancelled order with
     tickets of two resale products withdraws both under one lock."""
     other = event.items.create(name='Full weekend', default_price=Decimal('39.00'), admission=True)
-    other_resale = event.items.create(name='Full weekend (resale)', default_price=Decimal('39.00'), admission=True)
+    other_resale = event.items.create(name='Full weekend (resale)', default_price=Decimal('39.00'), admission=True,
+                                      all_sales_channels=False)
+    other_resale.limit_sales_channels.add(ensure_channel(event.organizer))
     event.quotas.create(name='Resale weekend', size=0).items.add(other_resale)
     event.settings.resale_map = json.dumps({str(ticket.pk): resale_item.pk, str(other.pk): other_resale.pk})
     order = make_order(event, ticket)

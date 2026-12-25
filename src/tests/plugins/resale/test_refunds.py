@@ -96,7 +96,9 @@ def early_bird(event):
 
 @pytest.fixture
 def resale_item(event, ticket, early_bird):
-    item = event.items.create(name='Beats only (resale)', default_price=Decimal('19.50'), admission=True)
+    item = event.items.create(name='Beats only (resale)', default_price=Decimal('19.50'), admission=True,
+                              all_sales_channels=False)
+    item.limit_sales_channels.add(ensure_channel(event.organizer))
     event.quotas.create(name='Resale', size=0).items.add(item)
     event.settings.resale_map = json.dumps({str(ticket.pk): item.pk, str(early_bird.pk): item.pk})
     return item

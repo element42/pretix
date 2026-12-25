@@ -180,7 +180,7 @@ class ResaleSettingsForm(forms.Form):
         for product in self.products:
             if product not in chosen:
                 continue
-            if product.limit_sales_channels.exclude(identifier=IDENTIFIER).exists():
+            if not offers.resale_only(product):
                 errors.append(ValidationError(
                     gettext("{product} must be sold only in the resale channel.").format(product=product.name),
                     code='channels',

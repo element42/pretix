@@ -49,6 +49,6 @@ class ResaleApp(AppConfig):
 
         ensure_channel(event.organizer)
         mapped = resale_map(event)
-        if mapped and event.items.filter(pk__in=mapped).count() != len(mapped):
+        if mapped and not event.items.filter(pk__in=mapped).exists():
             for key in ('resale_map', 'resale_enabled', 'resale_starts', 'resale_ends', 'resale_charge_tax_rule'):
                 event.settings.delete(key)

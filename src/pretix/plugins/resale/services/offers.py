@@ -264,6 +264,22 @@ def is_own_quota(quota, product):
         not quota.variations.exclude(item=product).exists()
 
 
+def resale_only(product):
+    """Whether the product is sold in the resale channel and in no other."""
+    return not product.all_sales_channels and not product.limit_sales_channels.exclude(
+        identifier=RESALE_CHANNEL).exists()
+
+
+def _sized_quotas(resale_item, quotas=None):
+    """The quotas the plugin sizes by the product's offers: those that count
+    it alone, while it is sold in the resale channel alone. The settings
+    refuse anything else, but the organiser can change it afterwards; the
+    places are then the shop's, and the resale page sells none."""
+    if not resale_only(resale_item):
+        return []
+    return [q for q in (_quotas(resale_item) if quotas is None else quotas) if is_own_quota(q, resale_item)]
+
+
 def _open_offers(resale_item, testmode):
     """How many tickets of orders of the mode are offered as the product."""
     return ResaleOffer.objects.filter(
@@ -304,17 +320,11 @@ def quota_size(resale_item):
 
 def _resize(resale_item, quotas):
     size = quota_size(resale_item)
-    for quota in quotas:
+    for quota in _sized_quotas(resale_item, quotas):
         quota.refresh_from_db(fields=['size'])
-        if quota.size == size:
-            continue
-        if not is_own_quota(quota, resale_item):
-            # The settings refuse such a quota, so it was shared later. Its size is other products' too.
-            logger.error('Quota %s of resale product %s counts other products too and is not resized',
-                         quota.pk, resale_item.pk)
-            continue
-        quota.size = size
-        quota.save(update_fields=['size'])
+        if quota.size != size:
+            quota.size = size
+            quota.save(update_fields=['size'])
 
 
 def sync_quota(resale_item, *, lock=True):
@@ -328,15 +338,11 @@ def sync_quota(resale_item, *, lock=True):
 
 def quota_products(event):
     """The resale products whose quotas follow their offers: those a ticket
-    is offered as and, while the event has the plugin, those in its map that
-    are sold in the resale channel alone. A product the organiser took back
-    into the shop is left alone."""
-    mapped = event.items.none()
-    if PLUGIN in event.get_plugins():
-        mapped = event.items.filter(pk__in=resale_item_ids(event), all_sales_channels=False).exclude(
-            limit_sales_channels__in=event.organizer.sales_channels.exclude(identifier=RESALE_CHANNEL))
+    is offered as and, while the event has the plugin, those in its map. Which
+    of their quotas are sized, `_sized_quotas` says."""
+    mapped = resale_item_ids(event) if PLUGIN in event.get_plugins() else set()
     return list(event.items.filter(
-        Q(pk__in=mapped.values('pk')) |
+        Q(pk__in=mapped) |
         Q(pk__in=ResaleOffer.objects.filter(event=event, state=ResaleOffer.STATE_OFFERED).values('resale_item_id'))
     ))
 
@@ -347,7 +353,7 @@ def sync_quotas(event):
     off = []
     for item in quota_products(event):
         size = quota_size(item)
-        if any(quota.size != size and is_own_quota(quota, item) for quota in _quotas(item)):
+        if any(quota.size != size for quota in _sized_quotas(item)):
             off.append(item)
     if off:
         with transaction.atomic():
@@ -397,9 +403,9 @@ def _free_places(quotas):
 def free_count(resale_item):
     """How many places of the resale product no cart or order holds: its
     quota's availability (calls made, "The quota's size"), none without a
-    quota of its own, as the places of a shared one are not offers."""
+    quota sized by its offers, as the places of another are not offers."""
     quotas = _quotas(resale_item)
-    if not any(is_own_quota(q, resale_item) for q in quotas):
+    if not _sized_quotas(resale_item, quotas):
         return 0
     free = _free_places(quotas)
     return 0 if free is None else max(free, 0)
@@ -507,10 +513,11 @@ def withdraw(offer, *, forced=False, lock=True, user=None, auth=None):
             raise OrderError(NOT_OFFERED)
         if not forced:
             order = offer.position.order
-            if order.testmode == order.event.testmode:
+            if order.testmode == order.event.testmode and _sized_quotas(offer.resale_item, quotas):
                 free = _free_places(quotas)
             else:
-                # The quota has no place for an offer of the other mode, but an order of that mode may wait for it.
+                # No quota counts this offer (it is of the other mode, or the product's quota is the shop's), but an
+                # order may wait for it.
                 free = _open_offers(offer.resale_item, order.testmode) - \
                     _waiting_for_ticket(offer.resale_item, order.testmode)
             if free is not None and free < 1:
@@ -625,7 +632,8 @@ def notify_alerts(self, event, item_id, order_id, position_id):
     offered = ResaleOffer.objects.filter(
         position_id=position_id, resale_item_id=item_id, state=ResaleOffer.STATE_OFFERED,
     ).select_related('position').first()
-    if item is None or offered is None:
+    # The page sells no ticket of a product whose quota is not sized by its offers.
+    if item is None or offered is None or not _sized_quotas(item):
         return
     seller = ResaleAlert.normalize_email((order.email if order else None) or '')
     mailed, failed, error = 0, 0, None

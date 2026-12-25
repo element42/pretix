@@ -126,7 +126,8 @@ class ResaleAlert(models.Model):
         with transaction.atomic():
             # The alerts alone: a lock on their event holds up every order.
             locked = [alert.pk for alert in alerts.select_for_update(of=OF_SELF).order_by('pk')]
-            cls.objects.filter(pk__in=locked).delete()
+            # Asked again: one that was given products meanwhile stays.
+            alerts.filter(pk__in=locked).delete()
 
 
 class ResaleAlertNotice(models.Model):
