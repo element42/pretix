@@ -288,7 +288,7 @@ def _open_offers(resale_item, testmode):
 
 
 def _waiting_for_ticket(resale_item, testmode):
-    """How many places orders of the mode hold that no offer was sold to yet:
+    """The places orders of the mode hold that no offer was sold to yet:
     unpaid, or paid and not handed over."""
     return OrderPosition.objects.filter(
         item=resale_item, order__testmode=testmode, order__status__in=(Order.STATUS_PAID, Order.STATUS_PENDING),
@@ -296,7 +296,7 @@ def _waiting_for_ticket(resale_item, testmode):
         pk__in=ResaleOffer.objects.filter(
             state__in=HANDED_OVER, buyer_position__isnull=False,
         ).values('buyer_position_id'),
-    ).count()
+    )
 
 
 def quota_size(resale_item):
@@ -307,7 +307,7 @@ def quota_size(resale_item):
     waiting for a ticket get a place, and take none from this mode's offers."""
     testmode = Event.objects.values_list('testmode', flat=True).get(pk=resale_item.event_id)
     offers = ResaleOffer.objects.filter(resale_item=resale_item)
-    offered = _open_offers(resale_item, testmode) + _waiting_for_ticket(resale_item, not testmode)
+    offered = _open_offers(resale_item, testmode) + _waiting_for_ticket(resale_item, not testmode).count()
     held = offers.filter(
         state__in=HANDED_OVER,
         buyer_position__isnull=False,
@@ -403,12 +403,15 @@ def _free_places(quotas):
 def free_count(resale_item):
     """How many places of the resale product no cart or order holds: its
     quota's availability (calls made, "The quota's size"), none without a
-    quota sized by its offers, as the places of another are not offers."""
+    quota sized by its offers, as the places of another are not offers. Never
+    more than the offers of the event's mode, also while a size is still to
+    be put right."""
     quotas = _quotas(resale_item)
     if not _sized_quotas(resale_item, quotas):
         return 0
     free = _free_places(quotas)
-    return 0 if free is None else max(free, 0)
+    testmode = Event.objects.values_list('testmode', flat=True).get(pk=resale_item.event_id)
+    return 0 if free is None else max(min(free, _open_offers(resale_item, testmode)), 0)
 
 
 def ticket_label(position):
@@ -517,9 +520,9 @@ def withdraw(offer, *, forced=False, lock=True, user=None, auth=None):
                 free = _free_places(quotas)
             else:
                 # No quota counts this offer (it is of the other mode, or the product's quota is the shop's), but an
-                # order may wait for it.
-                free = _open_offers(offer.resale_item, order.testmode) - \
-                    _waiting_for_ticket(offer.resale_item, order.testmode)
+                # order may wait for it: one of the resale channel, as no other is handed a ticket.
+                free = _open_offers(offer.resale_item, order.testmode) - _waiting_for_ticket(
+                    offer.resale_item, order.testmode).filter(order__sales_channel__identifier=RESALE_CHANNEL).count()
             if free is not None and free < 1:
                 raise OrderError(BUSY)
         offer.state = ResaleOffer.STATE_WITHDRAWN

@@ -364,3 +364,24 @@ def test_no_alert_for_a_ticket_the_page_does_not_sell(event, ticket, resale_item
     resale_item.quotas.get().items.remove(ticket)
     offers.notify_alerts.apply(args=args, throw=True)
     assert [m.to for m in djmail.outbox] == [['ann@example.org']]
+
+
+@pytest.mark.django_db
+def test_a_size_still_to_be_put_right_sells_no_more_than_the_offers(client, event, ticket, resale_item):
+    """A product limited to the resale channel again: saving it sizes nothing."""
+    resale_item.quotas.update(size=50)
+    assert offers.free_count(resale_item) == 0
+    assert not in_cart(client, resale_item)
+    test_page.make_offers(event, ticket, 2)
+    resale_item.quotas.update(size=50)
+    assert offers.free_count(resale_item) == 2
+
+
+@pytest.mark.django_db
+def test_a_shop_order_keeps_no_offer_from_being_withdrawn(event, ticket, resale_item):
+    o = offer(order_of(event, ticket, 'REAL1', testmode=False))
+    resale_item.all_sales_channels = True
+    resale_item.save()
+    order_of(event, resale_item, 'SHOP1', testmode=False)
+    withdraw(o)
+    assert ResaleOffer.objects.get(pk=o.pk).state == ResaleOffer.STATE_WITHDRAWN
