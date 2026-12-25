@@ -35,7 +35,7 @@ from pretix.base.signals import event_copy_data, register_data_shredders
 from pretix.control.signals import nav_event, nav_event_settings
 from pretix.presale.signals import front_page_top
 
-from .forms import CONFIRMED, CONFIRMED_KEY, SESSION_KEY, SignupForm
+from .forms import CONFIRMED, CONFIRMED_KEY, SESSION_KEY, TOO_MANY, SignupForm
 from .models import Preregistration
 # The importing of settings also registers the plugin's settings defaults.
 from .settings import (
@@ -99,6 +99,8 @@ def front_page_block(sender, request, subevent=None, **kwargs):
     if current == 'signup':
         if refused and refused.get('event') == sender.pk:
             form = SignupForm({'email': refused.get('email', '')})
+            if refused.get('too_many'):
+                form.add_error('email', TOO_MANY)
         else:
             form = SignupForm()
         return get_template('pretixplugins/preregistration/signup_block.html').render(

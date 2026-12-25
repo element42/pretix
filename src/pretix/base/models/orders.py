@@ -3203,6 +3203,33 @@ class CheckoutSession(models.Model):
     testmode = models.BooleanField(default=False)
     session_data = models.JSONField(default=dict)
 
+    @classmethod
+    def lock_cart(cls, event, cart_id):
+        """
+        The cart's row, locked until the transaction ends, or ``None`` for a cart without one. Whoever
+        changes or orders a cart takes this lock first, before any other, so that one cart's tasks run
+        one after the other.
+        """
+        return cls.objects.select_for_update(of=OF_SELF).filter(event=event, cart_id=cart_id).first()
+
+    def record_order(self, order, position_ids, placement=None):
+        """
+        The cart's positions became the order, placed by the form with the number ``placement``. The
+        row stays, without the buyer's data, as the record of that until the periodic clean-up deletes
+        it or the cart becomes another order.
+        """
+        self.customer = None
+        self.session_data = {'order': order.pk, 'positions': sorted(position_ids), 'placement': placement}
+        self.save(update_fields=['customer', 'session_data'])
+
+    def ordered_as(self, position_ids=(), placement=None):
+        """The order that these positions became, or that this form placed, or ``None``."""
+        same_form = placement and placement == self.session_data.get('placement')
+        same_positions = position_ids and set(position_ids) <= set(self.session_data.get('positions', []))
+        if not same_form and not same_positions:
+            return None
+        return Order.objects.filter(event_id=self.event_id, pk=self.session_data.get('order')).first()
+
 
 class CartPosition(AbstractPosition):
     """

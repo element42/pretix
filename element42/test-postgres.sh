@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs the tests that need PostgreSQL against a throwaway PostgreSQL 15 from
 # the flake's nixpkgs: pretix's tests/concurrency_tests (the preregistration
-# lock among them, which SQLite skips) and the preregistration plugin's tests.
+# lock among them, which SQLite skips) and the tests of the preregistration
+# and resale plugins, whose locks SQLite skips too.
 # Extra arguments go to pytest. CI's "postgresql tests" job runs it on build01.
 # On eos, run it under the memory cap:
 #   sg e42 -c "e42 heavy --mem 3G --timeout 30m -- element42/test-postgres.sh"
@@ -50,15 +51,15 @@ COMPRESS_ROOT = writable_static_root(STATIC_ROOT, os.path.join(DATA_DIR, 'static
 EOF
 cd "$work"
 # --reuse-db: pretix's concurrency tests skip without it. -rs lists the skips:
-# a skipped concurrency test means PostgreSQL was not used, and fails the run.
+# a skipped test that needs PostgreSQL means it was not used, and fails the run.
 set +e
 env PYTHONPATH="$work" DJANGO_SETTINGS_MODULE=element42_test_settings PRETIX_CONFIG_FILE="$work/postgres.cfg" \
   "$env/bin/python" -m pytest -p no:cacheprovider -q -rs --reuse-db -p no:warnings \
-  tests/concurrency_tests tests/plugins/preregistration "$@" 2>&1 | tee "$work/pytest.log"
+  tests/concurrency_tests tests/plugins/preregistration tests/plugins/resale "$@" 2>&1 | tee "$work/pytest.log"
 status=${PIPESTATUS[0]}
 set -e
-if grep -q '^SKIPPED .*concurrency_tests' "$work/pytest.log"; then
-  echo "test-postgres: concurrency tests were skipped, so PostgreSQL was not used" >&2
+if grep -Eq '^SKIPPED .*(concurrency_tests|needs PostgreSQL)' "$work/pytest.log"; then
+  echo "test-postgres: tests that need PostgreSQL were skipped, so it was not used" >&2
   exit 1
 fi
 exit "$status"

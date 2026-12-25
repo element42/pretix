@@ -258,6 +258,8 @@ def customer_logout(request):
         if v.get('customer') == customer_id:
             carts.pop(k)
     request.session['carts'] = carts
+    # And the way from a sent form to its order (presale.views.cart.placed_order)
+    request.session.pop('placements', None)
 
     # Cycle session key and CSRF token
     request.session.cycle_key()

@@ -241,6 +241,8 @@ async function checkEmptied(context, address) {
     // The bin's submit is basket.js's to send: it posted in the background,
     // and a form sent the ordinary way would show among the navigations.
     assert.equal(page.posts.length, 1, "the bin posted once, in the background");
+    // The browser reports the navigation a moment after the page starts it.
+    for (let i = 0; i < 100 && !page.attempts.length; i++) await page.waitForTimeout(50);
     assert.deepEqual(page.attempts.map((u) => new URL(u).pathname), [new URL(address).pathname],
         "basket.js goes to the page it was sent to");
     assert.equal(await page.evaluate(() => document.contains(window.__title)), true,

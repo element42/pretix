@@ -102,6 +102,14 @@ class CartPositionError(CartError):
     pass
 
 
+class CartChanged(Exception):
+    """Another task changed the cart's lines after ``CartManager.set_quantities`` read them: set them again."""
+
+
+# How often one task sets a cart's quantities that other tasks keep changing.
+SET_ATTEMPTS = 5
+
+
 error_messages = {
     'busy': gettext_lazy(
         'We were not able to process your request completely as the '
@@ -437,6 +445,8 @@ class CartManager:
         self._sales_channel = sales_channel
         self.num_extended_positions = 0
         self.price_change_for_extended = False
+        # The lines set_quantities worked its difference out from, checked under the cart's lock.
+        self._planned_lines = None
 
         if reservation_time:
             self._reservation_time = reservation_time
@@ -986,6 +996,9 @@ class CartManager:
             int(subevent) if subevent and self.event.has_subevents else None,
         )
 
+    def _own_lines(self):
+        return self.positions.filter(addon_to__isnull=True, is_bundled=False, seat__isnull=True)
+
     def set_quantities(self, items: List[dict]):
         """
         Brings the cart to the quantities given. Each dict has the keys ``add_new_items`` takes, with
@@ -993,7 +1006,8 @@ class CartManager:
         date. Only lines of their own count: add-ons, bundled products and seats are left alone.
         Lines above the count are removed, the newest first; the difference is added. A free price
         that differs from the lines' price replaces them all. A product given twice keeps its last
-        count. The caller commits.
+        count. The caller commits, which raises ``CartChanged`` when another task changed the lines
+        in between, and then starts over with a new manager.
         """
         wanted = {}
         for i in items:
@@ -1001,9 +1015,8 @@ class CartManager:
         self._update_items_cache([key[0] for key in wanted], [key[1] for key in wanted])
 
         lines = defaultdict(list)
-        own_lines = self.positions.filter(
-            addon_to__isnull=True, is_bundled=False, seat__isnull=True,
-        ).select_related('voucher').order_by('datetime', 'pk')
+        own_lines = self._own_lines().select_related('voucher').order_by('datetime', 'pk')
+        self._planned_lines = {p.pk for p in own_lines}
         for p in own_lines:
             key = self._quantity_key(p.item_id, p.variation_id, p.voucher.code if p.voucher else None, p.subevent_id)
             lines[key].append(p)
@@ -1326,6 +1339,9 @@ class CartManager:
 
     @transaction.atomic(durable=True)
     def _perform_operations(self):
+        CheckoutSession.lock_cart(self.event, self.cart_id)
+        if self._planned_lines is not None and self._planned_lines != set(self._own_lines().values_list('pk', flat=True)):
+            raise CartChanged()
         full_lock_required = any(getattr(o, 'seat', False) for o in self._operations) and self.event.settings.seating_minimal_distance > 0
         if full_lock_required:
             # We lock the entire event in this case since we don't want to deal with fine-granular locking
@@ -1658,6 +1674,8 @@ class CartManager:
         self._check_max_cart_size()
 
         err = self._delete_out_of_timeframe()
+        if err and self._planned_lines is not None:
+            self._planned_lines &= set(self._own_lines().values_list('pk', flat=True))
         err = self._extend_expired_positions() or err
         err = err or self._check_min_per_voucher()
 
@@ -1858,10 +1876,16 @@ def set_cart_quantities(self, event: int, items: List[dict], cart_id: str=None, 
 
         try:
             try:
-                cm = CartManager(event=event, cart_id=cart_id, invoice_address=ia, widget_data=widget_data,
-                                 sales_channel=sales_channel)
-                cm.set_quantities(items)
-                cm.commit()
+                for _attempt in range(SET_ATTEMPTS):
+                    cm = CartManager(event=event, cart_id=cart_id, invoice_address=ia, widget_data=widget_data,
+                                     sales_channel=sales_channel)
+                    cm.set_quantities(items)
+                    try:
+                        cm.commit()
+                    except CartChanged:
+                        continue
+                    return
+                raise CartError(error_messages['busy'])
             except LockTimeoutException:
                 self.retry()
         except (MaxRetriesExceededError, LockTimeoutException):

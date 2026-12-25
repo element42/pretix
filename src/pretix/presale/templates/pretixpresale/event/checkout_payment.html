@@ -43,6 +43,8 @@
     <form method="post" class="page-form">
         {% csrf_token %}
         <input type="hidden" name="place_order" value="1">
+        {# This form's own number: pressed twice, it leads to the one order. #}
+        <input type="hidden" name="placement" value="{{ placement }}">
         <input type="hidden" name="shown_total" value="{{ shown_total }}">
         {% if not current_payments or remaining %}
             {% if event.settings.payment_explanation %}

@@ -38,11 +38,12 @@ from pretix.base.timemachine import time_machine_now
 from pretix.base.views.tasks import AsyncAction
 from pretix.helpers.http import redirect_to_url
 from pretix.multidomain.urlreverse import eventreverse
-from pretix.presale.checkoutflow import get_checkout_flow
+from pretix.presale.checkoutflow import get_checkout_flow, order_url
 from pretix.presale.views import (
     allow_frame_if_namespaced, cart_exists, get_cart,
     iframe_entry_view_wrapper, release_expired_cart,
 )
+from pretix.presale.views.cart import placed_order
 
 
 @method_decorator(allow_frame_if_namespaced, 'dispatch')
@@ -57,6 +58,11 @@ class CheckoutView(View):
 
     def dispatch(self, request, *args, **kwargs):
         self.request = request
+
+        # The button that placed the order was pressed again: it leads to that order, whatever the cart holds now.
+        order = placed_order(request) if request.method == "POST" else None
+        if order:
+            return redirect_to_url(order_url(request.event, order))
 
         is_asyncaction_call = (
             request.method == "GET" and

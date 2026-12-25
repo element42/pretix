@@ -28,6 +28,7 @@ from decimal import Decimal
 from urllib.parse import parse_qs, urlparse
 
 from bs4 import BeautifulSoup
+from django.contrib.messages import get_messages
 from django.test import TestCase
 from django.utils.timezone import now
 from django_scopes import scopes_disabled
@@ -226,6 +227,31 @@ class CartSetTest(CartTestMixin, TestCase):
         assert response.redirect_chain[-1][0].startswith(base + 'checkout/questions/')
         assert len(self.lines()) == 1
         assert [str(m) for m in response.context['messages']] == []
+
+
+class CartSetDatesTest(CartTestMixin, TestCase):
+    def test_a_date_that_ended_goes_with_its_message_and_the_rest_is_set(self):
+        # The commit itself takes the ended date's line out: no other task's change.
+        self.event.has_subevents = True
+        self.event.save()
+        with scopes_disabled():
+            ended, open_ = [
+                self.event.subevents.create(name=name, date_from=now(), active=True, presale_end=end)
+                for name, end in (('Ended', now() - timedelta(days=1)), ('Open', None))
+            ]
+            for date in (ended, open_):
+                quota = self.event.quotas.create(name='Q', size=5, subevent=date)
+                quota.items.add(self.ticket)
+            CartPosition.objects.create(event=self.event, cart_id=self.session_key, item=self.ticket, price=23,
+                                        expires=now() + timedelta(minutes=10), subevent=ended)
+        response = self.client.post('/%s/%s/cart/set?next=/x' % (self.orga.slug, self.event.slug), {
+            'item_%d' % self.ticket.pk: '2', 'subevent': str(open_.pk),
+        })
+        with scopes_disabled():
+            assert {p.subevent_id for p in CartPosition.objects.filter(cart_id=self.session_key)} == {open_.pk}
+            assert CartPosition.objects.filter(cart_id=self.session_key).count() == 2
+        messages = [str(m) for m in get_messages(response.wsgi_request)]
+        assert any('ended' in m for m in messages), messages
 
 
 class VoucherLinkInOwnCartTest(CartTestMixin, TestCase):

@@ -43,6 +43,8 @@ SESSION_KEY = 'preregistration_form'
 # its notice once signing up has closed, shows the confirmation directly above
 # itself, where the visitor signed up.
 CONFIRMED_KEY = 'preregistration_confirmed'
+TOO_MANY = _("Many people on your network have just signed up. Try again in an hour, or use another network, "
+             "for instance mobile data.")
 CONFIRMED = _("You are signed up. We will email you a personal link before the public sale.")
 
 

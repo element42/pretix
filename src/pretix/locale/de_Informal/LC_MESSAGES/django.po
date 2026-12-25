@@ -40811,6 +40811,14 @@ msgstr "Der Vorverkauf für Angemeldete läuft"
 msgid "If you signed up, your personal link is in your email."
 msgstr "Wenn du dich angemeldet hast, findest du deinen persönlichen Link in deiner E-Mail."
 
+#: pretix/presale/templates/pretixpresale/base.html
+msgid "We got no answer. Check your connection and try again."
+msgstr "Wir haben keine Antwort erhalten. Prüfe deine Verbindung und versuche es erneut."
+
+#: pretix/plugins/preregistration/forms.py
+msgid "Many people on your network have just signed up. Try again in an hour, or use another network, for instance mobile data."
+msgstr "Aus deinem Netzwerk haben sich gerade viele Personen angemeldet. Versuche es in einer Stunde erneut oder nutze ein anderes Netzwerk, zum Beispiel mobile Daten."
+
 #: pretix/plugins/preregistration/forms.py
 msgid "You are signed up. We will email you a personal link before the public sale."
 msgstr "Du bist angemeldet. Vor dem öffentlichen Verkauf senden wir dir einen persönlichen Link per E-Mail."

@@ -60,6 +60,7 @@ from django_scopes import scopes_disabled
 from pretix.base.models import (
     CartPosition, GiftCard, InvoiceAddress, QuestionAnswer, SubEvent, Voucher,
 )
+from pretix.base.models.orders import CheckoutSession
 from pretix.base.services.cart import (
     CartError, add_items_to_cart, apply_voucher, clear_cart, error_messages,
     extend_cart_reservation, remove_cart_position, set_cart_quantities,
@@ -369,6 +370,39 @@ def create_empty_cart_id(request, replace_current=True):
             del request.session[session_keyname]
         request.session[session_keyname] = new_id
     return new_id
+
+
+# How many of a visitor's forms that placed an order are remembered.
+PLACEMENTS = 10
+
+
+def posted_placement(request):
+    """The number of the form that was sent to place an order (the pay or the confirm page's), if it has one."""
+    return request.POST.get('placement', '')[:64] or None
+
+
+def remember_placement(request, cart_id):
+    """
+    Notes in the visitor's session that this form orders this cart, before the order is placed, so that
+    a second press on its button finds the note.
+    """
+    placement = posted_placement(request)
+    if not placement:
+        return
+    earlier = [(k, v) for k, v in request.session.get('placements', {}).items() if k != placement]
+    request.session['placements'] = dict(earlier[-(PLACEMENTS - 1):] + [(placement, cart_id)])
+    request.session.save()
+
+
+def placed_order(request):
+    """
+    The order that the form sent now has placed already, or ``None``. Only the session that sent it
+    first is told, not whoever knows the form's or the cart's number.
+    """
+    placement = posted_placement(request)
+    cart_id = request.session.get('placements', {}).get(placement) if placement else None
+    session = CheckoutSession.objects.filter(event=request.event, cart_id=cart_id).first() if cart_id else None
+    return session.ordered_as(placement=placement) if session else None
 
 
 def get_or_create_cart_id(request, create=True):

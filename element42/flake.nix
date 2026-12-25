@@ -4,7 +4,7 @@
   description = "Element42's pretix fork: package, tests and preview";
 
   inputs = {
-    # nixos-config's nixpkgs, whose pretix is the fork's base (2026.9.3).
+    # nixos-config's nixpkgs, whose pretix package builds this source.
     nixpkgs.url = "github:NixOS/nixpkgs/c555305170f8bdcc9d420912c04cdf3d6d61d08c";
     # The shop the fork serves, Nachtschaft's: its plugin and website, for
     # the preview and the plugin package. lib.withFork uses neither.
@@ -32,12 +32,17 @@
         src = ../.;
         filter = path: _: !(pkgs.lib.hasPrefix (toString ../. + "/element42") (toString path));
       };
+      # This source's own version: nixpkgs' pretix may be of another release.
+      version = builtins.head (
+        builtins.match ".*__version__ = \"([^\"]+)\".*" (builtins.readFile ../src/pretix/__init__.py)
+      );
       # A pretix package built from this source: its shop stylesheet is
       # compiled from Tailwind (shop.css) before the package is built.
       # nixos-config applies it to its own pretix through lib.withFork.
       withFork =
         pretixPackage:
         pretixPackage.overridePythonAttrs (old: {
+          inherit version;
           src = source;
           # pretix's own suite runs in CI; the packages need the build.
           doCheck = false;

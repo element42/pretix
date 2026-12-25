@@ -203,6 +203,7 @@ error_messages = {
     ),
     'addon_no_multi': gettext_lazy('You can select every add-on from the category %(cat)s for the product %(base)s at most once.'),
     'addon_already_checked_in': gettext_lazy('You cannot remove the position %(addon)s since it has already been checked in.'),
+    'assert_total_condition': gettext_lazy('This change causes an unexpected change in total price which is not allowed.'),
     'currency_XXX': gettext_lazy('Paid products not supported without a valid currency.'),
 }
 
@@ -1043,7 +1044,7 @@ def _create_order(event: Event, *, email: str, positions: List[CartPosition], no
                   payment_requests: List[dict], sales_channel: SalesChannel, locale: str=None,
                   address: InvoiceAddress=None, meta_info: dict=None, shown_total=None,
                   customer=None, valid_if_pending=False, api_meta: dict=None, tax_rounding_mode=None,
-                  cart_id: str=None):
+                  cart_id: str=None, placement: str=None):
     payments = []
 
     try:
@@ -1126,6 +1127,7 @@ def _create_order(event: Event, *, email: str, positions: List[CartPosition], no
                     process_initiated=False,
                 ))
 
+    position_ids = [p.pk for p in positions]  # gone once transformed
     orderpositions = OrderPosition.transform_cart_positions(positions, order)
     order.create_transactions(positions=orderpositions, fees=fees, is_new=True)
     order.log_action('pretix.event.order.placed')
@@ -1141,7 +1143,7 @@ def _create_order(event: Event, *, email: str, positions: List[CartPosition], no
             pass
         else:
             session.answers.update(order=order, checkoutsession=None)
-            session.delete()
+            session.record_order(order, position_ids, placement)
 
     order_placed.send(event, order=order, bulk=False)
     return order, payments
@@ -1189,7 +1191,8 @@ def _order_placed_email_attendee(event: Event, order: Order, position: OrderPosi
 
 def _perform_order(event: Event, payment_requests: List[dict], position_ids: List[str],
                    email: str, locale: str, address: int, meta_info: dict=None, sales_channel: str='web',
-                   shown_total=None, customer=None, api_meta: dict=None, tax_rounding_mode=None, cart_id: str=None):
+                   shown_total=None, customer=None, api_meta: dict=None, tax_rounding_mode=None, cart_id: str=None,
+                   placement: str=None):
     for p in payment_requests:
         p['pprov'] = event.get_payment_providers(cached=True)[p['provider']]
         if not p['pprov']:
@@ -1202,6 +1205,12 @@ def _perform_order(event: Event, payment_requests: List[dict], position_ids: Lis
         sales_channel = event.organizer.sales_channels.get(identifier=sales_channel)
     except SalesChannel.DoesNotExist:
         raise OrderError("Invalid sales channel.")
+
+    # Ordering a cart again, as a second press on the button does, gives the order it became. Looked at
+    # here too, as a plugin's validate_order may refuse a cart without positions.
+    cart_session = CheckoutSession.objects.filter(event=event, cart_id=cart_id).first() if cart_id else None
+    if cart_session and (order := cart_session.ordered_as(position_ids, placement)):
+        return {'order_id': order.id, 'warnings': []}
 
     if email == settings.PRETIX_EMAIL_NONE_VALUE:
         email = None
@@ -1264,6 +1273,10 @@ def _perform_order(event: Event, payment_requests: List[dict], position_ids: Lis
     time_machine_now_dt = time_machine_now(real_now_dt)
     err_out = None
     with transaction.atomic(durable=True):
+        # Another task may have ordered the cart since the look above; from here on none can.
+        cart_session = CheckoutSession.lock_cart(event, cart_id) if cart_id else None
+        if cart_session and (order := cart_session.ordered_as(position_ids, placement)):
+            return {'order_id': order.id, 'warnings': []}
         positions = list(
             positions.select_related('item', 'variation', 'subevent', 'seat', 'addon_to').prefetch_related('addons')
         )
@@ -1297,6 +1310,7 @@ def _perform_order(event: Event, payment_requests: List[dict], position_ids: Lis
                 api_meta=api_meta,
                 tax_rounding_mode=tax_rounding_mode,
                 cart_id=cart_id,
+                placement=placement,
             )
 
             try:
@@ -3147,7 +3161,7 @@ class OrderChangeManager:
         """
         return self._totaldiff_guesstimate
 
-    def commit(self, check_quotas=True):
+    def commit(self, check_quotas=True, assert_new_total=None):
         if self._committed:
             # an order change can only be committed once
             raise OrderError(error_messages['internal'])
@@ -3182,6 +3196,10 @@ class OrderChangeManager:
             except TaxRule.SaleNotAllowed:
                 raise OrderError(self.error_messages['tax_rule_country_blocked'])
             new_total = self._recalculate_rounding_total_and_payment_fee()
+
+            if assert_new_total is not None and assert_new_total != new_total:
+                raise OrderError(error_messages['assert_total_condition'])
+
             totaldiff = new_total - original_total
             self._check_paid_price_change(totaldiff)
             self._check_paid_to_free(totaldiff)
@@ -3246,12 +3264,16 @@ class OrderChangeManager:
 def perform_order(self, event: Event, payments: List[dict], positions: List[str],
                   email: str=None, locale: str=None, address: int=None, meta_info: dict=None,
                   sales_channel: str='web', shown_total=None, customer=None, override_now_dt: datetime=None,
-                  api_meta: dict=None, cart_id: str=None):
+                  api_meta: dict=None, cart_id: str=None, placement: str=None):
+    """
+    :param placement: The number of the form that places the order: sent again, it gives the same order.
+    """
     with language(locale), time_machine_now_assigned(override_now_dt):
         try:
             try:
                 return _perform_order(event, payments, positions, email, locale, address, meta_info,
-                                      sales_channel, shown_total, customer, api_meta, cart_id=cart_id)
+                                      sales_channel, shown_total, customer, api_meta, cart_id=cart_id,
+                                      placement=placement)
             except LockTimeoutException:
                 self.retry()
         except (MaxRetriesExceededError, LockTimeoutException):

@@ -17,6 +17,8 @@
     {% endif %}
     <form method="post" class="page-form">
         {% csrf_token %}
+        {# This form's own number: pressed twice, it leads to the one order. #}
+        <input type="hidden" name="placement" value="{{ placement }}">
         {% if payments %}
             <section class="form-panel" aria-labelledby="payment-title">
                 <h2 id="payment-title" class="panel-title">{% trans "Payment" %}</h2>

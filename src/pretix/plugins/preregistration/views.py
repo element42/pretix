@@ -22,6 +22,7 @@
 import csv
 import io
 import ipaddress
+import logging
 from datetime import timedelta
 
 from django.conf import settings as django_settings
@@ -56,10 +57,13 @@ from .settings import DELETED, RESENT, phase, setting
 
 CLOSED = _("Signing up has closed.")
 
-# Sign-ups per IP address and event in an hour: a household behind one
-# address can sign up a few people.
-SIGNUPS_PER_IP = 5
+# Sign-ups per network and event in an hour. High, as a mobile provider,
+# an office or a venue puts many visitors behind one address: it stops a
+# script, not a crowd.
+SIGNUPS_PER_NETWORK = 100
 SIGNUP_WINDOW = 3600
+
+logger = logging.getLogger(__name__)
 
 
 def client_network(request):
@@ -109,11 +113,11 @@ class PreregistrationSettings(EventSettingsViewMixin, EventSettingsFormView):
 class SignupView(View):
     """The sign-up block's POST. It goes back to the event page, whose sign-up block
     shows the confirmation above it, and never says whether the address was new: a
-    sign-up that trips the honeypot or the rate limit gets the same confirmation
-    (:func:`confirm`), and nothing is stored. Once signing up has closed, anyone gets pretix's message
+    sign-up that trips the honeypot gets the same confirmation (:func:`confirm`),
+    and nothing is stored. Above the rate limit every visitor of the network is told
+    so at the field, whether their address is known or not. Once signing up has closed, anyone gets pretix's message
     that it has, as the page then has no sign-up block. A refused address goes back
-    to the block, which shows it with its error at the field. Only a new address
-    counts towards the limit."""
+    to the block, which shows it with its error at the field."""
     http_method_names = ['post']
 
     def post(self, request, *args, **kwargs):
@@ -126,18 +130,16 @@ class SignupView(View):
         if form.data.get('website'):
             return confirm(request, event)
         if not form.is_valid():
-            # The latest answer counts: a confirmation from another tab goes.
-            _drop_confirmation(request, event)
-            # No longer than an address can be (RFC 5321's 254).
-            request.session[SESSION_KEY] = {'event': event.pk, 'email': form.data.get('email', '')[:254]}
-            return back
+            return self.refuse(form)
+        network = client_network(request)
+        # Every address counts, known or not, before the look for it: else the count, or the
+        # answer above the limit, would tell whether it had signed up.
+        if network and rate_limit('preregistration', event.pk, network,
+                                  max_num=SIGNUPS_PER_NETWORK, expire_time=SIGNUP_WINDOW):
+            return self.refuse(form, too_many=True)
         email = Preregistration.normalize_email(form.cleaned_data['email'])
         # Through lower(email), which the unique index is on.
         if Preregistration.objects.alias(lower_email=Lower('email')).filter(event=event, lower_email=email).exists():
-            return confirm(request, event)
-        network = client_network(request)
-        if network and rate_limit('preregistration', event.pk, network,
-                                  max_num=SIGNUPS_PER_IP, expire_time=SIGNUP_WINDOW):
             return confirm(request, event)
         try:
             with transaction.atomic():
@@ -146,6 +148,19 @@ class SignupView(View):
             # The same address signed up at the same moment: it is signed up.
             pass
         return confirm(request, event)
+
+    def refuse(self, form, too_many=False):
+        """Back to the block, which shows the address with its error."""
+        request, event = self.request, self.request.event
+        # The latest answer counts: a confirmation from another tab goes.
+        _drop_confirmation(request, event)
+        # No longer than an address can be (RFC 5321's 254).
+        refused = {'event': event.pk, 'email': form.data.get('email', '')[:254]}
+        if too_many:
+            logger.warning('Preregistration for %s: a sign-up was refused, its network reached the limit.', event.slug)
+            refused['too_many'] = True
+        request.session[SESSION_KEY] = refused
+        return redirect(eventreverse(event, 'presale:event.index'))
 
 
 def _drop_confirmation(request, event):

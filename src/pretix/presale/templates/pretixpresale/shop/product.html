@@ -81,6 +81,7 @@
                 <div class="stepper" role="group" aria-labelledby="product-{{ row.field }}-name"
                      data-decrease="{% trans "Decrease quantity" %}" data-increase="{% trans "Increase quantity" %}">
                     <input type="number" name="{{ row.field }}" id="{{ row.field }}" min="0"
+                           {% if row.min_per_order and row.min_per_order > 1 %}data-least="{{ row.min_per_order|unlocalize }}" data-product="{{ row.item.pk|unlocalize }}"{% endif %}
                            {% if row.max is not None %}max="{{ row.max|unlocalize }}"{% endif %}
                            {% if voucher %}data-own-max="{% if row.own_max is not None %}{{ row.own_max|unlocalize }}{% endif %}"{% endif %}
                            value="{{ row.count|unlocalize }}" inputmode="numeric"
