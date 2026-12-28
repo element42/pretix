@@ -23,7 +23,9 @@ const [base, shots] = process.argv.slice(2);
         await page.addInitScript(() => {
             sessionStorage.setItem("csrfReloadPerformed", "1");
             window.addEventListener("submit", (event) => {
-                if (!event.target.closest(".basket")) event.preventDefault();
+                if (event.target.closest(".basket")) return;
+                event.preventDefault();
+                event.stopImmediatePropagation();
             }, true);
         });
         const posts = [];
@@ -108,6 +110,52 @@ const [base, shots] = process.argv.slice(2);
         await settle();
         assert.equal(await held(), "", "emptied, it leaves the basket");
         assert.equal(await page.locator(".shop-messages [role=alert]").count(), 0);
+
+        // Zero is nothing: the field empties, without a sentence.
+        await amount.fill("5");
+        await amount.press("Tab");
+        await settle();
+        await amount.fill("0");
+        await amount.press("Tab");
+        await settle();
+        assert.equal(await held(), "", "zero leaves the basket");
+        assert.equal(await amount.inputValue(), "");
+        assert.equal(await error.count(), 0);
+
+        // Changed half-way and typed back: the basket holds what the field shows.
+        await amount.fill("25");
+        await amount.press("Tab");
+        await settle();
+        await amount.click();
+        await amount.press("Backspace");
+        await page.locator(".stepper button.plus:enabled").first().evaluate((b) => b.click());
+        await settle();
+        await amount.press("End");
+        await amount.pressSequentially("5");
+        await amount.press("Tab");
+        await settle();
+        assert.equal(await held(), (await amount.inputValue()) + ".00");
+        await amount.fill("");
+        await amount.press("Tab");
+        await settle();
+
+        // Enter keeps the focus in the field; Back must still show the basket
+        // as it is. Emptied elsewhere, as the checkout can.
+        await amount.fill("9");
+        await amount.press("Enter");
+        await settle();
+        assert.equal(await held(), "9.00");
+        await page.evaluate(async () => {
+            const form = document.querySelector("form[data-live-basket]");
+            const body = new FormData(form);
+            body.set(document.querySelector("input[data-amount-only]").name, "");
+            await fetch(form.action, { method: "POST", body });
+        });
+        assert.equal(await held(), "");
+        await amount.focus();
+        await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+        await settle();
+        assert.equal(await amount.inputValue(), "", "after Back the field follows the basket");
 
         // Removed in the pop-up: the field empties too.
         await amount.fill("5");

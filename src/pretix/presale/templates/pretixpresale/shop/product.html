@@ -32,7 +32,7 @@
     {% endif %}
     {% if row.show_price %}
         <div class="ticket-price">
-            {% if row.original %}<del>{{ row.original|money:event.currency }}</del>{% endif %}
+            {% if row.original and not row.amount_only %}<del>{{ row.original|money:event.currency }}</del>{% endif %}
             {% if row.amount_only %}
             {% elif row.free_price %}
                 <strong>{% blocktrans trimmed with price=row.price|money:event.currency %}from {{ price }}{% endblocktrans %}</strong>
@@ -64,7 +64,7 @@
         </div>
     {% endif %}
     <div class="ticket-action">
-        {% if row.buyable and row.amount_only %}
+        {% if row.amount_only %}
             <input type="hidden" name="_amount_only" value="{{ row.field }}">
             <label class="amount is-own">
                 <span class="text-muted" aria-hidden="true">{{ event.currency }}</span>
@@ -73,7 +73,7 @@
                        placeholder="{% trans "Your amount" %}"
                        data-message-min="{% blocktrans trimmed with price=row.price|money:event.currency %}Enter at least {{ price }}.{% endblocktrans %}"
                        {% if row.amount is not None %}value="{{ row.amount|money_numberfield:event.currency }}"{% endif %}
-                       aria-label="{% trans "Your amount" %}: {{ row.name }}"
+                       aria-label="{% trans "Your amount" %} ({{ event.currency }}): {{ row.name }}"
                        {% if not sale_open %}disabled{% endif %}>
             </label>
         {% elif row.buyable %}

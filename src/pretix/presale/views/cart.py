@@ -232,7 +232,7 @@ def _item_from_post_value(request, key, value, voucher=None, voucher_ignore_if_r
                 'voucher_ignore_if_redeemed': voucher_ignore_if_redeemed,
                 'subevent': subevent
             }
-        except ValueError:
+        except (ValueError, IndexError):
             raise CartError(_('Please enter numbers only.'))
 
 
@@ -323,6 +323,7 @@ def _quantities_from_post_data(request):
             messages.error(request, str(e))
             return None
         if item and not item.get('seat'):
+            item['amount_only'] = True
             if not item['price'].strip(' 0.,'):
                 item.update(count=0, price='')
             items.append(item)

@@ -211,6 +211,61 @@ class CartSetTest(CartTestMixin, TestCase):
                    'variation_%d_%d' % (self.shirt.id, self.shirt_red.id): '1'})
         assert [p.item for p in self.lines()] == [self.shirt]
 
+    def test_set_amount_alone_under_the_lowest_price_is_refused(self):
+        # pretix would raise it to the lowest price, which nobody chose.
+        self.ticket.free_price = True
+        self.ticket.max_per_order = 1
+        self.ticket.save()
+        self.amount_alone('30.00')
+        response = self.amount_alone('22.99')
+        assert 'Enter at least €23.00.' in response.rendered_content
+        assert [p.price for p in self.lines()] == [Decimal('30.00')]
+        self.amount_alone('23')
+        assert [p.price for p in self.lines()] == [Decimal('23.00')]
+
+    def test_set_amount_alone_compares_with_the_net_price_the_page_shows(self):
+        self.ticket.free_price = True
+        self.ticket.max_per_order = 1
+        self.ticket.save()
+        self.event.settings.display_net_prices = True
+        with scopes_disabled():
+            lowest = self.ticket.tax(price=self.ticket.default_price, base_price_is='auto').net
+        assert lowest < self.ticket.default_price
+        self.amount_alone(str(lowest - Decimal('0.01')))
+        assert self.lines() == []
+        self.amount_alone(str(lowest))
+        assert len(self.lines()) == 1
+
+    def test_set_amount_alone_rounded_to_zero_orders_nothing(self):
+        self.ticket.free_price = True
+        self.ticket.default_price = Decimal('0.00')
+        self.ticket.save()
+        self.amount_alone('0.001')
+        assert self.lines() == []
+
+    def test_set_amount_alone_of_a_variation(self):
+        with scopes_disabled():
+            self.shirt.free_price = True
+            self.shirt.max_per_order = 1
+            self.shirt.save()
+        key = '%d_%d' % (self.shirt.id, self.shirt_red.id)
+        self.post({'_amount_only': 'variation_' + key, 'price_' + key: '20'})
+        assert [(p.variation, p.price) for p in self.lines()] == [(self.shirt_red, Decimal('20.00'))]
+        response = self.post({'_amount_only': 'variation_' + key, 'price_' + key: '1'})
+        assert 'Enter at least' in response.rendered_content
+        assert [p.price for p in self.lines()] == [Decimal('20.00')]
+        assert self.client.post(self.url(), {'_amount_only': 'variation_5'}).status_code == 302
+
+    def test_set_amount_alone_leaves_a_voucher_line(self):
+        self.ticket.free_price = True
+        self.ticket.max_per_order = 1
+        self.ticket.save()
+        with scopes_disabled():
+            v = Voucher.objects.create(item=self.ticket, event=self.event)
+        self.position(voucher=v)
+        self.amount_alone('')
+        assert len(self.lines(voucher=v)) == 1
+
     def test_set_amount_alone_refuses_words(self):
         self.ticket.free_price = True
         self.ticket.save()

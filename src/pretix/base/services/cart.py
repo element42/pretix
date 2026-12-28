@@ -988,6 +988,24 @@ class CartManager:
 
         return round_decimal(custom_price, currency=self.event.currency)
 
+    def _amount_alone(self, i: dict, item, variation) -> dict:
+        """
+        A product whose row is an amount alone (``amount_only``): zero orders none of it, and an amount
+        under the lowest price, as the page shows it, is refused. pretix raises such an amount to that
+        price, which the buyer did not choose.
+        """
+        from pretix.base.templatetags.money import money_filter
+
+        price = self._custom_price(i['price'])
+        if not price:
+            return dict(i, count=0, price='')
+        if item and item.free_price:
+            listed = item.tax(price=get_listed_price(item, variation, None), base_price_is='auto')
+            lowest = listed.net if self.event.settings.display_net_prices else listed.gross
+            if price < lowest:
+                raise CartError(_('Enter at least %(price)s.') % {'price': money_filter(lowest, self.event.currency)})
+        return i
+
     def _quantity_key(self, item, variation, voucher_code, subevent):
         return (
             int(item),
@@ -1005,7 +1023,8 @@ class CartManager:
         ``count`` as the number of lines the cart should hold of that product, variation, voucher and
         date. Only lines of their own count: add-ons, bundled products and seats are left alone.
         Lines above the count are removed, the newest first; the difference is added. A free price
-        that differs from the lines' price replaces them all. A product given twice keeps its last
+        that differs from the lines' price replaces them all; with ``amount_only``, it is the order
+        (``_amount_alone``). A product given twice keeps its last
         count. The caller commits, which raises ``CartChanged`` when another task changed the lines
         in between, and then starts over with a new manager.
         """
@@ -1024,8 +1043,10 @@ class CartManager:
         additions = []
         for key, i in wanted.items():
             current = lines[key]
-            keep = current[:i['count']]
             item = self._items_cache.get(key[0])
+            if i.get('amount_only') and i['count']:
+                i = self._amount_alone(i, item, self._variations_cache.get(key[1]))
+            keep = current[:i['count']]
             if current and item and item.free_price and i.get('price'):
                 price = self._custom_price(i['price'])
                 if any(p.custom_price_input != price for p in current):

@@ -404,6 +404,27 @@ class EventPageTest(EventTestMixin, TestCase):
         self.add_to_cart({'item_%d' % gift.pk: '1', 'price_%d' % gift.pk: '15.00'})
         assert self.row(self.page(), 'Support us').select_one('label.amount input')['value'] == '15.00'
 
+    def test_free_price_sold_once_shows_a_line_without_an_amount(self):
+        # A line put in the basket without an amount costs the lowest price; an
+        # empty field would take it out with the next change.
+        gift = self.product('Support us', price='1.00', free_price=True, max_per_order=1)
+        self.add_to_cart({'item_%d' % gift.pk: '1'})
+        assert self.row(self.page(), 'Support us').select_one('label.amount input')['value'] == '1.00'
+
+    def test_free_price_sold_once_and_sold_out_keeps_its_price(self):
+        self.product('Support us', price='1.00', free_price=True, max_per_order=1, size=0)
+        row = self.row(self.page(), 'Support us')
+        assert row.select_one('.ticket-price strong') is not None and row.select_one('.amount') is None
+
+    def test_free_price_sold_once_keeps_its_stepper_with_a_voucher(self):
+        gift = self.product('Support us', price='1.00', free_price=True, max_per_order=1)
+        with scopes_disabled():
+            self.event.vouchers.create(code='FRIEND', max_usages=5)
+        page = BeautifulSoup(self.client.get(self.url + 'redeem?voucher=FRIEND').content, 'lxml')
+        row = self.row(page, 'Support us')
+        assert row.select_one('.stepper input[name="item_%d"]' % gift.pk) is not None
+        assert row.select_one('[data-amount-only]') is None
+
     def test_free_price_amount_keeps_the_basket_amount(self):
         gift = self.product('Support us', price='1.00', free_price=True, free_price_suggestion=Decimal('10.00'))
         self.add_to_cart({'item_%d' % gift.pk: '1', 'price_%d' % gift.pk: '15.00'})

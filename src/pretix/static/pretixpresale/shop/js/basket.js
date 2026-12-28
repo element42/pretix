@@ -92,11 +92,13 @@ function takeMain(doc, region) {
 let syncing = false;
 
 // The amounts that are an order by themselves show what the basket holds,
-// but not over what the buyer is typing or still has to put right.
+// but not over what the buyer is typing or still has to put right. A field
+// that only has the focus follows: the page came back from the history, or
+// the pop-up gave the focus back.
 function takeAmounts(doc, region) {
     for (const input of document.querySelectorAll("input[data-amount-only]")) {
         if (region && region.contains(input)) continue;
-        if (input === document.activeElement || !input.validity.valid) continue;
+        if ("typing" in input.dataset || !input.validity.valid) continue;
         const fetched = doc.querySelector(`input[data-amount-only][name="${CSS.escape(input.name)}"]`);
         if (!fetched || Number(fetched.value) === Number(input.value)) continue;
         input.value = fetched.value;

@@ -263,7 +263,11 @@ def product_rows(request, items_by_category, positions, allow_waitinglist: bool,
     if voucher is None:
         for _category, rows in groups:
             for row in rows:
-                row.amount_only = row.free_price and row.item.max_per_order == 1
+                row.amount_only = row.buyable and row.free_price and row.item.max_per_order == 1
+                if row.amount_only and row.count and row.amount is None:
+                    # Put in the basket without an amount, at the lowest price: an empty field
+                    # would take it out again.
+                    row.amount = row.price
     else:
         # A voucher's uses are shared by its rows: together they add no more than it has left.
         left = max(room - sum(counts.values()), 0)

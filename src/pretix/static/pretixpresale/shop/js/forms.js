@@ -128,9 +128,27 @@ document.addEventListener("change", follow);
 
 /*
  * An amount that is the order by itself (data-amount-only) reserves as soon
- * as it is typed, before the form is sent: one that is not right says so when
- * the buyer leaves the field, which keeps the focus where they went.
+ * as it is typed, before the form is sent. Zero is no order, so it empties the
+ * field. An amount that is not right says so when the buyer leaves the field,
+ * which keeps the focus where they went, or when the page opens with it.
+ * While the buyer types, the field carries data-typing; leaving it always
+ * ends in a change, also when the browser sees none (retyped as it was).
  */
+document.addEventListener("input", (event) => {
+    if (event.isTrusted && "amountOnly" in event.target.dataset) event.target.dataset.typing = "";
+}, true);
+document.addEventListener("change", (event) => {
+    const field = event.target;
+    if (!("amountOnly" in field.dataset)) return;
+    delete field.dataset.typing;
+    if (field.value !== "" && Number(field.value) === 0) field.value = "";
+}, true);
+document.addEventListener("focusout", (event) => {
+    if ("typing" in event.target.dataset) event.target.dispatchEvent(new Event("change", { bubbles: true }));
+});
+for (const field of document.querySelectorAll("input[data-amount-only]")) {
+    if (!field.validity.valid) show(field);
+}
 document.addEventListener("change", (event) => {
     const field = event.target;
     if (!(field instanceof HTMLInputElement) || !("amountOnly" in field.dataset)) return;
