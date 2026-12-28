@@ -988,10 +988,19 @@ class CartManager:
 
         return round_decimal(custom_price, currency=self.event.currency)
 
+    def _line_amount(self, p, i: dict) -> Optional[Decimal]:
+        """
+        The amount a line was given. One put in the cart without an amount shows its price in a row
+        that is an amount alone (``shop_products``): sent back, that price is no change.
+        """
+        if p.custom_price_input is None and i.get('amount_only'):
+            return p.net_price if self.event.settings.display_net_prices else p.price
+        return p.custom_price_input
+
     def _amount_alone(self, i: dict, item, variation) -> dict:
         """
         A product whose row is an amount alone (``amount_only``): zero orders none of it, and an amount
-        under the lowest price, as the page shows it, is refused. pretix raises such an amount to that
+        under the lowest price (net or gross, as prices are shown) is refused. pretix raises such an amount to that
         price, which the buyer did not choose.
         """
         from pretix.base.templatetags.money import money_filter
@@ -1049,7 +1058,7 @@ class CartManager:
             keep = current[:i['count']]
             if current and item and item.free_price and i.get('price'):
                 price = self._custom_price(i['price'])
-                if any(p.custom_price_input != price for p in current):
+                if any(self._line_amount(p, i) != price for p in current):
                     keep = []
             for p in current[len(keep):]:
                 self.remove_item(p.pk)

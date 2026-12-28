@@ -261,13 +261,17 @@ def product_rows(request, items_by_category, positions, allow_waitinglist: bool,
                 rows.append(_row(request, item, var, counts, price_inputs, allow_waitinglist))
         groups.append((category, rows))
     if voucher is None:
+        net = request.event.settings.display_net_prices
+        line_prices = {
+            (p.item_id, p.variation_id): p.net_price if net else p.price for p in _stepper_positions(positions)
+        }
         for _category, rows in groups:
             for row in rows:
                 row.amount_only = row.buyable and row.free_price and row.item.max_per_order == 1
                 if row.amount_only and row.count and row.amount is None:
-                    # Put in the basket without an amount, at the lowest price: an empty field
-                    # would take it out again.
-                    row.amount = row.price
+                    # Put in the basket without an amount: the field shows what the line costs, as
+                    # an empty one would take it out again.
+                    row.amount = line_prices.get((row.item.pk, row.var.pk if row.var else None))
     else:
         # A voucher's uses are shared by its rows: together they add no more than it has left.
         left = max(room - sum(counts.values()), 0)

@@ -37,7 +37,7 @@ from django.utils.safestring import mark_safe
 from django.utils.timezone import now
 from django_scopes import scopes_disabled
 
-from pretix.base.models import Item, Quota
+from pretix.base.models import CartPosition, Item, Quota
 
 from .test_event import EventTestMixin
 
@@ -409,6 +409,16 @@ class EventPageTest(EventTestMixin, TestCase):
         # empty field would take it out with the next change.
         gift = self.product('Support us', price='1.00', free_price=True, max_per_order=1)
         self.add_to_cart({'item_%d' % gift.pk: '1'})
+        assert self.row(self.page(), 'Support us').select_one('label.amount input')['value'] == '1.00'
+        # Sent back, it is the same line; its own price shows, also when the
+        # product's has changed since.
+        with scopes_disabled():
+            before = CartPosition.objects.get(item=gift).pk
+        self.client.post(self.url + 'cart/set', {'_amount_only': 'item_%d' % gift.pk, 'price_%d' % gift.pk: '1.00'})
+        with scopes_disabled():
+            assert CartPosition.objects.get(item=gift).pk == before
+            gift.default_price = Decimal('2.00')
+            gift.save()
         assert self.row(self.page(), 'Support us').select_one('label.amount input')['value'] == '1.00'
 
     def test_free_price_sold_once_and_sold_out_keeps_its_price(self):
