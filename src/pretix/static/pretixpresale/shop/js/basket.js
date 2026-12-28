@@ -19,7 +19,9 @@
  * background, coming back to the event page, and the header's basket and its
  * pop-up appear, follow or go. A free price's amount reserves the same way,
  * but only once its row counts a ticket: an amount alone is no order, and
- * pretix would refuse it. A change made while one is being sent is sent
+ * pretix would refuse it. An amount without a stepper (data-amount-only) is
+ * an order by itself: it reserves once typed, goes when emptied, and one under
+ * the lowest price is left out of what is sent. A change made while one is being sent is sent
  * after it. A change pretix refuses goes to the event page, which shows its
  * message; one that could not be sent stays on the page, and the main button
  * sends every count again. That button sends the form on to the checkout, once
@@ -89,6 +91,24 @@ function takeMain(doc, region) {
 // follow are not taken for the buyer's.
 let syncing = false;
 
+// The amounts that are an order by themselves show what the basket holds,
+// but not over what the buyer is typing or still has to put right.
+function takeAmounts(doc, region) {
+    for (const input of document.querySelectorAll("input[data-amount-only]")) {
+        if (region && region.contains(input)) continue;
+        if (input === document.activeElement || !input.validity.valid) continue;
+        const fetched = doc.querySelector(`input[data-amount-only][name="${CSS.escape(input.name)}"]`);
+        if (!fetched || Number(fetched.value) === Number(input.value)) continue;
+        input.value = fetched.value;
+        syncing = true;
+        try {
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+        } finally {
+            syncing = false;
+        }
+    }
+}
+
 // Takes the fetched page's basket: the header's link, the pop-up (region is
 // the pop-up), the page's column (region is main), and the event page's
 // steppers unless `steppers` is false. Without a region, the pop-up is taken
@@ -115,6 +135,7 @@ function take(doc, region, { steppers = true } = {}) {
         takeDialog(doc);
     }
     if (!steppers) return;
+    takeAmounts(doc, region);
     // The event page's steppers count what the basket holds.
     for (const input of document.querySelectorAll(".stepper input[type=number][name]")) {
         if (region && region.contains(input)) continue;
@@ -236,7 +257,13 @@ document.addEventListener("submit", (event) => {
 }, true);
 
 // A stepper's count reserves; a free price's amount only with a count.
+// An amount that is an order by itself reserves, and when it is no order it
+// is sent only while there is a basket that may hold it.
 function reserves(input) {
+    if (input.matches("input[data-amount-only]")) {
+        return (input.validity.valid && Number(input.value) > 0) || live.sending || live.timer !== null
+            || document.querySelector(".shop-header > a.basket-status") !== null;
+    }
     if (input.matches(".ticket .stepper input[type=number]")) return true;
     if (!input.matches(".ticket .amount input[type=number]")) return false;
     const count = input.closest(".ticket").querySelector(".stepper input[type=number]");
@@ -257,6 +284,14 @@ function counted(event) {
 }
 
 document.addEventListener("change", counted);
+
+// Sent in the background, the form skips the browser's checks, and pretix
+// raises an amount under the lowest price to that price: it is left out.
+document.addEventListener("formdata", (event) => {
+    for (const input of event.target.querySelectorAll("input[data-amount-only]")) {
+        if (!input.validity.valid) event.formData.delete(input.name);
+    }
+});
 
 // Back from another page, the browser may show this one as it was left.
 window.addEventListener("pageshow", async (event) => {

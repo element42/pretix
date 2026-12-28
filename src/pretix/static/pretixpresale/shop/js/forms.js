@@ -22,13 +22,14 @@ function messageFor(field) {
     const validity = field.validity;
     if (validity.valueMissing) return words.messageRequired;
     if (validity.typeMismatch && field.type === "email") return words.messageEmail;
+    if (validity.rangeUnderflow && field.dataset.messageMin) return field.dataset.messageMin;
     if (validity.customError) return field.validationMessage;
     return words.messageInvalid;
 }
 
 /* The element the sentence goes after: the field, or the label around a choice. */
 function anchorOf(field) {
-    return field.closest(".checkbox, .radio, .input-group") || field;
+    return field.closest(".checkbox, .radio, .input-group, .amount") || field;
 }
 
 /* The field's sentence, if this script has shown one. */
@@ -124,3 +125,15 @@ function follow(event) {
 }
 document.addEventListener("input", follow);
 document.addEventListener("change", follow);
+
+/*
+ * An amount that is the order by itself (data-amount-only) reserves as soon
+ * as it is typed, before the form is sent: one that is not right says so when
+ * the buyer leaves the field, which keeps the focus where they went.
+ */
+document.addEventListener("change", (event) => {
+    const field = event.target;
+    if (!(field instanceof HTMLInputElement) || !("amountOnly" in field.dataset)) return;
+    if (field.validity.valid || errorOf(field)) return;
+    show(field).setAttribute("role", "alert");
+});

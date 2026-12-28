@@ -176,6 +176,47 @@ class CartSetTest(CartTestMixin, TestCase):
         after = self.lines()
         assert after[0].pk == before[0] and [p.price for p in after] == [Decimal('24.00')] * 2
 
+    def amount_alone(self, amount, **more):
+        # As the row of a free price sold once per order posts it (shop/product.html).
+        return self.post({'_amount_only': 'item_%d' % self.ticket.id, 'price_%d' % self.ticket.id: amount, **more})
+
+    def test_set_amount_alone_orders_one_at_that_amount(self):
+        self.ticket.free_price = True
+        self.ticket.max_per_order = 1
+        self.ticket.save()
+        self.amount_alone('24.00')
+        assert [p.price for p in self.lines()] == [Decimal('24.00')]
+        self.amount_alone('30')
+        assert [p.price for p in self.lines()] == [Decimal('30.00')]
+
+    def test_set_amount_alone_empty_or_zero_orders_nothing(self):
+        self.ticket.free_price = True
+        self.ticket.max_per_order = 1
+        self.ticket.save()
+        for nothing in ('', ' ', '0', '0.00', '0,00'):
+            self.amount_alone(nothing)
+            assert self.lines() == [], repr(nothing)
+        for nothing in ('', '0'):
+            self.amount_alone('24.00')
+            assert len(self.lines()) == 1
+            self.amount_alone(nothing)
+            assert self.lines() == [], repr(nothing)
+
+    def test_set_amount_alone_left_out_keeps_the_other_products(self):
+        # The page leaves out an amount under the lowest price.
+        self.ticket.free_price = True
+        self.ticket.max_per_order = 1
+        self.ticket.save()
+        self.post({'_amount_only': 'item_%d' % self.ticket.id,
+                   'variation_%d_%d' % (self.shirt.id, self.shirt_red.id): '1'})
+        assert [p.item for p in self.lines()] == [self.shirt]
+
+    def test_set_amount_alone_refuses_words(self):
+        self.ticket.free_price = True
+        self.ticket.save()
+        response = self.amount_alone('abc')
+        assert self.lines() == [] and 'alert-danger' in response.rendered_content
+
     def test_set_free_price_on_a_used_up_voucher_keeps_the_ticket(self):
         # The voucher's only use is this cart's line: replacing the line at a
         # new price frees that use for the new one.

@@ -389,6 +389,21 @@ class EventPageTest(EventTestMixin, TestCase):
         assert amount.get('value', '') == '' and amount['placeholder'] == '1.00'
         assert row.select_one('.stepper input[name="item_%d"]' % gift.pk) is not None
 
+    def test_free_price_sold_once_is_an_amount_alone(self):
+        # Without a stepper, nobody orders the lowest price by pressing +: the
+        # field names no amount, and the row no price.
+        gift = self.product('Support us', price='1.00', free_price=True, max_per_order=1)
+        row = self.row(self.page(), 'Support us')
+        amount = row.select_one('label.amount input[name="price_%d"]' % gift.pk)
+        assert amount.has_attr('data-amount-only') and amount['min'] == '1.00'
+        assert amount.get('value', '') == '' and amount['placeholder'] == 'Your amount'
+        assert '1.00' in amount['data-message-min']
+        assert row.select_one('input[name="_amount_only"]')['value'] == 'item_%d' % gift.pk
+        assert row.select_one('.stepper') is None and row.select_one('.ticket-price strong') is None
+        assert row.select_one('input[name="item_%d"]' % gift.pk) is None
+        self.add_to_cart({'item_%d' % gift.pk: '1', 'price_%d' % gift.pk: '15.00'})
+        assert self.row(self.page(), 'Support us').select_one('label.amount input')['value'] == '15.00'
+
     def test_free_price_amount_keeps_the_basket_amount(self):
         gift = self.product('Support us', price='1.00', free_price=True, free_price_suggestion=Decimal('10.00'))
         self.add_to_cart({'item_%d' % gift.pk: '1', 'price_%d' % gift.pk: '15.00'})

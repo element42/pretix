@@ -355,6 +355,17 @@
         @apply w-16 appearance-none bg-transparent text-right outline-none placeholder:text-white/40 [-moz-appearance:textfield];
     }
 
+    /* The amount alone, without a stepper: wide enough for its placeholder. */
+    .amount.is-own input {
+        @apply w-28;
+    }
+    .amount:has(input[aria-invalid="true"]) {
+        @apply border-red-400/55;
+    }
+    .ticket-action .field-error {
+        @apply basis-full justify-end;
+    }
+
     /* Under the main button: the total, or what is missing. */
     .under-button {
         @apply text-center text-sm text-muted;

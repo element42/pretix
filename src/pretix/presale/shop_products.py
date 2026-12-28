@@ -112,6 +112,9 @@ class ProductRow:
     amount: Optional[Decimal]  # the basket's own amount for a free price; nothing is suggested
     free_price: bool
     show_price: bool
+    # A free price sold once per order, on the event page: an amount field alone, whose amount
+    # is the order. Empty or zero, it orders nothing.
+    amount_only: bool = False
     price_notes: List[str] = field(default_factory=list)
     state: Optional[str] = None
     buyable: bool = False
@@ -257,7 +260,11 @@ def product_rows(request, items_by_category, positions, allow_waitinglist: bool,
             for var in (item.available_variations if item.has_variations else [None]):
                 rows.append(_row(request, item, var, counts, price_inputs, allow_waitinglist))
         groups.append((category, rows))
-    if voucher is not None:
+    if voucher is None:
+        for _category, rows in groups:
+            for row in rows:
+                row.amount_only = row.free_price and row.item.max_per_order == 1
+    else:
         # A voucher's uses are shared by its rows: together they add no more than it has left.
         left = max(room - sum(counts.values()), 0)
         for _category, rows in groups:

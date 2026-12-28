@@ -10,6 +10,7 @@ page submit a form or navigate by itself (PROCESS-6).
 | `frame` | the frame: backdrop, form messages, footer, language menu, sending again after Back |
 | `basket` | the basket changes in place |
 | `amount` | a price the buyer chooses reserves only once its row counts a ticket |
+| `own-amount` | a free price sold once per order is an amount field alone: empty it orders nothing, too low it says so and stays out of the basket |
 | `choice` | a one-use voucher's products as radios |
 | `shared` | a voucher's page: its rows share the voucher's uses as the counts change |
 | `expiry` | the basket's time running out |

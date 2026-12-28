@@ -40980,3 +40980,12 @@ msgstr ""
 #: pretix/plugins/resale/templates/pretixplugins/resale/stop.html
 msgid "Stop alerts"
 msgstr "Meldingen stoppen"
+
+#: pretix/presale/templates/pretixpresale/shop/product.html
+msgid "Your amount"
+msgstr "Eigen bedrag"
+
+#: pretix/presale/templates/pretixpresale/shop/product.html
+#, python-format
+msgid "Enter at least %(price)s."
+msgstr "Vul minimaal %(price)s in."

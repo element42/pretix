@@ -42001,3 +42001,12 @@ msgstr ""
 #: pretix/plugins/resale/templates/pretixplugins/resale/stop.html
 msgid "Stop alerts"
 msgstr "Benachrichtigungen beenden"
+
+#: pretix/presale/templates/pretixpresale/shop/product.html
+msgid "Your amount"
+msgstr "Eigener Betrag"
+
+#: pretix/presale/templates/pretixpresale/shop/product.html
+#, python-format
+msgid "Enter at least %(price)s."
+msgstr "Bitte geben Sie mindestens %(price)s ein."

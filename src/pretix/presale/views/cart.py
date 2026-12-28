@@ -314,6 +314,18 @@ def _quantities_from_post_data(request):
                 if is_zero:
                     item['count'] = 0
                 items.append(item)
+    # A row that is an amount alone (shop/product.html): the amount is the order. Empty or zero,
+    # it holds none of the product.
+    for key in request.POST.getlist('_amount_only'):
+        try:
+            item = _item_from_post_value(request, key, '1')
+        except CartError as e:
+            messages.error(request, str(e))
+            return None
+        if item and not item.get('seat'):
+            if not item['price'].strip(' 0.,'):
+                item.update(count=0, price='')
+            items.append(item)
     # pretix's choice of one product (a voucher with one use left): the chosen row is set to one,
     # after the zeros the other rows post, since set_quantities keeps a product's last count.
     if request.POST.get('_selected_item'):
