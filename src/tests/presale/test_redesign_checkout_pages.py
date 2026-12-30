@@ -150,27 +150,22 @@ class CheckoutPagesTest(BaseCheckoutTestCase, TestCase):
         assert field is not None
         assert doc.select_one('label[for="%s"]' % field['id']).text.strip().startswith('Membership number')
 
-    def test_details_page_plugin_fields_that_name_a_panel_share_it(self):
-        def field(label, **attrs):
+    def test_details_page_optional_plugin_fields_follow_the_name(self):
+        def field(label, optional):
             made = forms.CharField(label=label, required=False)
-            for name, value in attrs.items():
-                setattr(made, name, value)
+            made.optional = optional
             return made
 
+        self.event.settings.set('invoice_address_asked', False)
+        self.event.settings.set('invoice_name_required', True)
         self.fill_cart()
-        panel = {'panel': 'About <you>', 'panel_text': 'Only if you like.'}
-        answer = {'plain': field('Plain'), 'age': field('Age', **panel), 'town': field('Town', **panel)}
+        answer = {'age': field('Age <b>', True), 'plain': field('Plain', False)}
         with mock.patch('pretix.presale.forms.checkout.contact_form_fields.send', return_value=[(None, answer)]):
             doc = html(self.client.get(self.questions_url))
-        panels = {p.select_one('[name=%s]' % name): p for p in doc.select('.form-panel') for name in ('plain', 'age', 'town')
-                  if p.select_one('[name=%s]' % name)}
-        by_name = {f['name']: p for f, p in panels.items()}
-        assert by_name['plain'].select_one('[name=email]')
-        assert by_name['age'] is by_name['town']
-        assert not by_name['age'].select_one('[name=email]')
-        assert by_name['age'].select_one('h2.panel-title').text == 'About <you>'
-        assert by_name['age'].select_one('.panel-text').text.strip() == 'Only if you like.'
-        assert len(doc.select('[name=age]')) == len(doc.select('[name=town]')) == 1
+        contact = doc.select_one('section[aria-labelledby="contact-title"]')
+        assert [i['name'] for i in contact.select('input:not([type=hidden])')] == ['email', 'plain', 'name_parts_0', 'age']
+        assert ' '.join(doc.select_one('label[for=id_age]').text.split()) == 'Age <b> (optional)'
+        assert doc.select_one('label[for=id_plain]').text.strip() == 'Plain'
 
     def test_details_page_plugin_checkbox_has_its_own_panel(self):
         # A checkbox a plugin adds to the contact form, such as a newsletter

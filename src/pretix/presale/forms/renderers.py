@@ -26,7 +26,7 @@ from django.forms import CheckboxInput, CheckboxSelectMultiple, RadioSelect
 from django.forms.utils import flatatt
 from django.utils.html import escape, format_html, strip_tags
 from django.utils.safestring import mark_safe
-from django.utils.translation import pgettext
+from django.utils.translation import gettext as _, pgettext
 
 from pretix.base.forms.questions import NamePartsWidget
 
@@ -250,6 +250,13 @@ class ShopFieldRenderer(CheckoutFieldRenderer):
                 tag=tag, id=self.field.id_for_label, idx=idx, text=mark_safe(self.field_help),
             )
         return html
+
+    def get_label(self):
+        # `optional` is the attribute a plugin's field sets (contact_form_fields).
+        label = super().get_label()
+        if getattr(self.field.field, 'optional', False) and not self.field.field.required:
+            label = format_html('{} <span class="font-normal text-muted">{}</span>', label, _('(optional)'))
+        return label
 
     def add_label(self, html):
         # A checkbox carries its own label after the box, and a name's parts

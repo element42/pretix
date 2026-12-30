@@ -918,8 +918,16 @@
     .form-control {
         @apply w-full rounded-xl border border-panel-border bg-black/30 px-3 py-2.5 text-white placeholder:text-white/40 focus:border-white/60 focus:outline-none;
     }
+    /* The arrow is ours: the browser's stands against the border. */
     select.form-control {
-        @apply bg-page;
+        @apply appearance-none bg-page;
+    }
+    select.form-control:not([multiple], [size]) {
+        @apply pr-10;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='white' stroke-opacity='.65' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2 4 4 4 4-4'/%3E%3C/svg%3E");
+        background-position: right 0.875rem center;
+        background-repeat: no-repeat;
+        background-size: 0.75rem;
     }
     .help-block {
         @apply text-sm text-muted;
