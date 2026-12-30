@@ -27,9 +27,11 @@ buyer elsewhere first. Every page works as plain HTML forms, without scripts.
 """
 from datetime import timedelta
 from decimal import Decimal
+from unittest import mock
 from urllib.parse import urlparse
 
 from bs4 import BeautifulSoup
+from django import forms
 from django.test import TestCase
 from django.utils.timezone import now
 from django_scopes import scopes_disabled
@@ -147,6 +149,28 @@ class CheckoutPagesTest(BaseCheckoutTestCase, TestCase):
         field = doc.select_one('main form.page-form .form-panel input[name="testdummy_membership"]')
         assert field is not None
         assert doc.select_one('label[for="%s"]' % field['id']).text.strip().startswith('Membership number')
+
+    def test_details_page_plugin_fields_that_name_a_panel_share_it(self):
+        def field(label, **attrs):
+            made = forms.CharField(label=label, required=False)
+            for name, value in attrs.items():
+                setattr(made, name, value)
+            return made
+
+        self.fill_cart()
+        panel = {'panel': 'About <you>', 'panel_text': 'Only if you like.'}
+        answer = {'plain': field('Plain'), 'age': field('Age', **panel), 'town': field('Town', **panel)}
+        with mock.patch('pretix.presale.forms.checkout.contact_form_fields.send', return_value=[(None, answer)]):
+            doc = html(self.client.get(self.questions_url))
+        panels = {p.select_one('[name=%s]' % name): p for p in doc.select('.form-panel') for name in ('plain', 'age', 'town')
+                  if p.select_one('[name=%s]' % name)}
+        by_name = {f['name']: p for f, p in panels.items()}
+        assert by_name['plain'].select_one('[name=email]')
+        assert by_name['age'] is by_name['town']
+        assert not by_name['age'].select_one('[name=email]')
+        assert by_name['age'].select_one('h2.panel-title').text == 'About <you>'
+        assert by_name['age'].select_one('.panel-text').text.strip() == 'Only if you like.'
+        assert len(doc.select('[name=age]')) == len(doc.select('[name=town]')) == 1
 
     def test_details_page_plugin_checkbox_has_its_own_panel(self):
         # A checkbox a plugin adds to the contact form, such as a newsletter

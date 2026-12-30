@@ -5,7 +5,8 @@
 {% load versioned_static %}
 {% comment %}
     Your details: the contact form, then the invoice address, the order's
-    questions and each ticket's questions, each in a panel; the checkboxes
+    questions and each ticket's questions, each in a panel; the panels plugins
+    name for fields they add to the contact form (`panel`); the checkboxes
     plugins add to the contact form, such as an opt-in, in a panel of their
     own, as the pay page's confirm texts; and one button that goes on to the
     pay page. Questions that depend on another answer show
@@ -22,7 +23,7 @@
         {% csrf_token %}
         <section class="form-panel" aria-labelledby="contact-title">
             <h2 id="contact-title" class="{% if invoice_address_asked or order_questions_form.fields or formgroups %}panel-title{% else %}sr-only{% endif %}">{% trans "Contact information" %}</h2>
-            {% bootstrap_form contact_form layout="shop" exclude=contact_form.checkbox_exclude %}
+            {% bootstrap_form contact_form layout="shop" exclude=contact_form.panel_exclude %}
             {% if not invoice_address_asked and event.settings.invoice_name_required %}
                 {% bootstrap_form invoice_form layout="shop" %}
             {% endif %}
@@ -78,6 +79,15 @@
                         {% endif %}
                         {% bootstrap_form form layout="shop" %}
                     </fieldset>
+                {% endfor %}
+            </section>
+        {% endfor %}
+        {% for panel in contact_form.panels %}
+            <section class="form-panel" aria-labelledby="panel-title-{{ forloop.counter0 }}">
+                <h2 id="panel-title-{{ forloop.counter0 }}" class="panel-title">{{ panel.title }}</h2>
+                {% if panel.text %}<div class="panel-text">{{ panel.text }}</div>{% endif %}
+                {% for field in panel.fields %}
+                    {% bootstrap_field field layout="shop" %}
                 {% endfor %}
             </section>
         {% endfor %}

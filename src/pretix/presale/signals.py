@@ -222,6 +222,10 @@ and by default only asks for the email address. You are supposed to return a dic
 form fields with globally unique keys. The validated form results will be saved into the
 ``contact_form_data`` entry of the order's meta_info dictionary.
 
+Element42's shop shows a checkbox in a panel of its own, below the details. Another field can ask for
+one with the attributes ``panel``, the panel's title, and ``panel_text``, a line under it: fields with the
+same title share the panel.
+
 As with all event plugin signals, the ``sender`` keyword argument will contain the event. A ``request``
 argument will contain the request object.
 """

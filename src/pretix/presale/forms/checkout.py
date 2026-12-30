@@ -64,6 +64,9 @@ class ContactForm(forms.Form):
         # Checkboxes plugins add, such as an opt-in: the shop shows them in a
         # panel of their own, below the details.
         self.checkbox_names = []
+        # Other fields plugins add that name a panel (the attributes `panel`, its
+        # title, and `panel_text`): one panel per title, below the details.
+        self.panel_names = {}
 
         if self.event.settings.order_email_asked_twice:
             self.fields['email_repeat'] = forms.EmailField(
@@ -101,14 +104,23 @@ class ContactForm(forms.Form):
                 self.fields[key] = value
                 if isinstance(value, forms.BooleanField):
                     self.checkbox_names.append(key)
+                elif getattr(value, 'panel', None):
+                    self.panel_names.setdefault(str(value.panel), []).append(key)
         if self.all_optional:
             for k, v in self.fields.items():
                 v.required = False
                 v.widget.is_required = False
 
     @property
-    def checkbox_exclude(self):
-        return ",".join(self.checkbox_names)
+    def panel_exclude(self):
+        return ",".join(self.checkbox_names + [name for names in self.panel_names.values() for name in names])
+
+    @property
+    def panels(self):
+        return [
+            {'title': title, 'text': getattr(self.fields[names[0]], 'panel_text', ''), 'fields': [self[name] for name in names]}
+            for title, names in self.panel_names.items()
+        ]
 
     @property
     def checkboxes(self):
