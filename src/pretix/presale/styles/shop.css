@@ -920,7 +920,12 @@
     }
     /* The arrow is ours: the browser's stands against the border. */
     select.form-control {
-        @apply appearance-none bg-page;
+        @apply appearance-none;
+    }
+    /* The open list is no see-through panel: its white text needs the page's colour. */
+    select.form-control option,
+    select.form-control optgroup {
+        @apply bg-page text-white;
     }
     select.form-control:not([multiple], [size]) {
         @apply pr-10;
